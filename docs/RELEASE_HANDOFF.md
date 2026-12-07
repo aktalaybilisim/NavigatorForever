@@ -8,7 +8,7 @@ This document gives the release/upload agent every exact detail required to pack
 
 - **Addon / Display Name:** `Navigator Forever`
 - **Addon Folder (Zip Root):** `NavigatorForever/`
-- **Current Version:** `0.3.0` (synced across `NavigatorForever/NavigatorForever.toc`, `NavigatorForever/Data.lua`, `README.md`, `README.tr.md`, `CHANGELOG.md`)
+- **Current Version:** `0.3.1` (synced across `NavigatorForever/NavigatorForever.toc`, `NavigatorForever/Data.lua`, `README.md`, `README.tr.md`, `CHANGELOG.md`)
 - **Author:** `aktalaybilisim`
 - **License:** `MIT`
 - **Source Repository:** `https://github.com/aktalaybilisim/NavigatorForever`
@@ -46,10 +46,11 @@ This document gives the release/upload agent every exact detail required to pack
 - **Project Logo / Icon:** `media/NavigatorForever_logo-400.png` (400×400 PNG) or `media/NavigatorForever_logo.png` (800×800 PNG).
 - **Preview Graphics Already in `media/`:**
   - `media/NavigatorForever_logo-400.png` — Main addon emblem
-  - `media/arrow_preview.png` — 3D Navigation Compass Ring & Arrow preview
+  - `media/arrows_3d_showcase.png` — All 8 true-3D perspective navigation arrow styles across 5 angles
+  - `media/arrow_preview.png` — Classic Compass Ring & Arrow preview
   - `media/infobar_preview.png` — Antique-bronze Zone Info Plaque preview
   - `media/wow_assets_preview.png` — Custom WoW-native hand-painted UI assets overview
-- **In-Game Screenshots (player names already blurred, embedded in both READMEs):** `media/shot_navigation.png` (quest detail + 3D compass + map pin), `shot_quests.png`, `shot_quest_detail.png`, `shot_chains.png`, `shot_blizzard_questlog.png`, `shot_profs_all.png`, `shot_profs_225.png`, `shot_profs_150.png`, `shot_settings.png`, `shot_settings_2.png`. Upload these to CurseForge Media.
+- **In-Game Screenshots (player names already blurred, embedded in both READMEs):** `media/shot_navigation.png` (quest detail + 3D compass + map pin), `media/shot_corpse_3d.png` (live in-game true-3D navigation arrow on corpse run), `shot_quests.png`, `shot_quest_detail.png`, `shot_chains.png`, `shot_blizzard_questlog.png`, `shot_profs_all.png`, `shot_profs_225.png`, `shot_profs_150.png`, `shot_settings.png`, `shot_settings_2.png`. Upload these to CurseForge Media.
 - **In-Game Screenshots Checklist:** Before uploading any live in-game screenshots to CurseForge Media, always check for other players' names/chat and blur them with `tools/blur_names.ps1`. Never expose the user's email or Battle.net/account name.
 
 ---
@@ -65,7 +66,7 @@ npm test
 npm run globals
 Pop-Location
 
-# 2. Build clean CurseForge/GitHub zip at .release\NavigatorForever-0.3.0.zip
+# 2. Build clean CurseForge/GitHub zip at .release\NavigatorForever-0.3.1.zip
 powershell -NoProfile -File tools\package.ps1
 ```
 
@@ -80,6 +81,7 @@ Expected zip layout (forward slashes, `NavigatorForever/` at zip root):
 - `NavigatorForever/UI.lua`
 - `NavigatorForever/Media/Arrow.tga`
 - `NavigatorForever/Media/ArrowGem.tga`
+- `NavigatorForever/Media/Arrow3D_*.tga` (16 files: 8 true-3D 88-angle styles × body + tintable core)
 - `NavigatorForever/Media/CompassRing.tga`
 - `NavigatorForever/Media/DiscoveryPin.tga`
 - `NavigatorForever/Media/DiscoverySpyglass.tga`
@@ -89,13 +91,15 @@ Expected zip layout (forward slashes, `NavigatorForever/` at zip root):
 
 ---
 
-## 6. CurseForge File Upload Changelog (v0.3.0)
+## 6. CurseForge File Upload Changelog (v0.3.1)
 
-Use the `## 0.3.0` section of `CHANGELOG.md` verbatim as the CurseForge file changelog and the GitHub release notes (Display Name: `Navigator Forever 0.3.0`). Cut it with:
+Use the `## 0.3.1` section of `CHANGELOG.md` verbatim as the CurseForge file changelog and the GitHub release notes (Display Name: `Navigator Forever 0.3.1`). Cut it with:
 
 ```bash
-awk '/^## 0.3.0/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.0.md
+awk '/^## 0.3.1/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.1.md
 ```
+
+For `0.3.1`, also update the CurseForge Description tab from `docs/curseforge.md` and upload the two new media images (`media/shot_corpse_3d.png` and `media/arrows_3d_showcase.png`) to CurseForge Media.
 
 ---
 
@@ -103,7 +107,7 @@ awk '/^## 0.3.0/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.0.md
 
 | File | Role |
 |---|---|
-| `NavigatorForever/Data.lua` | Version (`0.3.0`), client detection (`ns.isForever`/`ns.isClassicEra`), default language from `GetLocale()` (`ns.lang`), `ns.isSecret`, Turkish font fallback `ns.T`, `ns.DEFAULTS`, verified `ns.ZONE_INFO` (levels & fishing), `ns.DUNGEONS` (incl. 9 Forever dungeons), `ns.PROF_META` & `ns.PROFESSION_NPCS` (35 NPCs). |
+| `NavigatorForever/Data.lua` | Version (`0.3.1`), client detection (`ns.isForever`/`ns.isClassicEra`), default language from `GetLocale()` (`ns.lang`), `ns.isSecret`, Turkish font fallback `ns.T`, `ns.DEFAULTS`, 9 navigation arrow styles (`ns.ARROW_STYLES`), 4 discovery icon styles (`ns.DISCOVERY_ICONS`), verified `ns.ZONE_INFO` (levels & fishing), `ns.DUNGEONS` (incl. 9 Forever dungeons), `ns.PROF_META` & `ns.PROFESSION_NPCS` (35 NPCs). |
 | `NavigatorForever/MapData.lua` | Generated official Blizzard DB2 overlay, HitRect discovery regions, and Flight Master coordinates for 45 Forever + 41 Classic zones (`tools/fetch_map_data.py`). |
 | `NavigatorForever/Explore.lua` | Pure logic (unit-testable): zone analysis, tile slicing, nearest point, compass bearing/heading colors, metric/yard distance, ETA, level/fishing/quest colors, `isLowLevelQuest`. |
 | `NavigatorForever/Core.lua` | Event handling (`pcall`-guarded `RegisterEvent`), Fog of War taint-safe child overlay hook, learned-profession detection (`GetProfessions`/`C_SkillInfo`/`GetSkillLineInfo`), optional Questie runtime interop, active quest nav resolver, waypoint/arrival auto-clear, corpse tracking, slash commands. |

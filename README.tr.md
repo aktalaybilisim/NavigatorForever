@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Sürüm 0.3.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.3.1 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 0.2.3'e kadar adı **Map Forever** idi. CurseForge'da bu adı başka bir eklenti kullandığı için 0.3.0'dan itibaren klasör `NavigatorForever`, komut `/nf`.
 
@@ -66,12 +66,14 @@ Sürüm 0.3.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 - Dünya Haritası'nda açık olan tüm Navigator Forever pinleri (**Meslek kitap satıcıları, 225+ görev/uzmanlık verenler ve eğitmenler**, **Keşif Noktaları**, açıksa **Zindanlar**, Classic Era'da **Uçuş Noktaları**) artık **Minimap'te de** birebir görünür.
 - Canlı zoom yarıçapı (`C_Minimap.GetViewRadius()` + Classic Era zoom tablosu), **Kare (FlareUI)** ve **Yuvarlak** minimap şekli, dönen minimap, tooltip ve tıklayınca 3D ok desteği sunar.
 
-### 7. 3D Navigasyon Pusulası, Varışta Otomatik Temizleme & Ceset Takibi
-- El boyaması bronz **Pusula Halkası** (`CompassRing.tga`), dövme demir **Mızrak Ucu** (`Arrow.tga`) ve yön açısına göre Zümrüt → Altın → Yakut renk değiştiren **Kristal Çekirdek** (`ArrowGem.tga`); metre/kilometre cinsinden net mesafe ve canlı hıza göre tahmini varış süresi (ETA).
+### 7. Tam 3D Navigasyon Oku (9 Stil), Varışta Otomatik Temizleme & Ceset Takibi
+- **8 Gerçek 3D Perspektifli Ok Stili + Klasik Pusula Halkası** (Ayarlar'dan veya `/nf stil` ile `/reload` gerekmeden anında değiştirilebilir): **Sancak 3D** *(varsayılan)*, **Altın 3D**, **Mızrak 3D**, **Kanat 3D**, **Kristal 3D**, **Obsidyen**, **Buzul 3D**, **Ejder 3D** (her biri 88 açılı gerçek 3D eğimli sprite-sheet ve yön açısına göre Zümrüt → Altın → Yakut renk değiştiren gömülü çekirdekle), ayrıca el boyaması bronz **Pusula** halkası (`CompassRing.tga` + `Arrow.tga` + `ArrowGem.tga`). Metre/kilometre mesafe ve canlı hıza göre ETA gösterir.
 - **Hedefe Gelince Otomatik Kaldırma (`autoClearOnArrival = true`):** Hedefe ~18 yard yaklaşınca hem 3D ok hem de Blizzard harita/minimap pini otomatik temizlenir (dibinde durduğun NPC'ye tıkladığında anında kaybolmama korumasıyla).
 - **Savaşta Otomatik Gizleme (`hideHudInCombat = true`):** Savaşta 3D oku gizler, savaş bitince hedefi kaybetmeden geri getirir; WoW Forever 12.x gizli (secret) değerlerine karşı korumalıdır.
 - **Otomatik Ceset Takibi (`trackCorpse = true`):** Ölünce kızıl pusula okuyla cesedini gösterir (kıta içi bölgeler arası dahil), canlanınca eski hedefine geri döner.
 - **TomTom:** TomTom yüklüyse Navigator Forever bir kez sorar: yolu kendi 3D pusulası mı göstersin, TomTom'un oku mu? TomTom seçilince her hedef (görevler, keşif noktaları, meslekler, zindanlar, uçuşlar, harita sağ tık, `/nf way`, ceset) tek bir TomTom hedefi olur ve pusula gizli kalır. Ayarlar'dan (`Pusula Yerine TomTom Okunu Kullan`) ya da `/nf ok` ile değiştirilir.
+
+<p align="center"><img src="media/shot_corpse_3d.png" alt="Oyun içi gerçek 3D navigasyon oku ile ceset takibi, mesafe ve ETA"> <img src="media/arrows_3d_showcase.png" width="440" alt="8 farklı gerçek 3D perspektifli navigasyon oku stili"></p>
 
 ### 8. Taşınabilir ve Ölçeklenebilir Bölge Bilgi Çubuğu
 - Haritanın sağ altında antika bronz plaka (`InfoBar.tga`) üzerinde **Görev Seviyesi**, canlı balıkçılık becerine göre renkli **Balıkçılık Seviyesi**, **Görev Sayısı** ve **Keşif %** bilgisini gösterir; kıta haritasında fareyle bölgelerin üzerine gelince o bölgenin özetini anlık yansıtır.
@@ -81,7 +83,7 @@ Sürüm 0.3.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 ### 9. Ayarlar Sekmesi: Her Özelliği Aç veya Kapat
 Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) açılıp kapatılabilir; sekmenin kendi arama kutusu vardır:
 - **Keşif ve Harita Sisi:** keşif pinleri, 4 keşif ikonu (*Pusula*, *Dürbün*, *Mavi*, *Altın*), keşfedilmiş noktaları da göster, üzerine gelince alanı vurgula, Otomatik Keşif Turu, keşfedilmemiş sisi kaldır, keşfedilmemiş alanları renklendir (*Mavi*, *Sepya*, *Koyu*, *Altın*, *Doğal*).
-- **Harita ve Pusula:** paneli haritayla birlikte aç, düşük seviye görevleri gizle, Bölge Bilgi Çubuğu, meslek NPC'leri, yalnızca öğrendiğim meslekler, karşı fraksiyonun meslek NPC'leri, Minimap pinleri, zindan ve raid girişleri, 3D Navigasyon oku, savaşta gizle, varışta otomatik temizle, haritada sağ tık navigasyonu, ceset takibi.
+- **Harita ve Pusula:** paneli haritayla birlikte aç, düşük seviye görevleri gizle, Bölge Bilgi Çubuğu, meslek NPC'leri, yalnızca öğrendiğim meslekler, karşı fraksiyonun meslek NPC'leri, Minimap pinleri, zindan ve raid girişleri, 3D Navigasyon oku + 9 seçilebilir ok stili (8 tam 3D + Pusula), pusula yerine TomTom okunu kullan (TomTom yüklüyse), savaşta gizle, varışta otomatik temizle, haritada sağ tık navigasyonu, ceset takibi.
 - **Görünüm ve Araçlar:** harita ölçeği ve Bilgi Çubuğu boyutu (`%70–%140`) ile sıfırlama, dil (`TR / EN`), gerçek Türkçe harfler veya ASCII ve sohbete durum raporu.
 
 <p align="center"><img src="media/shot_settings.png" width="74%" alt="Ayarlar sekmesi"> <img src="media/shot_settings_2.png" width="22%" alt="Ayarlar sekmesi, pusula ve görünüm seçenekleri"></p>
@@ -120,6 +122,7 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 | `/nf sis` | `/nf fog` | İsteğe bağlı harita sisi kaldırmayı aç/kapat |
 | `/nf nokta` | `/nf pins` | Keşif noktalarını aç/kapat |
 | `/nf ikon [ad]` | `/nf icon` | Keşif ikonunu değiştir (`pusula`, `durbun`, `mavi`, `altin`) |
+| `/nf stil [ad]` | `/nf style` | 3D navigasyon oku stilini değiştir (`altin`, `mizrak`, `kanat`, `kristal`, `obsidyen`, `sancak`, `buzul`, `ejder`, `pusula`) |
 | `/nf way X Y [etiket]` | `/nf yol` | Özel koordinata waypoint koy (TomTom yoksa `/way` de çalışır) |
 | `/nf temizle` | `/nf clear` | Aktif hedefi ve Blizzard pinini temizle |
 | `/nf ok pusula\|tomtom` | `/nf arrow compass\|tomtom` | Yolu Navigator pusulası ya da TomTom oku göstersin (TomTom yüklü olmalı) |
@@ -131,7 +134,7 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 
 ## Kurulum
 
-1. Güncel `NavigatorForever-0.3.0.zip` dosyasını indir (veya CurseForge üzerinden kur).
+1. Güncel `NavigatorForever-0.3.1.zip` dosyasını indir (veya CurseForge üzerinden kur).
 2. `NavigatorForever` klasörünü oyun dizinindeki `Interface\AddOns\` içine çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`

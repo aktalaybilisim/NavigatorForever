@@ -1,6 +1,6 @@
 """Converts Blizzard-style hand-painted master art into crisp, transparent-background
 32-bit uncompressed BGRA TGA textures for Navigator Forever:
-  - NavigatorForever/Media/DiscoveryPin.tga  (64x64, D - Explorer's Brass Spyglass & Lantern)
+  - NavigatorForever/Media/DiscoverySpyglass.tga  (64x64, D - Explorer's Brass Spyglass & Lantern)
   - NavigatorForever/Media/CompassRing.tga   (128x128, #2 - Open Carved-Bronze Runed Ring)
   - NavigatorForever/Media/Arrow.tga         (128x128, #2 - Forged Iron & Antique-Gold Spearhead)
   - NavigatorForever/Media/ArrowGem.tga      (128x128, aligned glowing faceted crystal overlay)
@@ -155,7 +155,7 @@ def build_discovery_pin(pin_path):
     work = add_drop_shadow(work, radius=5.0, alpha=210, offset=(0, 2))
 
     out = work.resize((64, 64), Image.LANCZOS)
-    write_tga(os.path.join(OUT_DIR, "DiscoveryPin.tga"), out)
+    write_tga(os.path.join(OUT_DIR, "DiscoverySpyglass.tga"), out)
     return out
 
 

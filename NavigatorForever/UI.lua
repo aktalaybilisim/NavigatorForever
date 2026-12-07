@@ -87,6 +87,58 @@ function H.getDiscoveryIconTag(size)
 	return string.format("|T%s:%d:%d:0:0|t", ic.tex, sz, sz)
 end
 
+function H.getArrowStyle()
+	local key = (ns.db and ns.db.arrowStyle) or "crest3d"
+	return (ns.ARROW_STYLES and ns.ARROW_STYLES[key]) or (ns.ARROW_STYLES and ns.ARROW_STYLES.crest3d) or {
+		is3d = false, body = ns.ARROW_TEX, core = ns.ARROW_GEM_TEX,
+	}
+end
+
+function H.applyHudArrowStyle(hud, st)
+	if not hud then return end
+	st = st or H.getArrowStyle()
+	hud._appliedStyle = st
+	if st.is3d then
+		if hud._ring then hud._ring:Hide() end
+		hud._arrow:ClearAllPoints()
+		hud._arrow:SetSize(78, 56)
+		hud._arrow:SetPoint("TOP", hud, "TOP", 0, -4)
+		hud._arrow:SetTexture(st.body)
+		if hud._arrow.SetRotation then hud._arrow:SetRotation(0) end
+		if hud._gem then
+			hud._gem:ClearAllPoints()
+			hud._gem:SetSize(78, 56)
+			hud._gem:SetPoint("CENTER", hud._arrow, "CENTER", 0, 0)
+			hud._gem:SetTexture(st.core)
+			if hud._gem.SetRotation then hud._gem:SetRotation(0) end
+			hud._gem:Show()
+		end
+		if hud._title then
+			hud._title:ClearAllPoints()
+			hud._title:SetPoint("TOP", hud._arrow, "BOTTOM", 0, -2)
+		end
+	else
+		if hud._ring then hud._ring:Show() end
+		hud._arrow:ClearAllPoints()
+		hud._arrow:SetSize(64, 64)
+		hud._arrow:SetPoint("CENTER", hud._ring, "CENTER", 0, 0)
+		hud._arrow:SetTexture(st.body or ns.ARROW_TEX)
+		if hud._arrow.SetTexCoord then hud._arrow:SetTexCoord(0, 1, 0, 1) end
+		if hud._gem then
+			hud._gem:ClearAllPoints()
+			hud._gem:SetSize(64, 64)
+			hud._gem:SetPoint("CENTER", hud._ring, "CENTER", 0, 0)
+			hud._gem:SetTexture(st.core or ns.ARROW_GEM_TEX)
+			if hud._gem.SetTexCoord then hud._gem:SetTexCoord(0, 1, 0, 1) end
+			hud._gem:Show()
+		end
+		if hud._title then
+			hud._title:ClearAllPoints()
+			hud._title:SetPoint("TOP", hud._ring, "BOTTOM", 0, -3)
+		end
+	end
+end
+
 local function atlasExists(name)
 	if not (C_Texture and C_Texture.GetAtlasInfo) then return false end
 	local ok, info = pcall(C_Texture.GetAtlasInfo, name)
@@ -2937,6 +2989,18 @@ local function refreshSettingsContent()
 			end
 		end
 	end
+	if s._arrowBtns then
+		local curArrow = ns.db.arrowStyle or "crest3d"
+		for i = 1, #s._arrowBtns do
+			local ab = s._arrowBtns[i]
+			local active = curArrow == ab._arrowKey
+			if ab._glow then ab._glow:SetShown(active) end
+			if ab._label then
+				if active then ab._label:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
+				else ab._label:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3]) end
+			end
+		end
+	end
 	if s._scaleText then
 		s._scaleText:SetText(string.format("%d%%", math.floor((ns.db.mapScale or 1) * 100 + 0.5)))
 	end
@@ -3268,6 +3332,7 @@ local function buildSettingsHolder(parent)
 	s._checks = {}
 	s._swatches = {}
 	s._iconBtns = {}
+	s._arrowBtns = {}
 
 	local y = -4
 	local function addHeader(text)
@@ -3417,6 +3482,99 @@ local function buildSettingsHolder(parent)
 	addCheck("showMinimapPins",             L("Minimap'te Pinleri Göster (Meslek & Keşif)", "Show Pins on Minimap (Prof & Explore)"))
 	addCheck("showDungeons",                L("Zindan ve Raid Girişleri", "Dungeon & Raid Entrances"))
 	addCheck("showTrackerHUD",              L("3D Navigasyon Oku (Pusula)", "3D Navigation Arrow HUD"))
+
+	-- 3D Navigation Arrow style picker (8 true-3D sprite-sheet arrows + classic Compass Ring, live-switchable!)
+	if ns.ARROW_STYLE_ORDER and ns.ARROW_STYLES then
+		local arrLbl = makeText(s, 11, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+		arrLbl:SetPoint("TOPLEFT", 2, y)
+		arrLbl:SetText(T(L("Navigasyon Oku Stili:", "Navigation Arrow Style:")))
+		y = y - 16
+
+		local spec = ns.ARROW3D_SPEC
+		local uR = spec and (spec.cellW / spec.texW) or (64 / 512)
+		local vB = spec and (spec.cellH / spec.texH) or (46 / 512)
+		for j = 1, #ns.ARROW_STYLE_ORDER do
+			local ak = ns.ARROW_STYLE_ORDER[j]
+			local st = ns.ARROW_STYLES[ak]
+			local col = (j - 1) % 3
+			local row = math.floor((j - 1) / 3)
+			local ax = 2 + col * 94
+			local ay = y - row * 25
+			local ab = makeCamelotButton(s, 90, 22, L(st.tr, st.en), function()
+				if not ns.db then return end
+				ns.db.arrowStyle = ak
+				if W.hud then H.applyHudArrowStyle(W.hud) end
+				UI.refreshAll()
+			end)
+			ab:SetPoint("TOPLEFT", ax, ay - 2)
+			ab._arrowKey = ak
+			local ico = ab:CreateTexture(nil, "OVERLAY")
+			if st.is3d then
+				ico:SetSize(20, 15)
+				ico:SetPoint("LEFT", 4, 0)
+				ico:SetTexture(st.body)
+				if ico.SetTexCoord then ico:SetTexCoord(0, uR, 0, vB) end
+				local icoCore = ab:CreateTexture(nil, "OVERLAY", nil, 1)
+				icoCore:SetSize(20, 15)
+				icoCore:SetPoint("CENTER", ico, "CENTER", 0, 0)
+				icoCore:SetTexture(st.core)
+				if icoCore.SetTexCoord then icoCore:SetTexCoord(0, uR, 0, vB) end
+				icoCore:SetVertexColor(0.20, 0.94, 0.44, 1)
+				ab._previewCore = icoCore
+			else
+				ico:SetSize(15, 15)
+				ico:SetPoint("LEFT", 5, 0)
+				ico:SetTexture(ns.COMPASS_RING_TEX)
+				local icoArr = ab:CreateTexture(nil, "OVERLAY", nil, 1)
+				icoArr:SetSize(13, 13)
+				icoArr:SetPoint("CENTER", ico, "CENTER", 0, 0)
+				icoArr:SetTexture(ns.ARROW_TEX)
+				ab._previewCore = icoArr
+			end
+			ab._preview = ico
+			if ab._label then
+				ab._labelOffX = 11
+				ab._label:SetPoint("CENTER", 11, 0)
+				if ab._label.SetFont then
+					ab._label:SetFont(H.getUiFont(), 10, "")
+				end
+				for ti = #Pools.texts, 1, -1 do
+					if Pools.texts[ti].fs == ab._label then
+						Pools.texts[ti].size = 10
+						break
+					end
+				end
+			elseif ab.GetFontString then
+				local fs = ab:GetFontString()
+				if fs then
+					fs:ClearAllPoints()
+					fs:SetPoint("LEFT", ico, "RIGHT", 3, 0)
+				end
+			end
+			local gl = ab:CreateTexture(nil, "OVERLAY")
+			gl:SetPoint("BOTTOMLEFT", 4, 1)
+			gl:SetPoint("BOTTOMRIGHT", -4, 1)
+			gl:SetHeight(2)
+			gl:SetTexture(WHITE)
+			gl:SetVertexColor(C_TITLE[1], C_TITLE[2], C_TITLE[3], 0.95)
+			gl:Hide()
+			ab._glow = gl
+			if ab.HookScript then
+				ab:HookScript("OnLeave", function(self)
+					if not self._label then return end
+					local cur = (ns.db and ns.db.arrowStyle) or "crest3d"
+					if cur == self._arrowKey then
+						self._label:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
+					else
+						self._label:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
+					end
+				end)
+			end
+			s._arrowBtns[#s._arrowBtns + 1] = ab
+		end
+		local arrowRows = math.ceil(#ns.ARROW_STYLE_ORDER / 3)
+		y = y - (arrowRows * 25) - 6
+	end
 	-- Arrow choice (db.navArrow "own" / "tomtom"); the row exists only when TomTom is loaded
 	if Core.hasTomTom() then
 		local ttCheck = makeCamelotCheck(s, L("Pusula Yerine TomTom Okunu Kullan", "Use TomTom Arrow Instead of Compass"), function(self)
@@ -4016,6 +4174,8 @@ local function buildTrackerHUD()
 	detail:Hide()
 	hud._detail = detail
 
+	H.applyHudArrowStyle(hud)
+
 	hud:SetScript("OnDragStart", function(self)
 		if IsAltKeyDown and IsAltKeyDown() and not InCombatLockdown() then
 			self:StartMoving()
@@ -4091,18 +4251,47 @@ local function buildTrackerHUD()
 			self._title:SetText(T(target.label or ""))
 		end
 
-		local function applyArrowOrientation(rel, isCorpse)
-			if self._arrow.SetRotation then self._arrow:SetRotation(rel) end
-			if self._gem and self._gem.SetRotation then self._gem:SetRotation(rel) end
+		local function applyArrowOrientation(rel, isCorpse, overrideR, overrideG, overrideB)
+			local st = H.getArrowStyle()
+			if self._appliedStyle ~= st then
+				H.applyHudArrowStyle(self, st)
+			end
 			local r, g, b = Explore.headingColor(rel)
-			if isCorpse then
-				-- Subtle crimson metal sheen + glowing ruby core for corpse run
-				self._arrow:SetVertexColor(1.0, 0.86, 0.82, 1.0)
-				if self._gem then self._gem:SetVertexColor(1.0, 0.24, 0.28, 1.0) end
+			if overrideR then r, g, b = overrideR, overrideG, overrideB end
+			if st.is3d and ns.ARROW3D_SPEC then
+				local spec = ns.ARROW3D_SPEC
+				local twoPi = 2 * math.pi
+				local norm = (rel or 0) % twoPi
+				local idx = math.floor((norm / twoPi) * spec.count + 0.5) % spec.count
+				local col = idx % spec.cols
+				local row = math.floor(idx / spec.cols)
+				local l = (col * spec.cellW) / spec.texW
+				local rr = ((col + 1) * spec.cellW) / spec.texW
+				local tt = (row * spec.cellH) / spec.texH
+				local bb = ((row + 1) * spec.cellH) / spec.texH
+				if self._arrow.SetRotation then self._arrow:SetRotation(0) end
+				if self._gem and self._gem.SetRotation then self._gem:SetRotation(0) end
+				if self._arrow.SetTexCoord then self._arrow:SetTexCoord(l, rr, tt, bb) end
+				if self._gem and self._gem.SetTexCoord then self._gem:SetTexCoord(l, rr, tt, bb) end
+				if isCorpse then
+					self._arrow:SetVertexColor(1.0, 0.88, 0.84, 1.0)
+					if self._gem then self._gem:SetVertexColor(1.0, 0.22, 0.22, 1.0) end
+				else
+					self._arrow:SetVertexColor(1.0, 1.0, 1.0, 1.0)
+					if self._gem then self._gem:SetVertexColor(r, g, b, 1.0) end
+				end
 			else
-				-- Preserve hand-painted forged iron & antique gold with only a delicate 10% ambient tint
-				self._arrow:SetVertexColor(0.90 + 0.10 * r, 0.90 + 0.10 * g, 0.90 + 0.10 * b, 1.0)
-				if self._gem then self._gem:SetVertexColor(r, g, b, 1.0) end
+				if self._arrow.SetTexCoord then self._arrow:SetTexCoord(0, 1, 0, 1) end
+				if self._gem and self._gem.SetTexCoord then self._gem:SetTexCoord(0, 1, 0, 1) end
+				if self._arrow.SetRotation then self._arrow:SetRotation(rel) end
+				if self._gem and self._gem.SetRotation then self._gem:SetRotation(rel) end
+				if isCorpse then
+					self._arrow:SetVertexColor(1.0, 0.86, 0.82, 1.0)
+					if self._gem then self._gem:SetVertexColor(1.0, 0.24, 0.28, 1.0) end
+				else
+					self._arrow:SetVertexColor(0.90 + 0.10 * r, 0.90 + 0.10 * g, 0.90 + 0.10 * b, 1.0)
+					if self._gem then self._gem:SetVertexColor(r, g, b, 1.0) end
+				end
 			end
 		end
 
@@ -4167,10 +4356,7 @@ local function buildTrackerHUD()
 				end
 			end
 			if not routedCrossZone then
-				if self._arrow.SetRotation then self._arrow:SetRotation(0) end
-				if self._gem and self._gem.SetRotation then self._gem:SetRotation(0) end
-				self._arrow:SetVertexColor(1.0, 0.96, 0.88, 0.98)
-				if self._gem then self._gem:SetVertexColor(1.0, 0.82, 0.32, 0.96) end
+				applyArrowOrientation(0, target.isCorpse, 1.0, 0.82, 0.32)
 				self._sub:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
 				self._sub:SetText(T(Core.getMapName(target.mapID) .. " (" .. Explore.formatCoords(target.nx, target.ny) .. ")"))
 				self._detail:Hide()
@@ -5256,6 +5442,7 @@ function UI.refreshAll()
 	refreshCanvasPins()
 	pcall(H.updateMinimapPins, true)
 	updateMenuContent()
+	if W.hud then H.applyHudArrowStyle(W.hud) end
 	updateTrackerHUDVisibility()
 end
 

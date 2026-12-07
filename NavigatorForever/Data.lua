@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.3.0"
+ns.VERSION = "0.3.1"
 ns.LOGO = "Interface\\AddOns\\NavigatorForever\\Media\\Logo"
 ns.ARROW_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\Arrow"
 ns.ARROW_GEM_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\ArrowGem"
@@ -63,6 +63,27 @@ ns.DISCOVERY_ICONS = {
 }
 ns.DISCOVERY_ICON_ORDER = { "logo", "spyglass", "cyan", "gold" }
 
+-- True 3D perspective sprite-sheet navigation arrow styles (8 cols x 11 rows = 88 angles, 64x46 px/cell in 512x512 TGA)
+-- Plus classic 2D rotating bronze Compass Ring ("compass"). Switchable live in Settings or via /nf stil!
+ns.ARROW3D_SPEC = { cols = 8, rows = 11, count = 88, cellW = 64, cellH = 46, texW = 512, texH = 512 }
+local M3D = "Interface\\AddOns\\NavigatorForever\\Media\\"
+ns.ARROW_STYLES = {
+	gold3d     = { is3d = true,  body = M3D .. "Arrow3D_Gold",     core = M3D .. "Arrow3D_Gold_Core",     tr = "Altın 3D",   en = "Gold 3D"     },
+	spear3d    = { is3d = true,  body = M3D .. "Arrow3D_Spear",    core = M3D .. "Arrow3D_Spear_Core",    tr = "Mızrak 3D",  en = "Spear 3D"    },
+	chevron3d  = { is3d = true,  body = M3D .. "Arrow3D_Chevron",  core = M3D .. "Arrow3D_Chevron_Core",  tr = "Kanat 3D",   en = "Chevron 3D"  },
+	crystal3d  = { is3d = true,  body = M3D .. "Arrow3D_Crystal",  core = M3D .. "Arrow3D_Crystal_Core",  tr = "Kristal 3D", en = "Crystal 3D"  },
+	obsidian3d = { is3d = true,  body = M3D .. "Arrow3D_Obsidian", core = M3D .. "Arrow3D_Obsidian_Core", tr = "Obsidyen",   en = "Obsidian"    },
+	crest3d    = { is3d = true,  body = M3D .. "Arrow3D_Crest",    core = M3D .. "Arrow3D_Crest_Core",    tr = "Sancak 3D",  en = "Crest 3D"    },
+	frost3d    = { is3d = true,  body = M3D .. "Arrow3D_Frost",    core = M3D .. "Arrow3D_Frost_Core",    tr = "Buzul 3D",   en = "Frost 3D"    },
+	drake3d    = { is3d = true,  body = M3D .. "Arrow3D_Drake",    core = M3D .. "Arrow3D_Drake_Core",    tr = "Ejder 3D",   en = "Drake 3D"    },
+	compass    = { is3d = false, body = ns.ARROW_TEX,              core = ns.ARROW_GEM_TEX,               tr = "Pusula",     en = "Compass"     },
+}
+ns.ARROW_STYLE_ORDER = {
+	"crest3d", "gold3d", "spear3d", "chevron3d",
+	"crystal3d", "obsidian3d", "frost3d", "drake3d",
+	"compass",
+}
+
 -- SavedVariables defaults (filled recursively at PLAYER_LOGIN without overwriting user settings)
 ns.DEFAULTS = {
 	lang = ns.lang,
@@ -101,6 +122,7 @@ ns.DEFAULTS = {
 	-- Coordinates, window & HUD ergonomics
 	showCoords = ns.isClassicEra,
 	showTrackerHUD = true,
+	arrowStyle = "crest3d",
 	hideHudInCombat = true,
 	autoClearOnArrival = true,
 	rightClickQuestNav = true,

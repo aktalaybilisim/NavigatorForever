@@ -1691,6 +1691,32 @@ local function handleSlash(msg)
 		else
 			Core.print(L("Kullanım: /nf ok pusula||tomtom", "Usage: /nf arrow compass||tomtom"))
 		end
+	elseif cmd == "style" or cmd == "stil" then
+		local arg = rest and rest:lower():match("^%s*(.-)%s*$") or ""
+		local aliases = {
+			gold = "gold3d", gold3d = "gold3d", altin = "gold3d", ["altın"] = "gold3d",
+			spear = "spear3d", spear3d = "spear3d", mizrak = "spear3d", ["mızrak"] = "spear3d",
+			chevron = "chevron3d", chevron3d = "chevron3d", kanat = "chevron3d",
+			crystal = "crystal3d", crystal3d = "crystal3d", kristal = "crystal3d",
+			obsidian = "obsidian3d", obsidian3d = "obsidian3d", obsidyen = "obsidian3d", dark = "obsidian3d",
+			crest = "crest3d", crest3d = "crest3d", sancak = "crest3d",
+			frost = "frost3d", frost3d = "frost3d", buzul = "frost3d", buz = "frost3d",
+			drake = "drake3d", drake3d = "drake3d", ejder = "drake3d", dragon = "drake3d",
+			compass = "compass", pusula = "compass", ring = "compass",
+		}
+		local picked = aliases[arg]
+		if not picked then
+			local cur = ns.db.arrowStyle or "crest3d"
+			local idx = 1
+			for i = 1, #ns.ARROW_STYLE_ORDER do
+				if ns.ARROW_STYLE_ORDER[i] == cur then idx = i; break end
+			end
+			picked = ns.ARROW_STYLE_ORDER[(idx % #ns.ARROW_STYLE_ORDER) + 1]
+		end
+		ns.db.arrowStyle = picked
+		local st = ns.ARROW_STYLES[picked] or ns.ARROW_STYLES.crest3d
+		Core.print(string.format(L("Navigasyon oku stili: %s", "Navigation arrow style: %s"), L(st.tr, st.en)))
+		if ns.UI and ns.UI.refreshAll then ns.UI.refreshAll() end
 	elseif cmd == "status" or cmd == "durum" then
 		Core.printZoneStatus()
 	elseif cmd == "way" or cmd == "yol" then
@@ -1729,8 +1755,8 @@ local function handleSlash(msg)
 		Core.print(L("Harita ölçeği ve konumlar sıfırlandı.", "Map scale and positions reset."))
 	else
 		Core.print(L(
-			"Komutlar: /nf (panel) | /nf gorev | /nf meslek | /nf ayar | /nf siradaki | /nf tur | /nf durum | /nf sis | /nf nokta | /nf ikon | /nf way X Y | /nf temizle | /nf ok pusula||tomtom | /nf dil tr|en | /nf harf",
-			"Commands: /nf (panel) | /nf quests | /nf prof | /nf settings | /nf next | /nf tour | /nf status | /nf fog | /nf pins | /nf icon | /nf way X Y | /nf clear | /nf arrow compass||tomtom | /nf lang tr|en | /nf harf"
+			"Komutlar: /nf (panel) | /nf gorev | /nf meslek | /nf ayar | /nf siradaki | /nf tur | /nf durum | /nf sis | /nf nokta | /nf ikon | /nf stil | /nf way X Y | /nf temizle | /nf ok pusula||tomtom | /nf dil tr|en | /nf harf | /nf sifirla",
+			"Commands: /nf (panel) | /nf quests | /nf prof | /nf settings | /nf next | /nf tour | /nf status | /nf fog | /nf pins | /nf icon | /nf style | /nf way X Y | /nf clear | /nf arrow compass||tomtom | /nf lang tr|en | /nf letters | /nf reset"
 		))
 	end
 end

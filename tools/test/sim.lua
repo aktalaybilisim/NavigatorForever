@@ -50,6 +50,8 @@ local VALID_EVENTS = {
 			return m
 		end end
 		if k == "SetTexture" then return function(self, tex) self._tex = tex end end
+		if k == "SetTexCoord" then return function(self, l, r, t, b) self._tc = { l, r, t, b } end end
+		if k == "SetRotation" then return function(self, rot) self._rot = rot end end
 		if k == "AddMaskTexture" then return function(self, m) self._appliedMask = m end end
 		if k == "CreateFontString" or k == "CreateAnimationGroup" then return function() return frameStub() end end
 		if k == "SetFont" then return function(self, f, sz, fl) self._font, self._fontSize, self._fontFlags = f, sz, fl end end
@@ -1314,5 +1316,35 @@ expect(popupCount(ARROW_POPUP) == popBefore + 1 and nsC.Core.usingTomTom() == fa
 local chatBeforeC = #chatLog
 nsC.Core.setWaypoint(1429, 0.30, 0.70, "Yedek", nil, true)
 expect(NavigatorForeverTrackerHUD:IsShown() == true and #chatLog == chatBeforeC, "The fallback is silent and our HUD shows the target")
+
+-- Scenario 12: True-3D 88-frame sprite-sheet navigation arrows (8 3D styles + classic Compass, Settings picker & /nf stil)
+expect(nsC.db.arrowStyle == "crest3d", "Default navigation arrow style is crest3d (Camelot Crest 3D)")
+expect(NavigatorForeverTrackerHUD._arrow._tex:find("Arrow3D_Crest", 1, true) ~= nil and NavigatorForeverTrackerHUD._ring:IsShown() == false,
+	"3D arrow mode loads Arrow3D_Crest sprite sheet and hides the flat 2D ring")
+if NavigatorForeverTrackerHUD._OnUpdate then
+	NavigatorForeverTrackerHUD._OnUpdate(NavigatorForeverTrackerHUD, 0.05)
+end
+local tc = NavigatorForeverTrackerHUD._arrow._tc
+expect(tc ~= nil and NavigatorForeverTrackerHUD._arrow._rot == 0 and math.abs((tc[2] - tc[1]) - (64 / 512)) < 0.001 and math.abs((tc[4] - tc[3]) - (46 / 512)) < 0.001,
+	"3D arrow HUD slices exact 64x46 cell UV from 512x512 atlas with zero 2D rotation")
+
+nsC.UI.openMenu("settings")
+local arrowBtns = NavigatorForeverMenuFrame._settingsHolder._arrowBtns
+expect(arrowBtns ~= nil and #arrowBtns == 9, "Settings displays all 9 navigation arrow style buttons (8 3D + Compass)")
+arrowBtns[6]._OnClick(arrowBtns[6]) -- obsidian3d
+expect(nsC.db.arrowStyle == "obsidian3d" and NavigatorForeverTrackerHUD._arrow._tex:find("Arrow3D_Obsidian", 1, true) ~= nil,
+	"Clicking Obsidian 3D in Settings switches live HUD to Arrow3D_Obsidian immediately")
+arrowBtns[9]._OnClick(arrowBtns[9]) -- compass (classic 2D ring)
+expect(nsC.db.arrowStyle == "compass" and NavigatorForeverTrackerHUD._ring:IsShown() == true and NavigatorForeverTrackerHUD._arrow._tex == nsC.ARROW_TEX,
+	"Clicking Compass in Settings restores the classic 2D rotating bronze ring & spearhead")
+SlashCmdList["NAVIGATORFOREVER"]("stil buzul")
+expect(nsC.db.arrowStyle == "frost3d" and NavigatorForeverTrackerHUD._arrow._tex:find("Arrow3D_Frost", 1, true) ~= nil,
+	"/nf stil buzul switches directly to Frost 3D sprite sheet")
+SlashCmdList["NAVIGATORFOREVER"]("stil")
+expect(nsC.db.arrowStyle == "drake3d" and NavigatorForeverTrackerHUD._arrow._tex:find("Arrow3D_Drake", 1, true) ~= nil,
+	"/nf stil with no args cycles cleanly to the next 3D arrow style")
+arrowBtns[1]._OnClick(arrowBtns[1]) -- restore default crest3d
+expect(nsC.db.arrowStyle == "crest3d" and arrowBtns[1]._glow:IsShown() == true and arrowBtns[6]._glow:IsShown() == false,
+	"Active arrow style highlight glow tracks the chosen navigation arrow")
 
 print("SIM DONE")

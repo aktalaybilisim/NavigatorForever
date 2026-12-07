@@ -275,7 +275,7 @@ def make_discovery_pin():
     canvas = Image.alpha_composite(canvas, dl)
 
     out = canvas.resize((64, 64), Image.LANCZOS)
-    write_tga(os.path.join(OUT_DIR, "DiscoveryPin.tga"), out)
+    write_tga(os.path.join(OUT_DIR, "DiscoveryStar.tga"), out)
     return out
 
 
@@ -315,7 +315,7 @@ def main():
         tp = Image.merge("RGBA", (r.point(lambda v: v * tint[0] // 255), g.point(lambda v: v * tint[1] // 255), b.point(lambda v: v * tint[2] // 255), a))
         sheet.alpha_composite(tp, (130 + idx * 96, 154))
     sheet.save(os.path.join(PREVIEW_DIR, "arrow_preview.png"))
-    print("ok: generated Arrow.tga, CompassRing.tga, DiscoveryPin.tga and media/arrow_preview.png")
+    print("ok: generated Arrow.tga, CompassRing.tga, DiscoveryStar.tga and media/arrow_preview.png")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- **New 3D navigation arrow:** the arrow is now drawn as a solid 3D piece that turns with you, so ahead, left, right and behind are clear at a glance. Eight styles: **Crest 3D** (default), **Gold 3D**, **Spear 3D**, **Chevron 3D**, **Crystal 3D**, **Obsidian**, **Frost 3D** and **Drake 3D**. The bronze **Compass** ring of earlier versions is still there as a ninth choice. The arrow's centre is green when you face the target, gold when it is to your side and red when it is behind you or on a corpse run.
+- **Pick the arrow style** in Settings (Map & Compass, a grid with a small preview of each) or with `/nf style [name]` (`/nf stil`). It changes at once, no `/reload` needed.
+- The `/nf` help line now also lists `/nf style`, `/nf letters` and `/nf reset`.
+
 ## 0.3.0
 
 - **Renamed to Navigator Forever** (it was Map Forever; another CurseForge addon already uses that name). The addon folder is now `NavigatorForever`, the command is `/nf` (`/navigatorforever`), settings are saved in `NavigatorForeverDB`, and the logo reads NAVIGATOR FOREVER.
