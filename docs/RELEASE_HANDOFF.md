@@ -12,7 +12,7 @@ This document gives the release/upload agent every exact detail required to pack
 - **Author:** `aktalaybilisim`
 - **License:** `MIT`
 - **Source Repository:** `https://github.com/aktalaybilisim/NavigatorForever`
-- **CurseForge Project:** ID `1858048`, slug `navigator-forever` (`https://authors.curseforge.com/#/projects/1858048/files`). Created 2026-12-07 with file 0.3.0 and all 10 screenshots (the two Settings shots had their "Map Forever" text redrawn as "Navigator Forever" in Friz Quadrata 13 px).
+- **CurseForge Project:** ID `1858048`, slug `navigator-forever` (`https://authors.curseforge.com/#/projects/1858048/files`). Created 2026-12-07 with file 0.3.0 and all 10 screenshots (the two Settings shots had their "Map Forever" text redrawn as "Navigator Forever" in Friz Quadrata 13 px). File 0.3.1 added the same day, with the new description and the two 3D arrow images, so Media holds 12 images.
 - **Donation Link (if requested):** `https://buymeacoffee.com/plusworks`
 - **Game:** World of Warcraft
 - **Supported Game Versions (single `.toc`):**
@@ -99,7 +99,7 @@ Use the `## 0.3.1` section of `CHANGELOG.md` verbatim as the CurseForge file cha
 awk '/^## 0.3.1/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.1.md
 ```
 
-For `0.3.1`, also update the CurseForge Description tab from `docs/curseforge.md` and upload the two new media images (`media/shot_corpse_3d.png` and `media/arrows_3d_showcase.png`) to CurseForge Media.
+For `0.3.1` the CurseForge Description tab was updated from `docs/curseforge.md` and the two new media images (`media/shot_corpse_3d.png`, `media/arrows_3d_showcase.png`) were uploaded with titles.
 
 ---
 
