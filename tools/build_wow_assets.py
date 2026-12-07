@@ -1,9 +1,9 @@
 """Converts Blizzard-style hand-painted master art into crisp, transparent-background
-32-bit uncompressed BGRA TGA textures for Map Forever:
-  - MapForever/Media/DiscoveryPin.tga  (64x64, D - Explorer's Brass Spyglass & Lantern)
-  - MapForever/Media/CompassRing.tga   (128x128, #2 - Open Carved-Bronze Runed Ring)
-  - MapForever/Media/Arrow.tga         (128x128, #2 - Forged Iron & Antique-Gold Spearhead)
-  - MapForever/Media/ArrowGem.tga      (128x128, aligned glowing faceted crystal overlay)
+32-bit uncompressed BGRA TGA textures for Navigator Forever:
+  - NavigatorForever/Media/DiscoveryPin.tga  (64x64, D - Explorer's Brass Spyglass & Lantern)
+  - NavigatorForever/Media/CompassRing.tga   (128x128, #2 - Open Carved-Bronze Runed Ring)
+  - NavigatorForever/Media/Arrow.tga         (128x128, #2 - Forged Iron & Antique-Gold Spearhead)
+  - NavigatorForever/Media/ArrowGem.tga      (128x128, aligned glowing faceted crystal overlay)
 
 Also builds media/wow_assets_preview.png showing real in-game scale previews on parchment and terrain.
 
@@ -18,7 +18,7 @@ import os
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT_DIR = os.path.join(ROOT, "MapForever", "Media")
+OUT_DIR = os.path.join(ROOT, "NavigatorForever", "Media")
 PREVIEW_DIR = os.path.join(ROOT, "media")
 
 

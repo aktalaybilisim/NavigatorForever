@@ -1,4 +1,4 @@
-"""Generates MapForever/MapData.lua directly from official WoW DB2 tables on wago.tools
+"""Generates NavigatorForever/MapData.lua directly from official WoW DB2 tables on wago.tools
 for both WoW Forever (1.60.1) and WoW Classic Era (1.15.9).
 
 Usage:
@@ -11,7 +11,7 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE_DIR = os.path.join(ROOT, ".cache", "db2")
-OUT_PATH = os.path.join(ROOT, "MapForever", "MapData.lua")
+OUT_PATH = os.path.join(ROOT, "NavigatorForever", "MapData.lua")
 
 BUILD_FOREVER = "1.60.1.71309"
 BUILD_CLASSIC = "1.15.9.71313"
@@ -24,7 +24,7 @@ def fetch_csv(table: str, build: str) -> list[dict]:
         with open(cache_file, "r", encoding="utf-8", newline="") as f:
             return list(csv.DictReader(f))
     url = f"https://wago.tools/db2/{table}/csv?build={build}"
-    req = urllib.request.Request(url, headers={"User-Agent": "MapForeverDB2Generator/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "NavigatorForeverDB2Generator/1.0"})
     with urllib.request.urlopen(req, timeout=45) as resp:
         raw = resp.read().decode("utf-8")
     with open(cache_file, "w", encoding="utf-8", newline="") as f:

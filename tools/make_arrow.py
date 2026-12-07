@@ -1,5 +1,5 @@
-"""Generates high-resolution 3D-beveled navigation arrow and compass ring textures for Map Forever's
-Explorer HUD (MapForever/Media/Arrow.tga and MapForever/Media/CompassRing.tga).
+"""Generates high-resolution 3D-beveled navigation arrow and compass ring textures for Navigator Forever's
+Explorer HUD (NavigatorForever/Media/Arrow.tga and NavigatorForever/Media/CompassRing.tga).
 
 Drawn at 4x supersampling (512x512) and downsampled to crisp 128x128 uncompressed 32-bit BGRA TGA
 so SetRotation() stays razor-sharp at any angle and SetVertexColor() smoothly tints the metallic arrow
@@ -13,7 +13,7 @@ import os
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT_DIR = os.path.join(ROOT, "MapForever", "Media")
+OUT_DIR = os.path.join(ROOT, "NavigatorForever", "Media")
 PREVIEW_DIR = os.path.join(ROOT, "media")
 S = 4
 W = 128 * S

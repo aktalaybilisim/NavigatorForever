@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- **Renamed to Navigator Forever** (it was Map Forever; another CurseForge addon already uses that name). The addon folder is now `NavigatorForever`, the command is `/nf` (`/navigatorforever`), settings are saved in `NavigatorForeverDB`, and the logo reads NAVIGATOR FOREVER.
+- **TomTom support:** when TomTom is loaded, Navigator Forever asks once whether to use its own 3D compass or TomTom's arrow. With TomTom, every target (quests, discovery points, professions, dungeons, flights, map right-click, `/nf way`, corpse) becomes one TomTom waypoint and the compass stays hidden. Switch any time in Settings (`Use TomTom Arrow Instead of Compass`, shown only when TomTom is loaded) or with `/nf arrow compass|tomtom` (`/nf ok pusula|tomtom`).
+- **Updating from Map Forever 0.2.3:** delete the old `MapForever` folder from `Interface\AddOns` and restart the game. Settings start fresh; to keep them, copy `WTF\Account\<account>\SavedVariables\MapForever.lua` to `NavigatorForever.lua` in the same folder and replace `MapForeverDB` with `NavigatorForeverDB` inside it.
+
 ## 0.2.3
 
 - **Language follows the game client:** new installs start in English (Turkish on a `trTR` client) and print a one-time hint; `/mf dil tr` switches to Turkish and the choice is saved. Existing installs keep their saved language.

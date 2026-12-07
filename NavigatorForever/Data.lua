@@ -1,14 +1,14 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.2.3"
-ns.LOGO = "Interface\\AddOns\\MapForever\\Media\\Logo"
-ns.ARROW_TEX = "Interface\\AddOns\\MapForever\\Media\\Arrow"
-ns.ARROW_GEM_TEX = "Interface\\AddOns\\MapForever\\Media\\ArrowGem"
-ns.COMPASS_RING_TEX = "Interface\\AddOns\\MapForever\\Media\\CompassRing"
-ns.DISCOVERY_PIN_TEX = "Interface\\AddOns\\MapForever\\Media\\DiscoveryPin"
-ns.DISCOVERY_SPYGLASS_TEX = "Interface\\AddOns\\MapForever\\Media\\DiscoverySpyglass"
-ns.DISCOVERY_STAR_TEX = "Interface\\AddOns\\MapForever\\Media\\DiscoveryStar"
-ns.INFO_BAR_TEX = "Interface\\AddOns\\MapForever\\Media\\InfoBar"
+ns.VERSION = "0.3.0"
+ns.LOGO = "Interface\\AddOns\\NavigatorForever\\Media\\Logo"
+ns.ARROW_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\Arrow"
+ns.ARROW_GEM_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\ArrowGem"
+ns.COMPASS_RING_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\CompassRing"
+ns.DISCOVERY_PIN_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\DiscoveryPin"
+ns.DISCOVERY_SPYGLASS_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\DiscoverySpyglass"
+ns.DISCOVERY_STAR_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\DiscoveryStar"
+ns.INFO_BAR_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\InfoBar"
 
 -- Client detection: WoW Forever (Camelot, interface 16000..20499) vs Classic Era (115xx)
 local _, _, _, buildInterface = (GetBuildInfo or function() return "", "", "", 16001 end)()
@@ -22,7 +22,7 @@ function ns.isSecret(v)
 	return type(issecretvalue) == "function" and issecretvalue(v) or false
 end
 
--- Game fonts (Friz Quadrata) lack ş, ğ, ı, Ş, Ğ, İ; map them to s, g, i unless realLetters is on (/mf harf).
+-- Game fonts (Friz Quadrata) lack ş, ğ, ı, Ş, Ğ, İ; map them to s, g, i unless realLetters is on (/nf harf).
 local LETTERS = {
 	["\196\177"] = "i", ["\196\176"] = "I", -- ı İ
 	["\196\159"] = "g", ["\196\158"] = "G", -- ğ Ğ
@@ -34,7 +34,7 @@ function ns.T(s)
 	return (s:gsub("[\196\197][\128-\191]", LETTERS))
 end
 
--- Interface language: Turkish on a Turkish client, English everywhere else (/mf dil tr switches; the choice is saved)
+-- Interface language: Turkish on a Turkish client, English everywhere else (/nf dil tr switches; the choice is saved)
 ns.lang = (GetLocale and GetLocale() == "trTR") and "tr" or "en"
 function ns.L(tr, en)
 	if ns.lang == "tr" or en == nil then return tr end

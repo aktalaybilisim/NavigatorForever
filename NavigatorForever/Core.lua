@@ -31,7 +31,7 @@ local function copyDefaults(dst, src)
 end
 
 function Core.print(msg)
-	local text = "|cff4fc3f7Map Forever:|r " .. T(tostring(msg))
+	local text = "|cff4fc3f7Navigator Forever:|r " .. T(tostring(msg))
 	if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
 		DEFAULT_CHAT_FRAME:AddMessage(text)
 	end
@@ -188,6 +188,7 @@ function Core.updateCorpseWaypoint(silent)
 		label = L("Cesedin", "Your Corpse"),
 		isCorpse = true,
 	}
+	Core.syncTomTom()
 	if not silent then
 		Core.print(string.format(
 			L("Cesedin işaretlendi: %s (%s)", "Corpse marked: %s (%s)"),
@@ -1155,6 +1156,116 @@ function Core.hookFogOfWar()
 end
 
 -- ---------------------------------------------------------------------------------------------
+-- Optional TomTom arrow: the player picks our 3D compass or TomTom's arrow once (db.navArrow = "own" | "tomtom",
+-- nil = not asked yet). In "tomtom" mode every target change is mirrored to ONE TomTom waypoint and our HUD stays
+-- hidden. Every TomTom call is pcall'd (its API differs between versions); without TomTom our compass is used.
+
+local tomtomUid = nil       -- uid TomTom returned for our current waypoint (removed before the next one is added)
+local tomtomTarget = nil    -- the ns.activeTarget table that uid was made for
+local tomtomFailed = false  -- TomTom refused a waypoint: use our compass for the rest of the session
+local navArrowAsked = false -- the choice popup is shown at most once per session
+
+-- Both calls are needed: without RemoveWaypoint our waypoints would pile up in TomTom
+function Core.hasTomTom()
+	return type(TomTom) == "table" and type(TomTom.AddWaypoint) == "function" and type(TomTom.RemoveWaypoint) == "function"
+end
+
+function Core.usingTomTom()
+	return ns.db ~= nil and ns.db.navArrow == "tomtom" and not tomtomFailed and Core.hasTomTom()
+end
+
+local function removeTomTomWaypoint()
+	local uid = tomtomUid
+	tomtomUid, tomtomTarget = nil, nil
+	if uid ~= nil and type(TomTom) == "table" and type(TomTom.RemoveWaypoint) == "function" then
+		pcall(TomTom.RemoveWaypoint, TomTom, uid)
+	end
+end
+
+-- Mirrors ns.activeTarget to TomTom; called after every target change (set, clear, corpse, Blizzard pin sync)
+function Core.syncTomTom()
+	local target = ns.activeTarget
+	if not target or not target.mapID or not target.nx or not target.ny or not Core.usingTomTom() then
+		removeTomTomWaypoint()
+		return
+	end
+	if tomtomTarget == target then return end
+	removeTomTomWaypoint()
+	local ok, uid = pcall(TomTom.AddWaypoint, TomTom, target.mapID, target.nx, target.ny, {
+		title = T(target.label or Core.getMapName(target.mapID)),
+		from = "Navigator Forever",
+		persistent = false,
+		minimap = true,
+		world = true,
+		crazy = true,
+		silent = true, -- no "Added a waypoint" chat line on every target change (explorer tour, corpse, ...)
+	})
+	if ok and uid ~= nil then
+		tomtomUid, tomtomTarget = uid, target
+		return
+	end
+	tomtomFailed = true
+	Core.print(L(
+		"TomTom hedefi eklenemedi; bu oturumda Navigator pusulası kullanılıyor.",
+		"TomTom could not add the waypoint; using the Navigator compass this session."
+	) .. ((not ok and uid ~= nil) and (" (" .. tostring(uid) .. ")") or ""))
+end
+
+function Core.setNavArrow(mode, quiet)
+	if (mode ~= "own" and mode ~= "tomtom") or not ns.db then return false end
+	ns.db.navArrow = mode
+	if mode == "tomtom" then tomtomFailed = false end
+	Core.syncTomTom()
+	if not quiet then
+		if mode == "tomtom" and not Core.hasTomTom() then
+			Core.print(L("TomTom yüklü değil; Navigator pusulası kullanılıyor.", "TomTom is not loaded; using the Navigator compass."))
+		elseif Core.usingTomTom() then
+			Core.print(L("Navigasyon oku: TomTom", "Navigation arrow: TomTom"))
+		elseif mode == "own" then
+			Core.print(L("Navigasyon oku: Navigator pusulası", "Navigation arrow: Navigator compass"))
+		end
+	end
+	if ns.UI and ns.UI.refreshAll then ns.UI.refreshAll() end
+	return true
+end
+
+-- button1 -> OnAccept; button2 -> OnCancel with reason "clicked". Esc is off; "override" / nil reasons (another popup
+-- took the slot) save nothing, so the question comes back at the next login.
+StaticPopupDialogs["NAVIGATORFOREVER_NAVARROW"] = {
+	text = "Which navigation arrow should Navigator Forever use?",
+	button1 = "Navigator Compass",
+	button2 = "TomTom Arrow",
+	OnAccept = function()
+		Core.setNavArrow("own")
+	end,
+	OnCancel = function(_, _, reason)
+		if reason == "clicked" then
+			Core.setNavArrow("tomtom")
+		end
+	end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = false,
+	preferredIndex = 3,
+}
+
+-- Asks once when TomTom is loaded and no choice is saved; never without TomTom
+function Core.maybeAskNavArrow()
+	if navArrowAsked or not ns.db or ns.db.navArrow ~= nil or not Core.hasTomTom() then return false end
+	if not StaticPopup_Show then return false end
+	navArrowAsked = true
+	local dlg = StaticPopupDialogs["NAVIGATORFOREVER_NAVARROW"]
+	dlg.text = T(L(
+		"TomTom yüklü. Navigator Forever hangi oku kullansın: kendi 3D pusulası mı, TomTom'un oku mu?\n\nSonra Ayarlar'dan ya da /nf ok ile değiştirebilirsin.",
+		"TomTom is loaded. Which arrow should Navigator Forever use: its own 3D compass or TomTom's arrow?\n\nYou can change it later in Settings or with /nf arrow."
+	))
+	dlg.button1 = T(L("Navigator Pusulası", "Navigator Compass"))
+	dlg.button2 = T(L("TomTom Oku", "TomTom Arrow"))
+	StaticPopup_Show("NAVIGATORFOREVER_NAVARROW")
+	return true
+end
+
+-- ---------------------------------------------------------------------------------------------
 -- Waypoint & Auto-Next Explorer Routing
 
 local function setNativeBlizzWaypoint(mapID, nx, ny)
@@ -1187,6 +1298,7 @@ function Core.clearWaypoint(silent)
 		end
 	end
 	ns.setBlizzWaypoint = false
+	Core.syncTomTom()
 	if not silent then
 		Core.print(L("Hedef waypoint temizlendi.", "Waypoint cleared."))
 	end
@@ -1252,6 +1364,7 @@ function Core.setWaypoint(mapID, nx, ny, label, overlayKey, silent)
 		startedNear = isStartedNear(mapID, nx, ny),
 	}
 	setNativeBlizzWaypoint(mapID, nx, ny)
+	Core.syncTomTom()
 	if not silent then
 		Core.print(string.format(
 			L("Hedef: %s (%s)", "Waypoint: %s (%s)"),
@@ -1359,6 +1472,7 @@ local function syncFromBlizzUserWaypoint()
 		if ns.setBlizzWaypoint then
 			ns.setBlizzWaypoint = false
 			ns.activeTarget = nil
+			Core.syncTomTom()
 			if ns.UI and ns.UI.scheduleRefresh then ns.UI.scheduleRefresh() end
 		end
 		return
@@ -1399,6 +1513,7 @@ local function syncFromBlizzUserWaypoint()
 		startedNear = isStartedNear(pt.uiMapID, bx, by),
 	}
 	ns.setBlizzWaypoint = true
+	Core.syncTomTom()
 	if ns.UI and ns.UI.scheduleRefresh then ns.UI.scheduleRefresh() end
 end
 
@@ -1469,7 +1584,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Language switch (offers ReloadUI in StaticPopup, same pattern as Portal Forever)
 
-StaticPopupDialogs["MAPFOREVER_RELOAD"] = {
+StaticPopupDialogs["NAVIGATORFOREVER_RELOAD"] = {
 	text = "Reload UI to apply language change?",
 	button1 = "Reload",
 	button2 = "Later",
@@ -1486,19 +1601,19 @@ function Core.setLanguage(code)
 	if code ~= "tr" and code ~= "en" then return end
 	ns.db.lang = code
 	ns.lang = code
-	StaticPopupDialogs["MAPFOREVER_RELOAD"].text = T(L(
+	StaticPopupDialogs["NAVIGATORFOREVER_RELOAD"].text = T(L(
 		"Dil Türkçe olarak değiştirildi. Değişikliğin arayüze yansıması için şimdi /reload yapılsın mı?",
 		"Language changed to English. Reload the UI now to apply it?"
 	))
-	StaticPopupDialogs["MAPFOREVER_RELOAD"].button1 = T(L("Yenile", "Reload"))
-	StaticPopupDialogs["MAPFOREVER_RELOAD"].button2 = T(L("Sonra", "Later"))
+	StaticPopupDialogs["NAVIGATORFOREVER_RELOAD"].button1 = T(L("Yenile", "Reload"))
+	StaticPopupDialogs["NAVIGATORFOREVER_RELOAD"].button2 = T(L("Sonra", "Later"))
 	if StaticPopup_Show then
-		StaticPopup_Show("MAPFOREVER_RELOAD")
+		StaticPopup_Show("NAVIGATORFOREVER_RELOAD")
 	end
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Slash Commands (/mf, /mapforever, and /way when TomTom is not present)
+-- Slash Commands (/nf, /navigatorforever, and /way when TomTom is not present)
 
 local function handleSlash(msg)
 	local raw = (msg or ""):match("^%s*(.-)%s*$")
@@ -1564,12 +1679,24 @@ local function handleSlash(msg)
 		local ic = ns.DISCOVERY_ICONS[picked] or ns.DISCOVERY_ICONS.logo
 		Core.print(string.format(L("Keşif ikonu: %s", "Discovery icon: %s"), L(ic.tr, ic.en)))
 		if ns.UI and ns.UI.refreshAll then ns.UI.refreshAll() end
+	elseif cmd == "arrow" or cmd == "ok" then
+		local arg = rest and rest:lower():match("^%s*(.-)%s*$") or ""
+		local modes = { compass = "own", pusula = "own", own = "own", navigator = "own", tomtom = "tomtom" }
+		local picked = modes[arg]
+		if arg == "" then
+			picked = Core.usingTomTom() and "own" or "tomtom"
+		end
+		if picked then
+			Core.setNavArrow(picked)
+		else
+			Core.print(L("Kullanım: /nf ok pusula||tomtom", "Usage: /nf arrow compass||tomtom"))
+		end
 	elseif cmd == "status" or cmd == "durum" then
 		Core.printZoneStatus()
 	elseif cmd == "way" or cmd == "yol" then
 		local nx, ny, label = Explore.parseWayCommand(rest)
 		if not nx then
-			Core.print(L("Kullanım: /mf way 45.2 61.8 [etiket]", "Usage: /mf way 45.2 61.8 [label]"))
+			Core.print(L("Kullanım: /nf way 45.2 61.8 [etiket]", "Usage: /nf way 45.2 61.8 [label]"))
 			return
 		end
 		local mapID = (WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID())
@@ -1602,28 +1729,28 @@ local function handleSlash(msg)
 		Core.print(L("Harita ölçeği ve konumlar sıfırlandı.", "Map scale and positions reset."))
 	else
 		Core.print(L(
-			"Komutlar: /mf (panel) | /mf gorev | /mf meslek | /mf ayar | /mf siradaki | /mf tur | /mf durum | /mf sis | /mf nokta | /mf ikon | /mf way X Y | /mf temizle | /mf dil tr|en | /mf harf",
-			"Commands: /mf (panel) | /mf quests | /mf prof | /mf settings | /mf next | /mf tour | /mf status | /mf fog | /mf pins | /mf icon | /mf way X Y | /mf clear | /mf lang tr|en | /mf harf"
+			"Komutlar: /nf (panel) | /nf gorev | /nf meslek | /nf ayar | /nf siradaki | /nf tur | /nf durum | /nf sis | /nf nokta | /nf ikon | /nf way X Y | /nf temizle | /nf ok pusula||tomtom | /nf dil tr|en | /nf harf",
+			"Commands: /nf (panel) | /nf quests | /nf prof | /nf settings | /nf next | /nf tour | /nf status | /nf fog | /nf pins | /nf icon | /nf way X Y | /nf clear | /nf arrow compass||tomtom | /nf lang tr|en | /nf harf"
 		))
 	end
 end
 
 local function registerSlashCommands()
-	SLASH_MAPFOREVER1 = "/mf"
-	SLASH_MAPFOREVER2 = "/mapforever"
-	SlashCmdList["MAPFOREVER"] = handleSlash
+	SLASH_NAVIGATORFOREVER1 = "/nf"
+	SLASH_NAVIGATORFOREVER2 = "/navigatorforever"
+	SlashCmdList["NAVIGATORFOREVER"] = handleSlash
 
 	-- Register /way only if TomTom or another addon hasn't registered it already
 	if not SLASH_TOMTOM_WAY1 and not SlashCmdList["WAY"] then
-		SLASH_MAPFOREVERWAY1 = "/way"
-		SlashCmdList["MAPFOREVERWAY"] = function(msg)
+		SLASH_NAVIGATORFOREVERWAY1 = "/way"
+		SlashCmdList["NAVIGATORFOREVERWAY"] = function(msg)
 			handleSlash("way " .. (msg or ""))
 		end
 	end
 end
 
 -- Addon Compartment button handler (WoW Forever 1.60+)
-function MapForever_OnAddonCompartmentClick(_, buttonName)
+function NavigatorForever_OnAddonCompartmentClick(_, buttonName)
 	if buttonName == "RightButton" then
 		Core.guideNearest()
 	elseif ns.UI and ns.UI.openMenu then
@@ -1655,20 +1782,20 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
 end)
 
 on("PLAYER_LOGIN", function()
-	local freshInstall = type(MapForeverDB) ~= "table" or next(MapForeverDB) == nil
-	if type(MapForeverDB) ~= "table" then MapForeverDB = {} end
-	copyDefaults(MapForeverDB, ns.DEFAULTS)
+	local freshInstall = type(NavigatorForeverDB) ~= "table" or next(NavigatorForeverDB) == nil
+	if type(NavigatorForeverDB) ~= "table" then NavigatorForeverDB = {} end
+	copyDefaults(NavigatorForeverDB, ns.DEFAULTS)
 	-- One-time cleanup on WoW Forever: Forever draws dungeon entrances natively via DungeonEntranceDataProvider
-	if ns.isForever and not MapForeverDB._migratedForeverDungeons then
-		MapForeverDB.showDungeons = false
-		MapForeverDB._migratedForeverDungeons = true
+	if ns.isForever and not NavigatorForeverDB._migratedForeverDungeons then
+		NavigatorForeverDB.showDungeons = false
+		NavigatorForeverDB._migratedForeverDungeons = true
 	end
 	-- Keep Blizzard's authentic Fog of War intact by default (only show discovery markers & flat region silhouette)
-	if not MapForeverDB._migratedKeepFog then
-		MapForeverDB.revealFog = false
-		MapForeverDB._migratedKeepFog = true
+	if not NavigatorForeverDB._migratedKeepFog then
+		NavigatorForeverDB.revealFog = false
+		NavigatorForeverDB._migratedKeepFog = true
 	end
-	ns.db = MapForeverDB
+	ns.db = NavigatorForeverDB
 	ns.lang = ns.db.lang or ns.DEFAULTS.lang
 	ns.realLetters = ns.db.realLetters == true
 
@@ -1679,13 +1806,20 @@ on("PLAYER_LOGIN", function()
 	end
 	-- First run on a non-Turkish client: say once how to open the panel and how to switch to Turkish
 	if freshInstall and ns.lang ~= "tr" then
-		Core.print("Type /mf to open the panel. Türkçe arayüz için: /mf dil tr")
+		Core.print("Type /nf to open the panel. Türkçe arayüz için: /nf dil tr")
 	end
 	if C_Timer and C_Timer.After then
 		C_Timer.After(0.5, function()
 			pcall(Core.hookFogOfWar)
 			pcall(snapshotCurrentZone)
 			pcall(syncFromBlizzUserWaypoint)
+		end)
+		-- TomTom loaded and no arrow choice saved yet: ask once, after the loading screen
+		C_Timer.After(3, function()
+			local ok, err = pcall(Core.maybeAskNavArrow)
+			if not ok then
+				Core.print("Error (TomTom): " .. tostring(err))
+			end
 		end)
 	end
 end)

@@ -1,41 +1,69 @@
-**Map Forever** is an all-in-one World Map, Minimap, Quest, Exploration, and Profession companion styled in WoW Forever's native Camelot bronze UI. A single `.toc` supports both **WoW Forever (1.60.1)** and **WoW Classic Era (1.15.9)**, automatically disabling features Forever already provides natively.
+# Navigator Forever
 
-**Map Forever**, Dünya Haritası, Minimap, Görev takibi, Harita Keşfi ve 150/225+ Meslek ilerlemesini WoW Forever'ın kendi Camelot bronz tasarımında birleştirir; tek `.toc` ile hem **WoW Forever (1.60.1)** hem **Classic Era (1.15.9)** uyumludur.
+**What is left in your zone, next to the World Map, and a 3D compass that takes you there.** For WoW Forever (1.60.1) and WoW Classic Era (1.15.9).
 
-The interface starts in English; type `/mf dil tr` for Turkish. Arayüz İngilizce başlar; Türkçe için `/mf dil tr` yaz.
+Navigator Forever adds a panel beside the World Map, drawn with the game's own Quest Log art. It shows what is left to do in the zone you are looking at: the quests you have not done, the discovery points you have not found, and where to train your professions past 150 and 225. Click one, or right-click a quest marker on the map, and a 3D compass at the top of the screen points you there while the game's own map pin marks the spot.
 
-*   **Native 4-Tab Right-Docked Panel**: Auto-opens with the World Map (`M`) flush over Blizzard's Quest Log with live search, clickable `Quests: 40/40` counter, live game/FlareUI font matching, and clean `[<?]` collapse/expand lockstep.
+## What it does
 
-    Haritayı (`M`) açınca Blizzard Görev Günlüğü yuvasına birebir oturan 4 sekmeli (`Görevler` / `Keşif` / `Meslek` / `Ayarlar`) doğal panel; canlı yazı tipi, arama kutusu, `Görev: 40/40` sayacı ve `[<?]` gizle/aç uyumu.
+- **Quests tab** (needs Questie): the zone's quests you have not done, the ones in your Quest Log and the quest chains, with level, XP, money and reputation rewards. A quest you have not picked up opens a short summary: its rewards, where the giver and the turn-in are, and which quests come before and after it. One click sends the compass to the giver, to the first quest of the chain or to the turn-in. A tick box hides quests that are too low for you.
+- **Right-click the World Map**: on a quest turn-in, an objective, a blue quest area, a Questie icon or a point of interest, the compass points there and the map stays where it is. A right-click on empty land still zooms out.
+- **Exploration**: a pin on every discovery point in all 45 WoW Forever zones (Zephras Isle, Riverglades, Shen'dralas and Mount Hyjal included) and all 41 Classic Era zones. The fog stays where you have not been; hovering a pin outlines only its area. Four pin styles to pick from. The explorer tour sends you to the nearest point you have not found, each time you find one.
+- **Professions tab**: 35 trainers, book vendors and quest givers for 9 professions, Alliance, Horde and neutral: Expert (125-225), Artisan (225-300) and the specializations. By default it lists your own professions with your rank; 150 Book, 225+ Quest and All show every profession, so you can plan one you have not learned yet.
+- **3D compass**: a bronze ring with an arrow whose crystal is green when you face the target, gold when it is to your side and red when it is behind you. It shows the distance and how long the way takes at your speed, clears itself and the map pin when you arrive, hides in combat, and points to your corpse when you die.
+- **TomTom**: if you use TomTom, Navigator Forever asks once whether its own compass or TomTom's arrow should show the way. You can change it in Settings.
+- **Minimap**: the same pins (professions, discovery points, dungeons, Classic Era flight masters) on the Minimap, round or square, with tooltips; click one to go there.
+- **Zone plaque**: a bronze bar on the map with the zone's level range, the fishing skill it needs, your quest progress and how much of it you have explored. Drag it anywhere and size it from 70% to 140%.
+- **Dungeons**: entrance pins, the 9 new WoW Forever 1.60.1 dungeons included. They are off by default on WoW Forever, which draws its own entrances, and an entrance the game already shows is never drawn twice.
 
-*   **Quests Tab (needs Questie)**: Shows the current zone's quests you haven't done yet, your active quests and quest chains (where each chain starts, and what a locked quest requires), with counts, XP/money/reputation rewards and a **Hide low-level quests** box. Quests you haven't picked up open an in-panel detail view (short summary, rewards, giver and turn-in coordinates, chain status); **Guide to Starter** / **Start Navigation** set the 3D compass and Blizzard's map pin in one click. Blizzard's Quest Details page gets a **3D Navigate** button.
+## What it does not do
 
-    Bölgede henüz yapmadığın görevleri, aktif görevlerini ve görev zincirlerini (zincirin nereden başladığı, kilitli görevin neyi gerektirdiği) sayılarıyla ve XP/para/itibar ödülleriyle gösterir; **Düşük seviye görevleri gizle** seçeneği vardır. Alınmamış görevler panel içinde kısa özet, ödüller, veren/teslim koordinatı ve zincir durumuyla açılır; **Zincir Başına Git** / **Navigasyon Başlat** tek tıkla 3D pusulayı ve Blizzard harita pinini hedefe koyar. Blizzard Görev Detay sayfasına **3D Navigasyon** butonu ekler. (Questie gerekir.)
+It carries no Questie code or data: the Quests tab reads Questie while you play, and everything else works without it. It does not lift the fog from places you have not been unless you turn that on in Settings.
 
-*   **Taint-Free World Map Right-Click Navigation**: Right-click any Blizzard quest turn-in (`?`), objective (`...`), blue quest blob, Questie map icon, or POI to steer the 3D arrow without zooming out (empty map terrain still zooms out normally).
+## Getting started
 
-    Haritadaki görev teslimi (`?`), hedef (`...`), mavi görev alanı, Questie ikonu veya POI'lere sağ tıklayarak haritayı uzaklaştırmadan 3D okla yönlendirme (boş arazi normal uzaklaştırır).
+1. Install, log in and open the World Map (`M`). On WoW Forever the panel opens beside it; the round compass button on the map's left edge switches between the panel and the game's Quest Log.
+2. Install Questie if you want the Quests tab.
+3. Click a quest, a discovery point or a trainer in the panel, or right-click a quest marker on the map, and follow the compass.
 
-*   **Exploration Discovery Points & Authentic Fog of War**: Official DB2-verified discovery pins for all 45 WoW Forever zones (including Zephras Isle, Riverglades, Shen'dralas, Mount Hyjal) and 41 Classic Era zones, with 4 live-selectable discovery icon styles (Compass logo medallion, Spyglass, Cyan star, Gold star). Keeps authentic Fog of War intact by default with non-spoiler flat alpha-masked region silhouettes (optional full reveal + 5 tints in Settings) and Auto-Next Explorer Tour.
+`/nf` opens the panel on both clients and `/nf settings` the Settings tab, where every feature can be turned on or off. The interface is in English, or Turkish on a Turkish client (`/nf lang en`, `/nf lang tr`).
 
-    45 WoW Forever (Zephras Isle, Riverglades, Shen'dralas, Mount Hyjal dahil) ve 41 Classic Era bölgesi için DB2 onaylı keşif noktaları ve anında değiştirilebilir 4 keşif ikonu (Pusula logo madalyonu, Dürbün, Mavi yıldız, Altın yıldız); varsayılan olarak doğal harita sisini korur, üzerine gelince yalnızca bölge sınırını silüet olarak vurgular (isteğe bağlı 5 renkli sis kaldırma ve Otomatik Keşif Turu).
+## Feedback
 
-*   **Professions Tab (150 Books & 225+)**: 35 verified Alliance, Horde and Neutral NPCs across 9 professions: Expert book vendors and trainers, Artisan trainers and quests, and specialization quest givers. **My Profs** (default) shows only your learned professions with your live rank; **150 Book**, **225+ Quest** and **All** cover every profession. On the World Map, the Minimap and the `/mf prof` tab.
+Bugs and ideas: https://github.com/aktalaybilisim/NavigatorForever/issues or the comments on this page.
 
-    9 meslek için doğrulanmış 35 NPC: uzman kitap satıcıları ve eğitmenleri, artisan eğitmenleri ve görevleri, uzmanlık görevleri. **Bende Olanlar** (varsayılan) yalnızca karakterindeki meslekleri anlık seviyenle gösterir; **150 Kitap**, **225+ Görev** ve **Tümü** tüm meslekleri kapsar. Dünya Haritası, Minimap ve `/mf meslek` sekmesinde.
+---
 
-*   **Minimap Pin Mirroring**: Mirrors all enabled Map Forever pins (Professions, Discovery Points, Dungeons, Classic Era Flights) onto the Minimap with live zoom scaling, Square (FlareUI) & Round shape support, rotating minimap support, tooltips, and click-to-navigate.
+## Türkçe
 
-    Dünya Haritası'ndaki tüm aktif Map Forever pinlerini (Meslek, Keşif, Zindan, Uçuş) kare (FlareUI) ve yuvarlak minimap uyumlu, dönen minimap ve zoom destekli olarak Minimap'te de gösterir.
+**Bölgede kalan işleriniz Dünya Haritası'nın yanında, sizi oraya götüren bir 3D pusulayla.** WoW Forever (1.60.1) ve WoW Classic Era (1.15.9) için.
 
-*   **3D Navigation Compass HUD, Arrival Auto-Clear & Corpse Tracking**: Hand-painted carved-bronze compass ring + forged spearhead arrow with metric/yard distance, live ETA, automatic arrow & pin clear upon arrival (~18 yd), combat auto-hide with secret-value protection, and automatic Corpse Tracking on death.
+Navigator Forever, Dünya Haritası'nın yanına oyunun kendi Görev Günlüğü görünümünde bir panel ekler. Baktığınız bölgede kalan işleri gösterir: yapmadığınız görevler, bulmadığınız keşif noktaları ve mesleklerinizi 150 ile 225'in üstüne nerede çıkaracağınız. Birine tıklayın ya da haritadaki bir görev işaretine sağ tıklayın; ekranın üstündeki 3D pusula sizi oraya yönlendirir, oyunun kendi harita iğnesi de yeri işaretler.
 
-    El boyaması bronz pusula halkası ve dövme mızrak ucu 3D ok, metre/km mesafe ve tahmini varış süresi (ETA), hedefe gelince ok ve harita pinini otomatik temizleme, savaşta otomatik gizleme ve ölünce otomatik ceset takibi.
+### Neler yapar
 
-*   **Draggable & Resizable Zone Info Plaque**: Displays level-colored Quest Levels, live-colored Fishing Skill requirements, Quest Count, and Exploration % at bottom-right (plus Continent Hover readout), draggable and resizable (`70%–140%`) in Settings.
+- **Görevler sekmesi** (Questie gerekir): bölgede yapmadığınız görevler, Görev Günlüğünüzdekiler ve görev zincirleri; seviye, XP, para ve itibar ödülleriyle. Almadığınız bir görev kısa bir özetle açılır: ödülleri, görevi verenin ve teslim yerinin nerede olduğu, öncesinde ve sonrasında hangi görevlerin geldiği. Tek tıkla pusula görevi verene, zincirin ilk görevine ya da teslim yerine döner. Bir onay kutusu size göre fazla düşük görevleri gizler.
+- **Haritada sağ tık**: görev teslim yerine, hedefe, mavi görev alanına, Questie ikonuna ya da önemli bir noktaya sağ tıklayınca pusula oraya döner, harita yerinde kalır. Boş araziye sağ tık haritayı yine uzaklaştırır.
+- **Keşif**: 45 WoW Forever bölgesinin (Zephras Isle, Riverglades, Shen'dralas ve Mount Hyjal dahil) ve 41 Classic Era bölgesinin her keşif noktasında bir iğne. Gitmediğiniz yerlerin sisi kalır; bir iğnenin üstüne gelince yalnızca onun alanı çizilir. Dört iğne görünümü vardır. Keşif turu, her nokta bulduğunuzda sizi bulmadığınız en yakın noktaya yollar.
+- **Meslekler sekmesi**: 9 meslek için 35 eğitmen, kitap satıcısı ve görev veren; Alliance, Horde ve tarafsız: Expert (125-225), Artisan (225-300) ve uzmanlıklar. Varsayılan olarak kendi mesleklerinizi seviyenizle listeler; 150 Kitap, 225+ Görev ve Tümü her mesleği gösterir, böylece henüz öğrenmediğiniz bir mesleği de planlayabilirsiniz.
+- **3D pusula**: bronz bir halka ve ok; okun kristali hedefe dönükken yeşil, hedef yanınızdayken altın, arkanızdayken kırmızıdır. Mesafeyi ve hızınızla yolun ne kadar süreceğini gösterir, varınca kendini ve harita iğnesini temizler, savaşta gizlenir, ölünce cesedinizi gösterir.
+- **TomTom**: TomTom kullanıyorsanız Navigator Forever bir kez sorar: yolu kendi pusulası mı göstersin, TomTom'un oku mu? Seçimi Ayarlar'dan değiştirebilirsiniz.
+- **Minimap**: aynı iğneler (meslekler, keşif noktaları, zindanlar, Classic Era uçuş ustaları) Minimap'te de, yuvarlak ya da kare, ipuçlarıyla; birine tıklayınca oraya yönlendirir.
+- **Bölge çubuğu**: haritada bölgenin seviye aralığını, gereken balıkçılık becerisini, görev ilerlemenizi ve ne kadarını keşfettiğinizi gösteren bronz bir çubuk. İstediğiniz yere sürükleyin, %70 ile %140 arasında boyutlandırın.
+- **Zindanlar**: giriş iğneleri, WoW Forever 1.60.1'in 9 yeni zindanı dahil. Girişleri kendisi çizen WoW Forever'da varsayılan olarak kapalıdır; oyunun zaten gösterdiği bir giriş iki kez çizilmez.
 
-    Taşınabilir ve ölçeklenebilir (`%70–%140`) antika bronz Bölge Bilgi Çubuğu: Görev Seviyesi, canlı renkli Balıkçılık becerisi, Görev Sayısı, Keşif % ve Kıta Haritası özet okuması.
+### Neleri yapmaz
 
-*   **Settings Tab**: Every feature can be turned on or off, with its own search box: discovery pins, 4 discovery icon styles and fog options (5 tints), panel auto-open, Zone Info Plaque, profession filters, Minimap pins, dungeon entrances, 3D compass behavior (combat hide, auto-clear, right-click navigation, corpse tracking), map and plaque scale, language and letter mode.
+İçinde Questie kodu ya da verisi yoktur: Görevler sekmesi oynarken Questie'yi okur, geri kalan her şey Questie olmadan çalışır. Ayarlar'dan açmadıkça gitmediğiniz yerlerin sisini kaldırmaz.
 
-    Her özellik Ayarlar sekmesinden kendi arama kutusuyla açılıp kapatılabilir: keşif pinleri, 4 keşif ikonu ve sis seçenekleri (5 renk), panelin otomatik açılması, Bölge Bilgi Çubuğu, meslek filtreleri, Minimap pinleri, zindan girişleri, 3D pusula davranışı (savaşta gizleme, varışta temizleme, sağ tık navigasyonu, ceset takibi), harita ve çubuk ölçeği, dil ve harf modu.
+### Başlarken
+
+1. Kurun, oyuna girin ve Dünya Haritası'nı açın (`M`). WoW Forever'da panel haritanın yanında açılır; haritanın sol kenarındaki yuvarlak pusula düğmesi panel ile oyunun Görev Günlüğü arasında geçiş yapar.
+2. Görevler sekmesini istiyorsanız Questie'yi kurun.
+3. Paneldeki bir göreve, keşif noktasına ya da eğitmene tıklayın veya haritadaki bir görev işaretine sağ tıklayın ve pusulayı izleyin.
+
+`/nf` iki istemcide de paneli, `/nf ayar` her özelliğin açılıp kapatıldığı Ayarlar sekmesini açar. Arayüz İngilizce, Türkçe istemcide Türkçedir (`/nf dil tr`, `/nf dil en`).
+
+### Geri bildirim
+
+Hata ve öneriler: https://github.com/aktalaybilisim/NavigatorForever/issues ya da bu sayfanın yorumları.

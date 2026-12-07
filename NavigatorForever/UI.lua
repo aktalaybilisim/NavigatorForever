@@ -1316,7 +1316,7 @@ end
 local function buildZoneInfoBar()
 	if W.zoneBar or not WorldMapFrame then return end
 	local parent = getCanvasContainer()
-	local bar = CreateFrame("Button", "MapForeverZoneInfoBar", parent)
+	local bar = CreateFrame("Button", "NavigatorForeverZoneInfoBar", parent)
 	bar:SetSize(280, 28)
 	bar:SetFrameStrata("HIGH")
 	bar:SetFrameLevel(3010)
@@ -1926,7 +1926,7 @@ local function acquireListRow(idx, parent)
 				end
 			else
 				-- Left-click: active quests open Blizzard's Quest Log Details (Back returns here);
-				-- unaccepted/locked quests open Map Forever's own native in-panel Quest Detail view!
+				-- unaccepted/locked quests open Navigator Forever's own native in-panel Quest Detail view!
 				local inLog = (it.quest.status == "active") or Core.isQuestInLog(it.quest.id)
 				local prevTab = S.activeTab or "quests"
 				local prevScroll = (W.menu and W.menu._scroll and W.menu._scroll.GetVerticalScroll)
@@ -2913,6 +2913,9 @@ local function refreshSettingsContent()
 		local cb = s._checks[i]
 		cb:SetChecked(ns.db[cb._key] == true)
 	end
+	if s._tomtomCheck then
+		s._tomtomCheck:SetChecked(Core.usingTomTom())
+	end
 	for i = 1, #s._swatches do
 		local sw = s._swatches[i]
 		local active = ns.db.tintPreset == sw._preset
@@ -3111,7 +3114,7 @@ local function buildTopToolbar(m)
 		if not GameTooltip then return end
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
 		GameTooltip:ClearLines()
-		GameTooltip:AddLine(T(L("Map Forever Ayarları", "Map Forever Settings")), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		GameTooltip:AddLine(T(L("Navigator Forever Ayarları", "Navigator Forever Settings")), C_TITLE[1], C_TITLE[2], C_TITLE[3])
 		GameTooltip:AddLine(T(L("Sol tık: Ayarlar | Sağ tık: Blizzard Görev Günlüğü", "Left-click: Settings | Right-click: Blizzard Quest Log")), C_PARCH[1], C_PARCH[2], C_PARCH[3])
 		GameTooltip:Show()
 	end)
@@ -3405,7 +3408,7 @@ local function buildSettingsHolder(parent)
 	y = y - 34
 
 	addHeader(L("Harita & Pusula", "Map & Compass"))
-	addCheck("openPanelWithMap",            L("Harita Açılınca Map Forever Paneli Gelsin", "Open Map Forever Panel with World Map"))
+	addCheck("openPanelWithMap",            L("Harita Açılınca Navigator Forever Paneli Gelsin", "Open Navigator Forever Panel with World Map"))
 	addCheck("hideLowLevelQuests",          L("Düşük Seviye (Gri) Görevleri Gizle", "Hide Low-Level (Gray) Quests"))
 	addCheck("showZoneInfoBar",             L("Bölge Bilgi Çubuğu (Lvl / Balık / Görev)", "Zone Info Bar (Lvl / Fishing / Quests)"))
 	addCheck("showProfessions",             L("Meslek Eğitmenleri (225+) & Uzman Kitaplar", "Artisan Trainers (225+) & Expert Books"))
@@ -3414,6 +3417,15 @@ local function buildSettingsHolder(parent)
 	addCheck("showMinimapPins",             L("Minimap'te Pinleri Göster (Meslek & Keşif)", "Show Pins on Minimap (Prof & Explore)"))
 	addCheck("showDungeons",                L("Zindan ve Raid Girişleri", "Dungeon & Raid Entrances"))
 	addCheck("showTrackerHUD",              L("3D Navigasyon Oku (Pusula)", "3D Navigation Arrow HUD"))
+	-- Arrow choice (db.navArrow "own" / "tomtom"); the row exists only when TomTom is loaded
+	if Core.hasTomTom() then
+		local ttCheck = makeCamelotCheck(s, L("Pusula Yerine TomTom Okunu Kullan", "Use TomTom Arrow Instead of Compass"), function(self)
+			Core.setNavArrow(self:GetChecked() and "tomtom" or "own")
+		end)
+		ttCheck:SetPoint("TOPLEFT", 2, y)
+		s._tomtomCheck = ttCheck
+		y = y - 23
+	end
 	addCheck("hideHudInCombat",             L("Savaşta Navigasyon Okunu Gizle", "Hide Navigation Arrow in Combat"))
 	addCheck("autoClearOnArrival",          L("Hedefe Gelince Ok ve Pini Otomatik Kaldır", "Auto-Clear Arrow & Pin on Arrival"))
 	addCheck("rightClickQuestNav",          L("Haritada Görevlere Sağ Tık Navigasyon", "Right-Click Map Quests to Navigate"))
@@ -3529,7 +3541,7 @@ end
 local function buildMenu()
 	if W.menu then return W.menu end
 
-	local m = CreateFrame("Frame", "MapForeverMenuFrame", WorldMapFrame or UIParent, BD)
+	local m = CreateFrame("Frame", "NavigatorForeverMenuFrame", WorldMapFrame or UIParent, BD)
 	m:SetSize(333, 506)
 	m:SetFrameStrata("HIGH")
 	m:SetClampedToScreen(true)
@@ -3547,7 +3559,7 @@ local function buildMenu()
 	m._maskBg = maskBg
 
 	if UISpecialFrames then
-		tinsert(UISpecialFrames, "MapForeverMenuFrame")
+		tinsert(UISpecialFrames, "NavigatorForeverMenuFrame")
 	end
 
 	m:HookScript("OnHide", function()
@@ -3744,7 +3756,7 @@ local function buildMenu()
 	sSub:Hide()
 	local sTitle = makeText(sSub, 11, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
 	sTitle:SetPoint("LEFT", 4, 0)
-	sTitle:SetText(T(L("Map Forever Ayarları", "Map Forever Settings") .. "  (v" .. ns.VERSION .. ")"))
+	sTitle:SetText(T(L("Navigator Forever Ayarları", "Navigator Forever Settings") .. "  (v" .. ns.VERSION .. ")"))
 
 	local dSub = CreateFrame("Frame", nil, subHost)
 	dSub:SetAllPoints(subHost)
@@ -3952,7 +3964,7 @@ end
 
 local function buildTrackerHUD()
 	if W.hud then return W.hud end
-	local hud = CreateFrame("Button", "MapForeverTrackerHUD", UIParent)
+	local hud = CreateFrame("Button", "NavigatorForeverTrackerHUD", UIParent)
 	hud:SetSize(220, 132)
 	hud:SetFrameStrata("MEDIUM")
 	hud:SetClampedToScreen(true)
@@ -4039,7 +4051,7 @@ local function buildTrackerHUD()
 	local function updateCompassTick(self)
 		local target = ns.activeTarget
 		local hideForCombat = isPlayerInCombat() and ns.db and ns.db.hideHudInCombat ~= false
-		if not target or not ns.db or not ns.db.showTrackerHUD or hideForCombat then
+		if not target or not ns.db or not ns.db.showTrackerHUD or hideForCombat or Core.usingTomTom() then
 			self:Hide()
 			return
 		end
@@ -4191,7 +4203,9 @@ end
 local function updateTrackerHUDVisibility()
 	if not W.hud then return end
 	local hideForCombat = isPlayerInCombat() and ns.db and ns.db.hideHudInCombat ~= false
+	-- TomTom's arrow replaces our compass when the player chose it (Core.usingTomTom)
 	local show = ns.activeTarget ~= nil and ns.db and ns.db.showTrackerHUD == true and not hideForCombat
+		and not Core.usingTomTom()
 	W.hud:SetShown(show)
 end
 
@@ -4256,7 +4270,7 @@ end
 
 local function buildMinimapButton()
 	if W.miniBtn or not Minimap then return end
-	local btn = CreateFrame("Button", "MapForeverMinimapButton", Minimap)
+	local btn = CreateFrame("Button", "NavigatorForeverMinimapButton", Minimap)
 	btn:SetSize(31, 31)
 	btn:SetFrameStrata("MEDIUM")
 	btn:SetFrameLevel(8)
@@ -4293,7 +4307,7 @@ local function buildMinimapButton()
 		if not GameTooltip then return end
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 		GameTooltip:ClearLines()
-		GameTooltip:AddLine("Map Forever " .. ns.VERSION, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		GameTooltip:AddLine("Navigator Forever " .. ns.VERSION, C_TITLE[1], C_TITLE[2], C_TITLE[3])
 		GameTooltip:AddLine(T(L("Sol tık: Harita & Menü", "Left-click: Map & Menu")), 0.9, 0.9, 0.9)
 		GameTooltip:AddLine(T(L("Sağ tık: En yakın keşif noktasına yönlendir", "Right-click: Guide to nearest discovery point")), 0.78, 0.92, 1.0)
 		GameTooltip:Show()
@@ -4306,7 +4320,7 @@ local function buildMinimapButton()
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Minimap Pin Layer (mirrors ALL Map Forever world-map pins onto Minimap: Professions, Discovery, Dungeons, Flights)
+-- Minimap Pin Layer (mirrors ALL Navigator Forever world-map pins onto Minimap: Professions, Discovery, Dungeons, Flights)
 
 local MINI_OUTDOOR_RADII = { [0] = 233.33333, [1] = 200, [2] = 166.66667, [3] = 133.33333, [4] = 100, [5] = 66.66667 }
 local MINI_INDOOR_RADII  = { [0] = 150, [1] = 120, [2] = 90, [3] = 60, [4] = 40, [5] = 25 }
@@ -4767,7 +4781,7 @@ end
 
 function H.buildMinimapPins()
 	if W.miniOverlay or not Minimap then return end
-	local overlay = CreateFrame("Frame", "MapForeverMinimapOverlay", Minimap)
+	local overlay = CreateFrame("Frame", "NavigatorForeverMinimapOverlay", Minimap)
 	overlay:SetAllPoints(Minimap)
 	overlay:SetFrameLevel(((Minimap.GetFrameLevel and num(Minimap:GetFrameLevel())) or 5) + 6)
 	if overlay.EnableMouse then overlay:EnableMouse(false) end
@@ -4862,7 +4876,7 @@ end
 local function buildMapButton()
 	if W.mapBtn or not WorldMapFrame then return end
 	local parent = getCanvasContainer()
-	local btn = CreateFrame("Button", "MapForeverMapButton", parent)
+	local btn = CreateFrame("Button", "NavigatorForeverMapButton", parent)
 	btn:SetSize(32, 32)
 	btn:SetFrameStrata("HIGH")
 	btn:SetFrameLevel(3015)
@@ -4904,7 +4918,7 @@ local function buildMapButton()
 		if GameTooltip then
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:ClearLines()
-			GameTooltip:AddLine("Map Forever " .. ns.VERSION, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+			GameTooltip:AddLine("Navigator Forever " .. ns.VERSION, C_TITLE[1], C_TITLE[2], C_TITLE[3])
 			GameTooltip:AddLine(T(L("Sol tık: Keşif Paneli & Ayarlar", "Left-click: Explorer Panel & Settings")), 0.92, 0.92, 0.92)
 			GameTooltip:AddLine(T(L("Sağ tık: En yakın keşif noktasına yönlendir", "Right-click: Guide to nearest discovery point")), 0.78, 0.92, 1.0)
 			GameTooltip:Show()
@@ -5222,10 +5236,10 @@ local function hookWorldMapRightClickNav()
 			if not ns.db or ns.db.rightClickQuestNav == false then return end
 			if GameTooltip and GameTooltip.IsShown and GameTooltip:IsShown() then
 				GameTooltip:AddLine(" ")
-				GameTooltip:AddLine(T(L("Sağ tık: Map Forever navigasyon", "Right-click: Map Forever navigation")), 0.55, 0.85, 1.0)
+				GameTooltip:AddLine(T(L("Sağ tık: Navigator Forever navigasyon", "Right-click: Navigator Forever navigation")), 0.55, 0.85, 1.0)
 				GameTooltip:Show()
 			end
-		end, "MapForeverQuestPinTip")
+		end, "NavigatorForeverQuestPinTip")
 	end
 end
 
@@ -5325,7 +5339,7 @@ local function hookBlizzQuestDetailsBack()
 	end
 end
 
--- Native Map Forever navigation button on Blizzard's Quest Details page (zero taint, zero overlap!)
+-- Native Navigator Forever navigation button on Blizzard's Quest Details page (zero taint, zero overlap!)
 function H.buildQuestPageButtons()
 	local qmf = QuestMapFrame or (WorldMapFrame and WorldMapFrame.QuestLog)
 
@@ -5387,9 +5401,9 @@ function H.buildQuestPageButtons()
 			if not GameTooltip then return end
 			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
 			GameTooltip:ClearLines()
-			GameTooltip:AddLine(T(L("Map Forever 3D Navigasyon", "Map Forever 3D Navigation")), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+			GameTooltip:AddLine(T(L("Navigator Forever 3D Navigasyon", "Navigator Forever 3D Navigation")), C_TITLE[1], C_TITLE[2], C_TITLE[3])
 			GameTooltip:AddLine(T(L("Sol tık: Bu görevin hedefine veya teslimine 3D ok koy", "Left-click: Point 3D arrow to this quest's objective or turn-in")), 0.92, 0.92, 0.92)
-			GameTooltip:AddLine(T(L("Sağ tık: Map Forever panelini aç", "Right-click: Open Map Forever panel")), 0.78, 0.92, 1.0)
+			GameTooltip:AddLine(T(L("Sağ tık: Navigator Forever panelini aç", "Right-click: Open Navigator Forever panel")), 0.78, 0.92, 1.0)
 			GameTooltip:Show()
 		end)
 		navBtn:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -5456,11 +5470,11 @@ function UI.init()
 	if not WorldMapFrame then return end
 
 	local canvas = getCanvas()
-	W.hoverOverlay = CreateFrame("Frame", "MapForeverHoverOverlay", canvas)
+	W.hoverOverlay = CreateFrame("Frame", "NavigatorForeverHoverOverlay", canvas)
 	W.hoverOverlay:SetAllPoints(canvas)
 	W.hoverOverlay:SetFrameLevel(getHoverFrameLevel())
 
-	W.overlay = CreateFrame("Frame", "MapForeverCanvasOverlay", canvas)
+	W.overlay = CreateFrame("Frame", "NavigatorForeverCanvasOverlay", canvas)
 	W.overlay:SetAllPoints(canvas)
 	W.overlay:SetFrameLevel(getOverlayFrameLevel())
 

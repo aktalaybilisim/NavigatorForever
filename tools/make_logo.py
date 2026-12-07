@@ -1,12 +1,12 @@
-"""Map Forever logo in the Forever addon family style (PortalForever / TranslateForever / DocksForever):
-MAP above, glowing blue-gold medallion with a cartographer's compass rose in the center, FOREVER below.
+"""Navigator Forever logo in the Forever addon family style (PortalForever / TranslateForever / DocksForever):
+NAVIGATOR above, glowing blue-gold medallion with a cartographer's compass rose in the center, FOREVER below.
 
     python tools/make_logo.py
 
 Outputs:
-    media/MapForever_logo.png       800x800 full logo
-    media/MapForever_logo-400.png   400x400 logo
-    MapForever/Media/Logo.tga       128x128 in-game icon (uncompressed 32-bit BGRA TGA)
+    media/NavigatorForever_logo.png       800x800 full logo
+    media/NavigatorForever_logo-400.png   400x400 logo
+    NavigatorForever/Media/Logo.tga       128x128 in-game icon (uncompressed 32-bit BGRA TGA)
     media/icon_preview.png          256x256 icon preview
 """
 import math
@@ -218,7 +218,7 @@ img = glow(img, spark, (255, 255, 255), 1.0)
 
 emblem = img.copy()
 
-# ---------------- Titles (MAP / FOREVER) ----------------
+# ---------------- Titles (NAVIGATOR / FOREVER) ----------------
 TITLE_FONT = "FELIXTI.TTF"
 WEIGHT = 1.2
 SPACING = 3
@@ -254,12 +254,12 @@ def title(base, word, baseline, big, small, max_width=372):
     put(base, shine, (255, 255, 240), 150)
 
 
-title(img, "MAP", 112, 62, 54)
+title(img, "NAVIGATOR", 112, 62, 54)
 title(img, "FOREVER", 362, 62, 54)
 
 os.makedirs(MEDIA, exist_ok=True)
-img.resize((800, 800), Image.LANCZOS).save(os.path.join(MEDIA, "MapForever_logo.png"), optimize=True)
-img.resize((400, 400), Image.LANCZOS).save(os.path.join(MEDIA, "MapForever_logo-400.png"), optimize=True)
+img.resize((800, 800), Image.LANCZOS).save(os.path.join(MEDIA, "NavigatorForever_logo.png"), optimize=True)
+img.resize((400, 400), Image.LANCZOS).save(os.path.join(MEDIA, "NavigatorForever_logo-400.png"), optimize=True)
 
 
 def write_tga(path, image):
@@ -280,7 +280,7 @@ def write_tga(path, image):
 half = R + 16
 box = tuple(round(P(v)) for v in (CX - half, CY - half - 4, CX + half, CY + half - 4))
 icon = emblem.crop(box).resize((128, 128), Image.LANCZOS)
-write_tga(os.path.join(ROOT, "MapForever", "Media", "Logo.tga"), icon)
+write_tga(os.path.join(ROOT, "NavigatorForever", "Media", "Logo.tga"), icon)
 icon.resize((256, 256), Image.NEAREST).save(os.path.join(MEDIA, "icon_preview.png"))
 
 # Transparent-background circular Discovery Pin TGA (64x64) cut cleanly from the exact supersampled logo medallion
@@ -307,7 +307,7 @@ aura_layer.paste((70, 185, 255, 255), (0, 0), aura_blur)
 
 pin_hi = Image.alpha_composite(Image.alpha_composite(aura_layer, sh_layer), med_crop)
 pin_64 = pin_hi.resize((64, 64), Image.LANCZOS)
-write_tga(os.path.join(ROOT, "MapForever", "Media", "DiscoveryPin.tga"), pin_64)
+write_tga(os.path.join(ROOT, "NavigatorForever", "Media", "DiscoveryPin.tga"), pin_64)
 
 # Save visual verification preview (zoomed + real 20px/15px map scales over parchment & dark backgrounds)
 prev = Image.new("RGBA", (320, 144), (24, 20, 16, 255))
@@ -321,4 +321,4 @@ prev.alpha_composite(pin_hi.resize((96, 96), Image.LANCZOS), (172, 24))
 prev.alpha_composite(pin_64.resize((20, 20), Image.LANCZOS), (284, 42))
 prev.alpha_composite(pin_64.resize((15, 15), Image.LANCZOS), (286, 78))
 prev.convert("RGB").save(os.path.join(MEDIA, "discovery_pin_preview.png"), optimize=True)
-print("ok: generated MapForever logo, Media/Logo.tga, and Media/DiscoveryPin.tga")
+print("ok: generated NavigatorForever logo, Media/Logo.tga, and Media/DiscoveryPin.tga")

@@ -1,4 +1,4 @@
--- Fake-game simulator for MapForever: loads all TOC files in order, tests WoW Forever (16001)
+-- Fake-game simulator for NavigatorForever: loads all TOC files in order, tests WoW Forever (16001)
 -- and Classic Era (11509) code paths, fog reveal hook, discovery pins, auto-next explorer tour,
 -- continent badges, tracker HUD and slash commands.
 local dir, files, ADDON = "%DIR%", %FILES%, "%ADDON%"
@@ -150,7 +150,26 @@ GetCVarBool = function(name)
 end
 IsIndoors = function() return false end
 UISpecialFrames, StaticPopupDialogs = {}, {}
-StaticPopup_Show = function(which) print("  [popup] " .. tostring(which)) end
+local popupLog = {}
+StaticPopup_Show = function(which)
+	popupLog[#popupLog + 1] = which
+	print("  [popup] " .. tostring(which))
+end
+local function popupCount(which)
+	local n = 0
+	for _, w in ipairs(popupLog) do if w == which then n = n + 1 end end
+	return n
+end
+-- Same as Blizzard's StaticPopup_OnClick (no selectCallbackByIndex): button1 -> OnAccept, button2 -> OnCancel(.., "clicked")
+local function clickPopup(which, index)
+	local d = StaticPopupDialogs[which]
+	if index == 1 then
+		local fn = d.OnAccept or d.OnButton1
+		if fn then fn(nil, nil, nil) end
+	elseif d.OnCancel then
+		d.OnCancel(nil, nil, "clicked")
+	end
+end
 tinsert, unpack = table.insert, unpack or table.unpack
 InCombatLockdown = function() return false end
 IsPlayerMoving = function() return false end
@@ -506,7 +525,7 @@ for _, f in ipairs(files) do
 end
 
 -- An existing install that already chose Turkish (the rest of the sim checks Turkish texts)
-MapForeverDB = { lang = "tr" }
+NavigatorForeverDB = { lang = "tr" }
 fire("ADDON_LOADED", ADDON)
 fire("PLAYER_LOGIN")
 fire("PLAYER_ENTERING_WORLD", true, false)
@@ -518,33 +537,33 @@ expect(ns.isForever == true, "Detected WoW Forever 1.60.1 client")
 expect(ns.DEFAULTS.lang == "en", "New installs on an English (enUS) client default to English")
 expect(ns.lang == "tr" and ns.db.lang == "tr", "A saved Turkish language choice is kept over the client default")
 local sawLangHint = false
-for _, line in ipairs(chatLog) do if tostring(line):find("/mf dil tr", 1, true) then sawLangHint = true end end
+for _, line in ipairs(chatLog) do if tostring(line):find("/nf dil tr", 1, true) then sawLangHint = true end end
 expect(not sawLangHint, "First-run language hint is not printed for an existing install")
-expect(MapForeverMapButton ~= nil and MapForeverMinimapButton ~= nil, "Map button and Minimap button created")
+expect(NavigatorForeverMapButton ~= nil and NavigatorForeverMinimapButton ~= nil, "Map button and Minimap button created")
 
--- Scenario 2: Open WorldMap on Elwynn Forest -> fog stays intact by default, Map Forever panel auto-opens docked & discovery pins appear
+-- Scenario 2: Open WorldMap on Elwynn Forest -> fog stays intact by default, Navigator Forever panel auto-opens docked & discovery pins appear
 WorldMapFrame:Show()
 mapExplPin:RefreshOverlays(true)
 runTimers()
-expect(ns.db.openPanelWithMap == true and MapForeverMenuFrame ~= nil and MapForeverMenuFrame:IsShown() == true and MapForeverMenuFrame._isDocked == true, "Opening World Map automatically opens Map Forever panel docked by default on WoW Forever")
+expect(ns.db.openPanelWithMap == true and NavigatorForeverMenuFrame ~= nil and NavigatorForeverMenuFrame:IsShown() == true and NavigatorForeverMenuFrame._isDocked == true, "Opening World Map automatically opens Navigator Forever panel docked by default on WoW Forever")
 
--- Closing Map Forever via [X] reveals Blizzard Quest Log and stays closed while browsing zones; re-opening World Map brings it back
-MapForeverMenuFrame:Hide()
+-- Closing Navigator Forever via [X] reveals Blizzard Quest Log and stays closed while browsing zones; re-opening World Map brings it back
+NavigatorForeverMenuFrame:Hide()
 WorldMapFrame:SetMapID(2521)
 runTimers()
-expect(MapForeverMenuFrame:IsShown() == false, "Closing Map Forever panel stays on Blizzard Quest Log while switching zones")
+expect(NavigatorForeverMenuFrame:IsShown() == false, "Closing Navigator Forever panel stays on Blizzard Quest Log while switching zones")
 WorldMapFrame:Hide()
 QuestMapFrame.DetailsFrame:Show()
 WorldMapFrame:Show()
 runTimers()
-expect(MapForeverMenuFrame:IsShown() == false, "Opening World Map directly into Blizzard Quest Details does not cover DetailsFrame")
+expect(NavigatorForeverMenuFrame:IsShown() == false, "Opening World Map directly into Blizzard Quest Details does not cover DetailsFrame")
 QuestMapFrame.DetailsFrame:Hide()
 WorldMapFrame:Hide()
 WorldMapFrame:SetMapID(1429)
 WorldMapFrame:Show()
 mapExplPin:RefreshOverlays(true)
 runTimers()
-expect(MapForeverMenuFrame:IsShown() == true, "Re-opening World Map brings Map Forever panel up by default again")
+expect(NavigatorForeverMenuFrame:IsShown() == true, "Re-opening World Map brings Navigator Forever panel up by default again")
 
 local elwynnAnalysis = ns.Core.getZoneAnalysis(1429)
 expect(elwynnAnalysis ~= nil and elwynnAnalysis.total > 5 and elwynnAnalysis.explored == 0, "Elwynn Forest analysis reports unexplored areas")
@@ -553,14 +572,14 @@ local fogChild = mapExplPin._children[1]
 expect(fogChild == nil or fogChild:IsShown() == false, "Fog of War stays intact (not removed) by default")
 -- Hover first discovery pin to verify non-spoiler solid flat blue silhouette masked by region alpha
 local firstPin = nil
-for _, ch in ipairs(MapForeverCanvasOverlay._children) do
+for _, ch in ipairs(NavigatorForeverCanvasOverlay._children) do
 	if ch._point and ch:IsShown() then firstPin = ch; break end
 end
 expect(firstPin ~= nil, "Discovery pin exists on Elwynn Forest")
 firstPin._OnEnter(firstPin)
 local shownHoverTex = 0
 local allFlatMasked = true
-for _, t in ipairs(MapForeverHoverOverlay._textures) do
+for _, t in ipairs(NavigatorForeverHoverOverlay._textures) do
 	if t:IsShown() then
 		shownHoverTex = shownHoverTex + 1
 		if t._tex ~= "Interface\\Buttons\\WHITE8X8" or not t._appliedMask then
@@ -571,13 +590,13 @@ end
 expect(shownHoverTex >= 2 and allFlatMasked, "Hovering discovery pin renders pure flat masked silhouette (zero terrain art revealed)")
 firstPin._OnLeave(firstPin)
 local leftHoverTex = 0
-for _, t in ipairs(MapForeverHoverOverlay._textures) do
+for _, t in ipairs(NavigatorForeverHoverOverlay._textures) do
 	if t:IsShown() then leftHoverTex = leftHoverTex + 1 end
 end
 expect(leftHoverTex == 0, "Leaving discovery pin hides organic hover overlay tiles cleanly")
-expect(MapForeverCanvasOverlay:GetFrameLevel() >= 2035 and MapForeverCanvasOverlay:GetFrameLevel() < 2600, "Pin overlay sits in exact sweet spot above Map/Questie and below Player/Party")
-expect(MapForeverZoneInfoBar ~= nil and MapForeverZoneInfoBar:IsShown() == true, "Zone Info Bar is visible at BOTTOMRIGHT")
-expect(MapForeverZoneInfoBar._text:GetText():find("0%%") ~= nil and MapForeverZoneInfoBar._text:GetText():find("Lv 1%-10") ~= nil and MapForeverZoneInfoBar._text:GetText():find("1 %(25%)") ~= nil and MapForeverZoneInfoBar._text:GetText():find("1/4") ~= nil, "Zone Info Bar displays Quest Level, Fishing Skill, Quest Count (1/4), and Exploration %")
+expect(NavigatorForeverCanvasOverlay:GetFrameLevel() >= 2035 and NavigatorForeverCanvasOverlay:GetFrameLevel() < 2600, "Pin overlay sits in exact sweet spot above Map/Questie and below Player/Party")
+expect(NavigatorForeverZoneInfoBar ~= nil and NavigatorForeverZoneInfoBar:IsShown() == true, "Zone Info Bar is visible at BOTTOMRIGHT")
+expect(NavigatorForeverZoneInfoBar._text:GetText():find("0%%") ~= nil and NavigatorForeverZoneInfoBar._text:GetText():find("Lv 1%-10") ~= nil and NavigatorForeverZoneInfoBar._text:GetText():find("1 %(25%)") ~= nil and NavigatorForeverZoneInfoBar._text:GetText():find("1/4") ~= nil, "Zone Info Bar displays Quest Level, Fishing Skill, Quest Count (1/4), and Exploration %")
 expect(ns.Core.getPlayerFishingSkill() == 175, "getPlayerFishingSkill reads Forever C_SkillInfo rank+mod (175)")
 expect(ns.db.showCoords == false and ns.db.showFlights == false and ns.db.fadeWhileMoving == false and ns.db.showDungeons == false, "Forever defaults disable features Blizzard already ships natively (including dungeon entrances)")
 
@@ -602,11 +621,11 @@ fire("QUEST_REMOVED", 1002)
 runTimers()
 
 -- Scenario 3: Guide to nearest unexplored point sets activeTarget + Blizzard UserWaypoint + shows Tracker HUD
-SlashCmdList["MAPFOREVER"]("siradaki")
+SlashCmdList["NAVIGATORFOREVER"]("siradaki")
 runTimers()
 expect(ns.activeTarget ~= nil and ns.activeTarget.mapID == 1429, "Guide nearest set activeTarget on Elwynn Forest")
 expect(blizzWaypoint ~= nil and superTracked == true, "Blizzard native UserWaypoint and SuperTrack set on Forever")
-expect(MapForeverTrackerHUD:IsShown() == true, "Explorer Tracker HUD became visible")
+expect(NavigatorForeverTrackerHUD:IsShown() == true, "Explorer Tracker HUD became visible")
 
 -- Scenario 4: Auto-Next Explorer Tour discovers active target -> announces & auto-guides to NEXT nearest point
 ns.db.autoNextWaypoint = true
@@ -640,13 +659,13 @@ runTimers()
 expect(true, "Eastern Kingdoms continent map rendered zone progress badges without error")
 
 -- Scenario 6: Custom /way command, right-docked 3-tab panel, quest search/filters, fog toggle, clear waypoint
-SlashCmdList["MAPFOREVERWAY"]("55.5 44.2 Deneme Noktasi")
+SlashCmdList["NAVIGATORFOREVERWAY"]("55.5 44.2 Deneme Noktasi")
 runTimers()
 expect(ns.activeTarget ~= nil and ns.activeTarget.label == "Deneme Noktasi", "/way command sets custom waypoint")
 
 local function countShownListRows()
 	local n = 0
-	for _, ch in ipairs(MapForeverMenuFrame._listHolder._children) do
+	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
 		if ch._item and ch:IsShown() then n = n + 1 end
 	end
 	return n
@@ -654,103 +673,103 @@ end
 
 WorldMapFrame:SetMapID(1429)
 runTimers()
-if not (MapForeverMenuFrame and MapForeverMenuFrame:IsShown()) then
+if not (NavigatorForeverMenuFrame and NavigatorForeverMenuFrame:IsShown()) then
 	ns.UI.openMenu()
 end
-expect(MapForeverMenuFrame ~= nil and MapForeverMenuFrame:IsShown() == true, "Native QuestLog side panel opened")
-expect(MapForeverMenuFrame._isDocked == true, "Panel docks flush over WorldMapFrame.QuestLog on WoW Forever")
-expect(MapForeverMenuFrame._subBars.quests:IsShown() == true and MapForeverMenuFrame._subBars.explore:IsShown() == false, "Opens on Quests tab when Questie is active")
+expect(NavigatorForeverMenuFrame ~= nil and NavigatorForeverMenuFrame:IsShown() == true, "Native QuestLog side panel opened")
+expect(NavigatorForeverMenuFrame._isDocked == true, "Panel docks flush over WorldMapFrame.QuestLog on WoW Forever")
+expect(NavigatorForeverMenuFrame._subBars.quests:IsShown() == true and NavigatorForeverMenuFrame._subBars.explore:IsShown() == false, "Opens on Quests tab when Questie is active")
 expect(countShownListRows() == 3, "Lists remaining Elwynn quests cleanly in ScrollFrame")
 
 -- Hide low-level (gray) quests checkbox: player is Lv 10 -> greenRange=6 -> quest 1002 (Lv 3) is low-level, 1004 (Lv 5) & 1003 (Lv 7, active) stay visible!
-local lowCb = MapForeverMenuFrame._subBars.quests._hideLowCheck
+local lowCb = NavigatorForeverMenuFrame._subBars.quests._hideLowCheck
 expect(lowCb ~= nil and lowCb:GetChecked() == false, "Hide low-level quests checkbox starts unchecked")
 lowCb:SetChecked(true)
 lowCb._OnClick(lowCb)
 expect(ns.db.hideLowLevelQuests == true and countShownListRows() == 2, "Ticking Hide low-level quests hides Lv 3 gray quest while keeping Lv 5 & active Lv 7 quests")
-expect(MapForeverMenuFrame._subBars.quests._lowCountText:GetText():find("1") ~= nil, "Hidden low-level quest counter displays (1 gizli)")
+expect(NavigatorForeverMenuFrame._subBars.quests._lowCountText:GetText():find("1") ~= nil, "Hidden low-level quest counter displays (1 gizli)")
 lowCb:SetChecked(false)
 lowCb._OnClick(lowCb)
 expect(ns.db.hideLowLevelQuests == false and countShownListRows() == 3, "Unticking Hide low-level quests restores all 3 quests immediately")
 
 -- Verify inline quest filter links, Left-click Quest Log open, Right-click Waypoint & top SearchBoxTemplate
-MapForeverMenuFrame._subBars.quests._fltActive._OnClick(MapForeverMenuFrame._subBars.quests._fltActive)
+NavigatorForeverMenuFrame._subBars.quests._fltActive._OnClick(NavigatorForeverMenuFrame._subBars.quests._fltActive)
 expect(countShownListRows() == 1, "Active filter narrows quest list to the 1 active quest")
 -- Left-click active quest -> closes our overlay & opens Blizzard QuestMapFrame_OpenToQuestDetails(1003)
 local activeRow = nil
-for _, ch in ipairs(MapForeverMenuFrame._listHolder._children) do
+for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
 	if ch._item and ch:IsShown() then activeRow = ch; break end
 end
 activeRow._OnClick(activeRow, "LeftButton")
-expect(mockOpenedBlizzQuest == 1003 and MapForeverMenuFrame:IsShown() == false, "Left-clicking active quest opens Blizzard QuestMapFrame details")
+expect(mockOpenedBlizzQuest == 1003 and NavigatorForeverMenuFrame:IsShown() == false, "Left-clicking active quest opens Blizzard QuestMapFrame details")
 
--- Clicking Blizzard's Back button returns straight back to OUR Map Forever quest list (with Active filter preserved!)
+-- Clicking Blizzard's Back button returns straight back to OUR Navigator Forever quest list (with Active filter preserved!)
 QuestMapFrame_ReturnFromQuestDetails()
 runTimers()
-expect(MapForeverMenuFrame:IsShown() == true and countShownListRows() == 1, "Blizzard Quest Details Back button returns straight to Map Forever quest list")
+expect(NavigatorForeverMenuFrame:IsShown() == true and countShownListRows() == 1, "Blizzard Quest Details Back button returns straight to Navigator Forever quest list")
 
--- When user closes Map Forever and clicks Back from Blizzard's own list, Map Forever does NOT reopen uninvited
-MapForeverMenuFrame:Hide()
+-- When user closes Navigator Forever and clicks Back from Blizzard's own list, Navigator Forever does NOT reopen uninvited
+NavigatorForeverMenuFrame:Hide()
 QuestMapFrame_ReturnFromQuestDetails()
 runTimers()
-expect(MapForeverMenuFrame:IsShown() == false, "Blizzard Back button stays in Blizzard Quest Log when opened outside Map Forever")
+expect(NavigatorForeverMenuFrame:IsShown() == false, "Blizzard Back button stays in Blizzard Quest Log when opened outside Navigator Forever")
 
 -- Re-open & test Right-click waypoint on locked quest 1004 (routes to chain starter 1002 = Deputy Willem)
 ns.UI.openMenu("quests")
-MapForeverMenuFrame._subBars.quests._fltAll._OnClick(MapForeverMenuFrame._subBars.quests._fltAll)
-MapForeverMenuFrame._searchBox:SetText("Garrick")
-if MapForeverMenuFrame._searchBox._OnTextChanged then
-	MapForeverMenuFrame._searchBox._OnTextChanged(MapForeverMenuFrame._searchBox)
+NavigatorForeverMenuFrame._subBars.quests._fltAll._OnClick(NavigatorForeverMenuFrame._subBars.quests._fltAll)
+NavigatorForeverMenuFrame._searchBox:SetText("Garrick")
+if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
+	NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
 end
 expect(countShownListRows() == 1, "Top SearchBox filters quests live")
 local lockedRow = nil
-for _, ch in ipairs(MapForeverMenuFrame._listHolder._children) do
+for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
 	if ch._item and ch:IsShown() then lockedRow = ch; break end
 end
 lockedRow._OnClick(lockedRow, "LeftButton")
-expect(mockOpenedQuestieDetail == nil and MapForeverMenuFrame._detailHolder:IsShown() == true and MapForeverMenuFrame._subBars.detail:IsShown() == true, "Left-clicking unaccepted quest opens native in-panel Quest Detail view (no AceGUI popup)")
-expect(MapForeverMenuFrame._detailHolder._title:GetText() == "Bounty on Garrick Padfoot", "In-panel Quest Detail displays quest title cleanly")
+expect(mockOpenedQuestieDetail == nil and NavigatorForeverMenuFrame._detailHolder:IsShown() == true and NavigatorForeverMenuFrame._subBars.detail:IsShown() == true, "Left-clicking unaccepted quest opens native in-panel Quest Detail view (no AceGUI popup)")
+expect(NavigatorForeverMenuFrame._detailHolder._title:GetText() == "Bounty on Garrick Padfoot", "In-panel Quest Detail displays quest title cleanly")
 -- Click prerequisite chain row (1002 -> Kobold Camp Cleanup) inside detail view
-local preRow = MapForeverMenuFrame._detailHolder._chainRows[1]
+local preRow = NavigatorForeverMenuFrame._detailHolder._chainRows[1]
 expect(preRow ~= nil and preRow:IsShown() == true and preRow._qid == 1002, "In-panel Quest Detail renders clickable prerequisite chain row")
 preRow._OnClick(preRow)
-expect(MapForeverMenuFrame._detailHolder._title:GetText() == "Kobold Camp Cleanup", "Clicking prerequisite row drills into prerequisite details inside our panel")
+expect(NavigatorForeverMenuFrame._detailHolder._title:GetText() == "Kobold Camp Cleanup", "Clicking prerequisite row drills into prerequisite details inside our panel")
 -- Click Start Navigation button inside detail view -> sets 3D arrow to Deputy Willem
-MapForeverMenuFrame._subBars.detail._navBtn._OnClick(MapForeverMenuFrame._subBars.detail._navBtn)
+NavigatorForeverMenuFrame._subBars.detail._navBtn._OnClick(NavigatorForeverMenuFrame._subBars.detail._navBtn)
 expect(ns.activeTarget ~= nil and ns.activeTarget.label:find("Deputy Willem") ~= nil, "In-panel Start Navigation button routes 3D arrow to quest giver")
 -- Click < Back twice: 1002 -> 1004 -> back to Quest List
-MapForeverMenuFrame._subBars.detail._backBtn._OnClick(MapForeverMenuFrame._subBars.detail._backBtn)
-expect(MapForeverMenuFrame._detailHolder._title:GetText() == "Bounty on Garrick Padfoot", "< Back steps cleanly back through chain history")
-MapForeverMenuFrame._subBars.detail._backBtn._OnClick(MapForeverMenuFrame._subBars.detail._backBtn)
-expect(MapForeverMenuFrame._detailHolder:IsShown() == false and MapForeverMenuFrame._listHolder:IsShown() == true, "< Back returns cleanly to Quest List")
-expect(MapForeverTrackerHUD._OnEnter == nil, "3D Navigation Compass HUD stays minimal without hover tooltip box")
+NavigatorForeverMenuFrame._subBars.detail._backBtn._OnClick(NavigatorForeverMenuFrame._subBars.detail._backBtn)
+expect(NavigatorForeverMenuFrame._detailHolder._title:GetText() == "Bounty on Garrick Padfoot", "< Back steps cleanly back through chain history")
+NavigatorForeverMenuFrame._subBars.detail._backBtn._OnClick(NavigatorForeverMenuFrame._subBars.detail._backBtn)
+expect(NavigatorForeverMenuFrame._detailHolder:IsShown() == false and NavigatorForeverMenuFrame._listHolder:IsShown() == true, "< Back returns cleanly to Quest List")
+expect(NavigatorForeverTrackerHUD._OnEnter == nil, "3D Navigation Compass HUD stays minimal without hover tooltip box")
 
 lockedRow._OnClick(lockedRow, "RightButton")
 expect(ns.activeTarget ~= nil and ns.activeTarget.label:find("Deputy Willem") ~= nil, "Right-clicking locked chain quest routes 3D arrow to chain starter")
-MapForeverMenuFrame._searchBox:SetText("")
-if MapForeverMenuFrame._searchBox._OnTextChanged then
-	MapForeverMenuFrame._searchBox._OnTextChanged(MapForeverMenuFrame._searchBox)
+NavigatorForeverMenuFrame._searchBox:SetText("")
+if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
+	NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
 end
 
 -- Switch to Explore & Settings tabs via slash commands and verify floating fallback when QuestLog hides
 ns.UI.openMenu("explore")
-expect(MapForeverMenuFrame._subBars.explore:IsShown() == true and MapForeverMenuFrame._subBars.quests:IsShown() == false, "Switches cleanly to Explore tab")
-SlashCmdList["MAPFOREVER"]("ayar")
-expect(MapForeverMenuFrame._settingsHolder:IsShown() == true and MapForeverMenuFrame._listHolder:IsShown() == false, "/mf ayar opens scrollable Settings tab directly")
-MapForeverMenuFrame._settingsHolder._infoScalePlus._OnClick(MapForeverMenuFrame._settingsHolder._infoScalePlus)
-expect(math.abs((ns.db.infoBarScale or 1) - 1.05) < 0.001 and math.abs(MapForeverZoneInfoBar:GetScale() - 1.05) < 0.001, "Settings + button enlarges Zone Info Bar scale to 105%")
-MapForeverMenuFrame._settingsHolder._infoScaleMinus._OnClick(MapForeverMenuFrame._settingsHolder._infoScaleMinus)
-MapForeverMenuFrame._settingsHolder._infoScaleMinus._OnClick(MapForeverMenuFrame._settingsHolder._infoScaleMinus)
-expect(math.abs((ns.db.infoBarScale or 1) - 0.95) < 0.001 and math.abs(MapForeverZoneInfoBar:GetScale() - 0.95) < 0.001, "Settings - button shrinks Zone Info Bar scale to 95%")
-SlashCmdList["MAPFOREVER"]("reset")
-expect(math.abs((ns.db.infoBarScale or 1) - 1.0) < 0.001 and ns.db.infoBarOffset == nil, "/mf reset restores Zone Info Bar scale and position")
+expect(NavigatorForeverMenuFrame._subBars.explore:IsShown() == true and NavigatorForeverMenuFrame._subBars.quests:IsShown() == false, "Switches cleanly to Explore tab")
+SlashCmdList["NAVIGATORFOREVER"]("ayar")
+expect(NavigatorForeverMenuFrame._settingsHolder:IsShown() == true and NavigatorForeverMenuFrame._listHolder:IsShown() == false, "/nf ayar opens scrollable Settings tab directly")
+NavigatorForeverMenuFrame._settingsHolder._infoScalePlus._OnClick(NavigatorForeverMenuFrame._settingsHolder._infoScalePlus)
+expect(math.abs((ns.db.infoBarScale or 1) - 1.05) < 0.001 and math.abs(NavigatorForeverZoneInfoBar:GetScale() - 1.05) < 0.001, "Settings + button enlarges Zone Info Bar scale to 105%")
+NavigatorForeverMenuFrame._settingsHolder._infoScaleMinus._OnClick(NavigatorForeverMenuFrame._settingsHolder._infoScaleMinus)
+NavigatorForeverMenuFrame._settingsHolder._infoScaleMinus._OnClick(NavigatorForeverMenuFrame._settingsHolder._infoScaleMinus)
+expect(math.abs((ns.db.infoBarScale or 1) - 0.95) < 0.001 and math.abs(NavigatorForeverZoneInfoBar:GetScale() - 0.95) < 0.001, "Settings - button shrinks Zone Info Bar scale to 95%")
+SlashCmdList["NAVIGATORFOREVER"]("reset")
+expect(math.abs((ns.db.infoBarScale or 1) - 1.0) < 0.001 and ns.db.infoBarOffset == nil, "/nf reset restores Zone Info Bar scale and position")
 
 questLogFrame:Hide()
 runTimers()
-expect(MapForeverMenuFrame:IsShown() == false, "Collapsing Blizzard QuestLog ([<?]) hides Map Forever panel cleanly instead of floating outside")
+expect(NavigatorForeverMenuFrame:IsShown() == false, "Collapsing Blizzard QuestLog ([<?]) hides Navigator Forever panel cleanly instead of floating outside")
 questLogFrame:Show()
 runTimers()
-expect(MapForeverMenuFrame:IsShown() == true and MapForeverMenuFrame._isDocked == true, "Expanding Blizzard QuestLog ([>?]) re-docks Map Forever flush inside WorldMapFrame")
+expect(NavigatorForeverMenuFrame:IsShown() == true and NavigatorForeverMenuFrame._isDocked == true, "Expanding Blizzard QuestLog ([>?]) re-docks Navigator Forever flush inside WorldMapFrame")
 
 -- Scenario 6b: Learned Professions ("Bende Olanlar") filter, Meslek tab & Blizzard dungeon dedupe
 local detectedProfs = ns.Core.getPlayerProfessions()
@@ -762,7 +781,7 @@ expect(detectedProfs.tailoring ~= nil and detectedProfs.alchemy ~= nil and detec
 WorldMapFrame:SetMapID(1434)
 runTimers()
 local stvMine = 0
-for _, ch in ipairs(MapForeverCanvasOverlay._children) do
+for _, ch in ipairs(NavigatorForeverCanvasOverlay._children) do
 	if ch._prof and ch:IsShown() then stvMine = stvMine + 1 end
 end
 expect(stvMine == 1, "Stranglethorn Vale shows ONLY learned profession pin (Old Man Heming) when onlyMyProfessions=true")
@@ -771,30 +790,30 @@ expect(stvMine == 1, "Stranglethorn Vale shows ONLY learned profession pin (Old 
 WorldMapFrame:SetMapID(1445)
 runTimers()
 local profShownA = 0
-for _, ch in ipairs(MapForeverCanvasOverlay._children) do
+for _, ch in ipairs(NavigatorForeverCanvasOverlay._children) do
 	if ch._prof and ch:IsShown() then profShownA = profShownA + 1 end
 end
 expect(profShownA == 3, "Dustwallow Marsh shows 3 matching Alliance/Neutral learned profession NPCs")
 
--- Meslek tab (/mf meslek): Bende Olanlar (6), 150 Kitap (2), 225+ Gorev (4), Tumu (>10 & reveals all STV pins!)
-SlashCmdList["MAPFOREVER"]("meslek")
+-- Meslek tab (/nf meslek): Bende Olanlar (6), 150 Kitap (2), 225+ Gorev (4), Tumu (>10 & reveals all STV pins!)
+SlashCmdList["NAVIGATORFOREVER"]("meslek")
 runTimers()
-expect(MapForeverMenuFrame._subBars.professions:IsShown() == true, "/mf meslek opens Professions tab directly")
+expect(NavigatorForeverMenuFrame._subBars.professions:IsShown() == true, "/nf meslek opens Professions tab directly")
 expect(countShownListRows() == 6, "Meslek 'Bende Olanlar' lists exactly the 6 Alliance/Neutral NPCs for player's learned professions")
 
-MapForeverMenuFrame._subBars.professions._flt150._OnClick(MapForeverMenuFrame._subBars.professions._flt150)
+NavigatorForeverMenuFrame._subBars.professions._flt150._OnClick(NavigatorForeverMenuFrame._subBars.professions._flt150)
 expect(countShownListRows() == 2, "Meslek '150 Kitap' narrows to player's 2 Expert books (First Aid + Fishing)")
 
-MapForeverMenuFrame._subBars.professions._flt225._OnClick(MapForeverMenuFrame._subBars.professions._flt225)
+NavigatorForeverMenuFrame._subBars.professions._flt225._OnClick(NavigatorForeverMenuFrame._subBars.professions._flt225)
 expect(countShownListRows() == 4, "Meslek '225+ Gorev' narrows to player's 4 Artisan trainers/quests")
 
-MapForeverMenuFrame._subBars.professions._fltAll._OnClick(MapForeverMenuFrame._subBars.professions._fltAll)
+NavigatorForeverMenuFrame._subBars.professions._fltAll._OnClick(NavigatorForeverMenuFrame._subBars.professions._fltAll)
 local allProfCount = countShownListRows()
 expect(ns.db.onlyMyProfessions == false and allProfCount > 10, "Meslek 'Tumu' sets onlyMyProfessions=false and lists all faction profession NPCs (" .. tostring(allProfCount) .. ")")
 
 -- Click a profession row -> sets 3D Navigation Compass Arrow & switches map
 local firstProfRow = nil
-for _, ch in ipairs(MapForeverMenuFrame._listHolder._children) do
+for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
 	if ch._item and ch._item.kind == "profession" and ch:IsShown() then firstProfRow = ch; break end
 end
 expect(firstProfRow ~= nil, "Found visible profession list row")
@@ -805,7 +824,7 @@ expect(ns.activeTarget ~= nil and ns.activeTarget.label == firstProfRow._item.pl
 WorldMapFrame:SetMapID(1434)
 runTimers()
 local stvAll = 0
-for _, ch in ipairs(MapForeverCanvasOverlay._children) do
+for _, ch in ipairs(NavigatorForeverCanvasOverlay._children) do
 	if ch._prof and ch:IsShown() then stvAll = stvAll + 1 end
 end
 expect(stvAll == 4, "Stranglethorn Vale shows all 4 Alliance/Neutral profession NPCs when 'Tumu' is active")
@@ -814,24 +833,24 @@ ns.db.showOtherFactionProfessions = true
 WorldMapFrame:SetMapID(1445)
 runTimers()
 local profShownAll = 0
-for _, ch in ipairs(MapForeverCanvasOverlay._children) do
+for _, ch in ipairs(NavigatorForeverCanvasOverlay._children) do
 	if ch._prof and ch:IsShown() then profShownAll = profShownAll + 1 end
 end
 expect(profShownAll == 4, "Enabling showOtherFactionProfessions reveals Horde vendor Balai Lok'Wein too (4 total)")
 ns.db.showOtherFactionProfessions = false
 
 -- Snap back to Bende Olanlar
-MapForeverMenuFrame._subBars.professions._fltMine._OnClick(MapForeverMenuFrame._subBars.professions._fltMine)
+NavigatorForeverMenuFrame._subBars.professions._fltMine._OnClick(NavigatorForeverMenuFrame._subBars.professions._fltMine)
 expect(ns.db.onlyMyProfessions == true, "Clicking 'Bende Olanlar' re-enables onlyMyProfessions filter")
 
 -- Scenario 6b-mini: Minimap Pin Layer mirrors Profession, Discovery, Dungeon & Flight pins!
-expect(MapForeverMinimapOverlay ~= nil, "MapForeverMinimapOverlay created on Minimap")
+expect(NavigatorForeverMinimapOverlay ~= nil, "NavigatorForeverMinimapOverlay created on Minimap")
 local origPMap, origPX, origPY = playerMapID, playerX, playerY
 playerMapID, playerX, playerY = 1434, 0.274, 0.770 -- Standing right in Booty Bay!
 ns.UI.refreshAll()
 local function countShownMiniPins(kind)
 	local n = 0
-	for _, ch in ipairs(MapForeverMinimapOverlay._children) do
+	for _, ch in ipairs(NavigatorForeverMinimapOverlay._children) do
 		if ch._entry and ch:IsShown() and (not kind or ch._entry.kind == kind) then
 			n = n + 1
 		end
@@ -847,7 +866,7 @@ expect(countShownMiniPins("profession") == 3, "Minimap in Booty Bay shows all 3 
 
 -- Click & hover a Minimap profession pin
 local miniProfPin = nil
-for _, ch in ipairs(MapForeverMinimapOverlay._children) do
+for _, ch in ipairs(NavigatorForeverMinimapOverlay._children) do
 	if ch._entry and ch._entry.kind == "profession" and ch:IsShown() then miniProfPin = ch; break end
 end
 expect(miniProfPin ~= nil, "Found visible Minimap profession pin")
@@ -859,7 +878,7 @@ expect(ns.activeTarget ~= nil and ns.activeTarget.mapID == 1434 and ns.activeTar
 -- Rotating & Round minimap modes work cleanly
 mockMiniRotate = true
 mockMiniShape = "ROUND"
-MapForeverMinimapOverlay._OnUpdate(MapForeverMinimapOverlay, 0.06)
+NavigatorForeverMinimapOverlay._OnUpdate(NavigatorForeverMinimapOverlay, 0.06)
 expect(countShownMiniPins("profession") >= 1, "Minimap pins update cleanly with rotating round minimap")
 mockMiniRotate = false
 mockMiniShape = "SQUARE"
@@ -881,7 +900,7 @@ expect(ns.DUNGEONS[1434] and #ns.DUNGEONS[1434] == 2, "Stranglethorn Vale has bo
 WorldMapFrame:SetMapID(1437) -- Wetlands: Excavation Site overlaps mocked Blizzard DungeonEntrancePinTemplate -> skipped cleanly
 runTimers()
 local wetShown = 0
-for _, ch in ipairs(MapForeverCanvasOverlay._children) do
+for _, ch in ipairs(NavigatorForeverCanvasOverlay._children) do
 	if ch._dungeon and ch:IsShown() then wetShown = wetShown + 1 end
 end
 expect(wetShown == 0, "Blizzard DungeonEntrancePinTemplate duplicate on Wetlands is cleanly skipped")
@@ -937,14 +956,14 @@ runTimers()
 expect(ns.activeTarget ~= nil and ns.activeTarget.mapID == 1429 and math.abs(ns.activeTarget.nx - 0.77) < 0.001, "User-placed Blizzard map pin syncs 3D navigation arrow automatically")
 
 -- Scenario 6e: Exact Blizzard Quest Log top bar (Quests: 40/40 + live font + no overlapping button), Quest Details nav button & Auto-Clear on Arrival
-expect(MapForeverQuestLogButton == nil, "No overlapping MapForever button inside Blizzard's Search Quest Log bar")
+expect(NavigatorForeverQuestLogButton == nil, "No overlapping NavigatorForever button inside Blizzard's Search Quest Log bar")
 local qCur, qMax = ns.Core.getQuestLogCounts()
 expect(qCur == 40 and qMax == 40, "getQuestLogCounts returns live Quest Log count 40/40")
-expect(MapForeverMenuFrame._countText:GetText():find("40/40") ~= nil, "Top bar count capsule displays live Quest Log total (40/40)")
-expect(MapForeverMenuFrame._zoneTitle:GetFont() == "Fonts\\FlareCustom.ttf", "Map Forever typography inherits live GameFontNormal font")
-if not MapForeverMenuFrame:IsShown() then ns.UI.openMenu("quests") end
-MapForeverMenuFrame._countBtn._OnClick(MapForeverMenuFrame._countBtn, "LeftButton")
-expect(MapForeverMenuFrame:IsShown() == false, "Clicking Quest Log count capsule cleanly switches back to Blizzard Quest Log")
+expect(NavigatorForeverMenuFrame._countText:GetText():find("40/40") ~= nil, "Top bar count capsule displays live Quest Log total (40/40)")
+expect(NavigatorForeverMenuFrame._zoneTitle:GetFont() == "Fonts\\FlareCustom.ttf", "Navigator Forever typography inherits live GameFontNormal font")
+if not NavigatorForeverMenuFrame:IsShown() then ns.UI.openMenu("quests") end
+NavigatorForeverMenuFrame._countBtn._OnClick(NavigatorForeverMenuFrame._countBtn, "LeftButton")
+expect(NavigatorForeverMenuFrame:IsShown() == false, "Clicking Quest Log count capsule cleanly switches back to Blizzard Quest Log")
 
 local detailsNavBtn = QuestMapFrame.DetailsFrame._children[1]
 expect(detailsNavBtn ~= nil, "3D Navigation button added to Blizzard QuestMapFrame.DetailsFrame")
@@ -956,38 +975,38 @@ expect(blizzWaypoint ~= nil and superTracked == true, "Quest Details 3D Navigati
 -- Arrive at destination (<= 18 yards) -> BOTH 3D navigation arrow AND Blizzard map pin auto-clear cleanly!
 local arrOrigX, arrOrigY = playerX, playerY
 playerX, playerY = 0.561, 0.481
-if MapForeverTrackerHUD._OnUpdate then
-	MapForeverTrackerHUD._OnUpdate(MapForeverTrackerHUD, 0.05)
+if NavigatorForeverTrackerHUD._OnUpdate then
+	NavigatorForeverTrackerHUD._OnUpdate(NavigatorForeverTrackerHUD, 0.05)
 end
-expect(ns.activeTarget == nil and blizzWaypoint == nil and superTracked == false and MapForeverTrackerHUD:IsShown() == false, "Arriving within 18 yd automatically clears 3D navigation arrow and Blizzard map pin")
+expect(ns.activeTarget == nil and blizzWaypoint == nil and superTracked == false and NavigatorForeverTrackerHUD:IsShown() == false, "Arriving within 18 yd automatically clears 3D navigation arrow and Blizzard map pin")
 
 -- Setting a waypoint while ALREADY standing right next to it (<= 25 yd) does NOT insta-vanish; arms after walking away!
 ns.Core.setWaypoint(1429, 0.560, 0.480, "Yakin NPC")
-if MapForeverTrackerHUD._OnUpdate then
-	MapForeverTrackerHUD._OnUpdate(MapForeverTrackerHUD, 0.05)
+if NavigatorForeverTrackerHUD._OnUpdate then
+	NavigatorForeverTrackerHUD._OnUpdate(NavigatorForeverTrackerHUD, 0.05)
 end
 expect(ns.activeTarget ~= nil and ns.activeTarget.startedNear == true, "Waypoint set while standing right next to NPC stays visible instead of insta-clearing")
 playerX, playerY = 0.42, 0.65 -- walk far away (> 30 yd) -> arms auto-clear
-if MapForeverTrackerHUD._OnUpdate then
-	MapForeverTrackerHUD._OnUpdate(MapForeverTrackerHUD, 0.05)
+if NavigatorForeverTrackerHUD._OnUpdate then
+	NavigatorForeverTrackerHUD._OnUpdate(NavigatorForeverTrackerHUD, 0.05)
 end
 expect(ns.activeTarget ~= nil and ns.activeTarget.startedNear == false, "Walking >30 yd away arms arrival auto-clear")
 playerX, playerY = 0.561, 0.481 -- return to destination -> clears automatically!
-if MapForeverMinimapOverlay and MapForeverMinimapOverlay._OnUpdate then
-	MapForeverMinimapOverlay._OnUpdate(MapForeverMinimapOverlay, 0.06)
+if NavigatorForeverMinimapOverlay and NavigatorForeverMinimapOverlay._OnUpdate then
+	NavigatorForeverMinimapOverlay._OnUpdate(NavigatorForeverMinimapOverlay, 0.06)
 end
 expect(ns.activeTarget == nil and blizzWaypoint == nil, "Returning to armed waypoint auto-clears cleanly even via Minimap OnUpdate")
 playerX, playerY = arrOrigX, arrOrigY
 
 WorldMapFrame:SetMapID(1429)
 runTimers()
-SlashCmdList["MAPFOREVER"]("sis")
+SlashCmdList["NAVIGATORFOREVER"]("sis")
 local fogChildOn = mapExplPin._children[1]
-expect(ns.db.revealFog == true and fogChildOn ~= nil and fogChildOn._used > 0 and fogChildOn:IsShown() == true, "/mf sis enables optional fog reveal cleanly")
-SlashCmdList["MAPFOREVER"]("sis")
-expect(ns.db.revealFog == false and fogChildOn:IsShown() == false, "/mf sis disables fog reveal and restores authentic Fog of War")
-SlashCmdList["MAPFOREVER"]("temizle")
-expect(ns.activeTarget == nil and blizzWaypoint == nil and MapForeverTrackerHUD:IsShown() == false, "/mf temizle clears target and hides HUD")
+expect(ns.db.revealFog == true and fogChildOn ~= nil and fogChildOn._used > 0 and fogChildOn:IsShown() == true, "/nf sis enables optional fog reveal cleanly")
+SlashCmdList["NAVIGATORFOREVER"]("sis")
+expect(ns.db.revealFog == false and fogChildOn:IsShown() == false, "/nf sis disables fog reveal and restores authentic Fog of War")
+SlashCmdList["NAVIGATORFOREVER"]("temizle")
+expect(ns.activeTarget == nil and blizzWaypoint == nil and NavigatorForeverTrackerHUD:IsShown() == false, "/nf temizle clears target and hides HUD")
 
 -- Scenario 7: Classic Era graceful fallback (no SetUserWaypoint / no SuperTrack)
 C_Map.SetUserWaypoint = nil
@@ -997,7 +1016,7 @@ ns.isClassicEra = true
 WorldMapFrame:SetMapID(1429)
 runTimers()
 expect(ns.Core.guideNearest(1429) == true and ns.activeTarget ~= nil, "Classic Era guideNearest works without SetUserWaypoint")
-expect(MapForeverTrackerHUD:IsShown() == true, "Classic Era uses Explorer Compass HUD seamlessly")
+expect(NavigatorForeverTrackerHUD:IsShown() == true, "Classic Era uses Explorer Compass HUD seamlessly")
 
 -- Scenario 8: Death -> Automatic Corpse Arrow -> Resurrect restores previous target
 local preDeathLabel = ns.activeTarget.label
@@ -1006,14 +1025,14 @@ mockCorpsePos = { mapID = 1429, nx = 0.62, ny = 0.55 }
 fire("PLAYER_DEAD")
 runTimers()
 expect(ns.activeTarget ~= nil and ns.activeTarget.isCorpse == true and ns.activeTarget.mapID == 1429, "PLAYER_DEAD switches 3D arrow automatically to corpse")
-expect(MapForeverTrackerHUD:IsShown() == true, "Tracker HUD stays visible for corpse run")
+expect(NavigatorForeverTrackerHUD:IsShown() == true, "Tracker HUD stays visible for corpse run")
 
 -- Tick HUD OnUpdate once to verify clear metric distance + ETA text
-if MapForeverTrackerHUD._OnUpdate then
-	MapForeverTrackerHUD._OnUpdate(MapForeverTrackerHUD, 0.05)
+if NavigatorForeverTrackerHUD._OnUpdate then
+	NavigatorForeverTrackerHUD._OnUpdate(NavigatorForeverTrackerHUD, 0.05)
 end
-expect(MapForeverTrackerHUD._title:GetText() == "Cesedin", "HUD title displays Cesedin when dead")
-expect(MapForeverTrackerHUD._sub:GetText():find("m") ~= nil or MapForeverTrackerHUD._sub:GetText():find("km") ~= nil, "HUD subtitle displays clear metric distance & ETA")
+expect(NavigatorForeverTrackerHUD._title:GetText() == "Cesedin", "HUD title displays Cesedin when dead")
+expect(NavigatorForeverTrackerHUD._sub:GetText():find("m") ~= nil or NavigatorForeverTrackerHUD._sub:GetText():find("km") ~= nil, "HUD subtitle displays clear metric distance & ETA")
 
 mockDead = false
 mockCorpsePos = nil
@@ -1022,13 +1041,13 @@ runTimers()
 expect(ns.activeTarget ~= nil and not ns.activeTarget.isCorpse and ns.activeTarget.label == preDeathLabel, "Resurrecting clears corpse arrow and restores previous discovery target")
 
 -- Scenario 9: Auto-hide 3D Navigation HUD in combat + Combat Secret Values (WoW Forever 1.60.1 / 12.x engine)
-expect(MapForeverTrackerHUD:IsShown() == true, "Tracker HUD is visible before entering combat")
+expect(NavigatorForeverTrackerHUD:IsShown() == true, "Tracker HUD is visible before entering combat")
 InCombatLockdown = function() return true end
 fire("PLAYER_REGEN_DISABLED")
-expect(MapForeverTrackerHUD:IsShown() == false and ns.activeTarget ~= nil, "PLAYER_REGEN_DISABLED hides 3D Navigation HUD during combat without clearing waypoint")
+expect(NavigatorForeverTrackerHUD:IsShown() == false and ns.activeTarget ~= nil, "PLAYER_REGEN_DISABLED hides 3D Navigation HUD during combat without clearing waypoint")
 InCombatLockdown = function() return false end
 fire("PLAYER_REGEN_ENABLED")
-expect(MapForeverTrackerHUD:IsShown() == true, "PLAYER_REGEN_ENABLED restores 3D Navigation HUD automatically when leaving combat")
+expect(NavigatorForeverTrackerHUD:IsShown() == true, "PLAYER_REGEN_ENABLED restores 3D Navigation HUD automatically when leaving combat")
 
 -- Even if user turns off hideHudInCombat, secret values from GetUnitSpeed/GetPlayerFacing never throw in OnUpdate
 ns.db.hideHudInCombat = false
@@ -1047,11 +1066,11 @@ mockMiniRadius = secretSentinel
 mockMiniRotate = true
 local combatOk, combatErr = pcall(function()
 	for _ = 1, 5 do
-		if MapForeverTrackerHUD._OnUpdate then
-			MapForeverTrackerHUD._OnUpdate(MapForeverTrackerHUD, 0.05)
+		if NavigatorForeverTrackerHUD._OnUpdate then
+			NavigatorForeverTrackerHUD._OnUpdate(NavigatorForeverTrackerHUD, 0.05)
 		end
-		if MapForeverMinimapOverlay and MapForeverMinimapOverlay._OnUpdate then
-			MapForeverMinimapOverlay._OnUpdate(MapForeverMinimapOverlay, 0.06)
+		if NavigatorForeverMinimapOverlay and NavigatorForeverMinimapOverlay._OnUpdate then
+			NavigatorForeverMinimapOverlay._OnUpdate(NavigatorForeverMinimapOverlay, 0.06)
 		end
 	end
 end)
@@ -1061,17 +1080,17 @@ issecretvalue = function() return false end
 ns.db.hideHudInCombat = true
 expect(combatOk == true, "Combat secret values from GetUnitSpeed/GetPlayerFacing/GetViewRadius cause zero Lua errors in HUD & Minimap OnUpdate: " .. tostring(combatErr))
 
--- Scenario 10: Selectable Discovery Icon styles (4 assets live-switchable in Settings & via /mf ikon)
+-- Scenario 10: Selectable Discovery Icon styles (4 assets live-switchable in Settings & via /nf ikon)
 WorldMapFrame:Show()
 WorldMapFrame:SetMapID(1429)
 runTimers()
 ns.UI.openMenu("settings")
-local iconBtns = MapForeverMenuFrame._settingsHolder._iconBtns
+local iconBtns = NavigatorForeverMenuFrame._settingsHolder._iconBtns
 expect(iconBtns ~= nil and #iconBtns == 4, "Settings displays all 4 discovery icon asset buttons")
 expect(ns.db.discoveryIcon == "logo", "Default discovery icon style is logo (Compass)")
 
 local function firstVisibleDiscoveryPinTex()
-	for _, ch in ipairs(MapForeverCanvasOverlay._children) do
+	for _, ch in ipairs(NavigatorForeverCanvasOverlay._children) do
 		if ch:IsShown() and ch._point and not ch._explored and ch._icon then
 			return ch._icon._tex
 		end
@@ -1082,17 +1101,218 @@ end
 expect(firstVisibleDiscoveryPinTex() == ns.DISCOVERY_PIN_TEX, "Default discovery pin renders Logo Compass Rose texture")
 iconBtns[2]._OnClick(iconBtns[2]) -- spyglass
 expect(ns.db.discoveryIcon == "spyglass" and firstVisibleDiscoveryPinTex() == ns.DISCOVERY_SPYGLASS_TEX, "Clicking Spyglass icon switches World Map pin to DiscoverySpyglass.tga immediately")
-expect(MapForeverZoneInfoBar._text:GetText():find("DiscoverySpyglass") ~= nil, "Zone Info Plaque updates inline icon immediately to DiscoverySpyglass")
+expect(NavigatorForeverZoneInfoBar._text:GetText():find("DiscoverySpyglass") ~= nil, "Zone Info Plaque updates inline icon immediately to DiscoverySpyglass")
 iconBtns[3]._OnClick(iconBtns[3]) -- cyan star
 expect(ns.db.discoveryIcon == "cyan" and firstVisibleDiscoveryPinTex() == ns.DISCOVERY_STAR_TEX, "Clicking Cyan icon switches World Map pin to DiscoveryStar.tga immediately")
-expect(MapForeverZoneInfoBar._text:GetText():find("DiscoveryStar") ~= nil and MapForeverZoneInfoBar._text:GetText():find(":56:232:255|t") ~= nil, "Zone Info Plaque applies cyan RGB tint to DiscoveryStar inline icon")
+expect(NavigatorForeverZoneInfoBar._text:GetText():find("DiscoveryStar") ~= nil and NavigatorForeverZoneInfoBar._text:GetText():find(":56:232:255|t") ~= nil, "Zone Info Plaque applies cyan RGB tint to DiscoveryStar inline icon")
 iconBtns[4]._OnClick(iconBtns[4]) -- gold star
 expect(ns.db.discoveryIcon == "gold" and firstVisibleDiscoveryPinTex() == ns.DISCOVERY_STAR_TEX, "Clicking Gold icon switches World Map pin to Gold-tinted DiscoveryStar.tga immediately")
-SlashCmdList["MAPFOREVER"]("ikon pusula")
-expect(ns.db.discoveryIcon == "logo" and firstVisibleDiscoveryPinTex() == ns.DISCOVERY_PIN_TEX, "/mf ikon pusula switches back to Logo Compass Rose medallion")
-SlashCmdList["MAPFOREVER"]("ikon")
-expect(ns.db.discoveryIcon == "spyglass", "/mf ikon with no args cycles cleanly to next discovery icon style")
+SlashCmdList["NAVIGATORFOREVER"]("ikon pusula")
+expect(ns.db.discoveryIcon == "logo" and firstVisibleDiscoveryPinTex() == ns.DISCOVERY_PIN_TEX, "/nf ikon pusula switches back to Logo Compass Rose medallion")
+SlashCmdList["NAVIGATORFOREVER"]("ikon")
+expect(ns.db.discoveryIcon == "spyglass", "/nf ikon with no args cycles cleanly to next discovery icon style")
 iconBtns[1]._OnClick(iconBtns[1]) -- restore default logo
 expect(ns.db.discoveryIcon == "logo" and iconBtns[1]._glow:IsShown() == true and iconBtns[2]._glow:IsShown() == false, "Active icon highlight glow tracks selected discovery icon cleanly")
+
+-- Scenario 11: TomTom arrow choice. Asked once when TomTom is loaded, saved in db.navArrow; in "tomtom" mode every
+-- target goes to ONE TomTom waypoint (the previous uid is removed), our HUD stays hidden, clearing removes it, and
+-- without TomTom our compass is used silently.
+local ARROW_POPUP = "NAVIGATORFOREVER_NAVARROW"
+expect(popupCount(ARROW_POPUP) == 0 and ns.db.navArrow == nil, "Login without TomTom shows no arrow-choice popup and saves no choice")
+expect(ns.Core.maybeAskNavArrow() == false and ns.Core.usingTomTom() == false, "Without TomTom the arrow choice is never asked and our compass stays in use")
+expect(NavigatorForeverMenuFrame._settingsHolder._tomtomCheck == nil, "Without TomTom the Settings page has no TomTom row")
+
+local ttLive, ttAdded, ttRemoved = {}, {}, {}
+local function ttLiveCount()
+	local n = 0
+	for _ in pairs(ttLive) do n = n + 1 end
+	return n
+end
+local function makeTomTom()
+	return {
+		AddWaypoint = function(_, m, x, y, opts)
+			local uid = { m, x, y, title = opts and opts.title, opts = opts }
+			ttAdded[#ttAdded + 1] = uid
+			ttLive[uid] = true
+			return uid
+		end,
+		RemoveWaypoint = function(_, uid)
+			if type(uid) ~= "table" then error("TomTom:RemoveWaypoint(uid) UID is not a table.") end
+			ttRemoved[#ttRemoved + 1] = uid
+			ttLive[uid] = nil
+		end,
+	}
+end
+local function lastAdded() return ttAdded[#ttAdded] end
+local function wasRemoved(uid)
+	for _, u in ipairs(ttRemoved) do if u == uid then return true end end
+	return false
+end
+local function tickHud()
+	NavigatorForeverTrackerHUD:Show()
+	NavigatorForeverTrackerHUD._OnUpdate(NavigatorForeverTrackerHUD, 0.05)
+end
+
+TomTom = makeTomTom()
+expect(ns.Core.maybeAskNavArrow() == true and popupCount(ARROW_POPUP) == 1, "With TomTom loaded and no saved choice the arrow-choice popup is shown")
+expect(ns.Core.maybeAskNavArrow() == false and popupCount(ARROW_POPUP) == 1, "The arrow-choice popup is shown only once")
+local tourTarget = ns.activeTarget
+expect(tourTarget ~= nil and ns.Core.usingTomTom() == false and NavigatorForeverTrackerHUD:IsShown() == true and #ttAdded == 0, "Until the player answers, our 3D compass stays in use")
+StaticPopupDialogs[ARROW_POPUP].OnCancel(nil, nil, "override")
+expect(ns.db.navArrow == nil, "A popup closed by another dialog (override) saves no choice")
+
+clickPopup(ARROW_POPUP, 2)
+local ttFirst = lastAdded()
+expect(ns.db.navArrow == "tomtom" and ns.Core.usingTomTom() == true, "Clicking 'TomTom Arrow' saves db.navArrow = tomtom")
+expect(#ttAdded == 1 and ttLiveCount() == 1 and ttFirst[1] == tourTarget.mapID
+	and math.abs(ttFirst[2] - tourTarget.nx) < 1e-6 and math.abs(ttFirst[3] - tourTarget.ny) < 1e-6,
+	"The active target goes to TomTom:AddWaypoint(uiMapID, x, y) with x, y in 0..1")
+local ttOpts = ttFirst.opts
+expect(ttFirst.title == ns.T(tourTarget.label) and ttOpts.from == "Navigator Forever" and ttOpts.persistent == false
+	and ttOpts.minimap == true and ttOpts.world == true and ttOpts.crazy == true and ttOpts.silent == true,
+	"TomTom waypoint carries title, from, persistent=false, minimap, world, crazy and silent")
+expect(NavigatorForeverTrackerHUD:IsShown() == false, "Our 3D compass HUD is hidden while TomTom's arrow is used")
+tickHud()
+expect(NavigatorForeverTrackerHUD:IsShown() == false, "HUD OnUpdate keeps the compass hidden in TomTom mode")
+
+-- A new target replaces ours in TomTom: the previous uid is removed, so our waypoints never pile up
+ns.Core.setWaypoint(1429, 0.30, 0.30, "Test A")
+expect(wasRemoved(ttFirst) and ttLiveCount() == 1 and lastAdded().title == "Test A" and math.abs(lastAdded()[2] - 0.30) < 1e-6,
+	"A new target removes our previous TomTom waypoint and adds the new one")
+local addsBefore = #ttAdded
+ns.UI.refreshAll()
+ns.Core.syncTomTom()
+expect(#ttAdded == addsBefore and ttLiveCount() == 1, "Refreshing the same target adds no duplicate TomTom waypoint")
+SlashCmdList["NAVIGATORFOREVER"]("way 50 50 Yol Testi")
+expect(ttLiveCount() == 1 and lastAdded().title == "Yol Testi" and math.abs(lastAdded()[2] - 0.50) < 1e-6 and NavigatorForeverTrackerHUD:IsShown() == false,
+	"/nf way goes to TomTom with the HUD hidden")
+ns.Core.guideNearest(1429)
+expect(ttLiveCount() == 1 and ns.activeTarget.overlayKey ~= nil and lastAdded()[1] == 1429 and lastAdded().title == ns.T(ns.activeTarget.label),
+	"Discovery points / explorer tour go to TomTom")
+
+-- Corpse tracking goes to TomTom too, and reviving swaps back to the previous target
+local preDeathTitle = lastAdded().title
+mockDead = true
+mockCorpsePos = { mapID = 1429, nx = 0.62, ny = 0.55 }
+fire("PLAYER_DEAD")
+runTimers()
+expect(ns.activeTarget.isCorpse == true and ttLiveCount() == 1 and lastAdded().title == "Cesedin" and math.abs(lastAdded()[2] - 0.62) < 1e-6
+	and NavigatorForeverTrackerHUD:IsShown() == false, "Corpse tracking goes to TomTom instead of our HUD")
+mockDead = false
+mockCorpsePos = nil
+fire("PLAYER_UNGHOST")
+runTimers()
+expect(not ns.activeTarget.isCorpse and ttLiveCount() == 1 and lastAdded().title == preDeathTitle, "Reviving swaps TomTom back to the previous target")
+
+-- Arrival auto-clear (minimap ticker still checks arrival while the HUD is hidden) removes our TomTom waypoint
+local arrX, arrY = playerX, playerY
+ns.Core.setWaypoint(1429, 0.80, 0.80, "Varis Testi")
+expect(ttLiveCount() == 1 and ns.activeTarget.startedNear == false, "Far target is sent to TomTom")
+playerX, playerY = 0.801, 0.801
+NavigatorForeverMinimapOverlay._OnUpdate(NavigatorForeverMinimapOverlay, 0.06)
+expect(ns.activeTarget == nil and ttLiveCount() == 0, "Arrival auto-clear removes our TomTom waypoint")
+playerX, playerY = arrX, arrY
+
+-- Right-click clear on our Classic Era minimap waypoint pin, and /nf temizle, remove it too
+ns.Core.setWaypoint(1429, 0.45, 0.66, "Sag Tik Testi")
+ns.UI.refreshAll()
+local wpPin = nil
+for _, ch in ipairs(NavigatorForeverMinimapOverlay._children) do
+	if ch._entry and ch._entry.kind == "waypoint" and ch:IsShown() then wpPin = ch; break end
+end
+expect(wpPin ~= nil and ttLiveCount() == 1, "Classic Era minimap waypoint pin is shown next to the TomTom waypoint")
+wpPin._OnClick(wpPin, "RightButton")
+expect(ns.activeTarget == nil and ttLiveCount() == 0, "Right-click clear removes our TomTom waypoint")
+ns.Core.setWaypoint(1429, 0.30, 0.70, "Temizle Testi")
+expect(ttLiveCount() == 1, "Target sent to TomTom before /nf temizle")
+SlashCmdList["NAVIGATORFOREVER"]("temizle")
+expect(ns.activeTarget == nil and ttLiveCount() == 0, "/nf temizle removes our TomTom waypoint")
+
+-- Slash: /nf ok pusula|tomtom and /nf arrow compass|tomtom (no argument toggles)
+ns.Core.setWaypoint(1429, 0.30, 0.70, "Komut Testi", nil, true)
+SlashCmdList["NAVIGATORFOREVER"]("ok pusula")
+expect(ns.db.navArrow == "own" and ttLiveCount() == 0 and NavigatorForeverTrackerHUD:IsShown() == true,
+	"/nf ok pusula switches back to our compass and removes our TomTom waypoint")
+SlashCmdList["NAVIGATORFOREVER"]("arrow tomtom")
+expect(ns.db.navArrow == "tomtom" and ttLiveCount() == 1 and lastAdded().title == "Komut Testi" and NavigatorForeverTrackerHUD:IsShown() == false,
+	"/nf arrow tomtom sends the target to TomTom again")
+SlashCmdList["NAVIGATORFOREVER"]("arrow compass")
+expect(ns.db.navArrow == "own" and ttLiveCount() == 0, "/nf arrow compass switches to our compass")
+SlashCmdList["NAVIGATORFOREVER"]("ok")
+expect(ns.db.navArrow == "tomtom" and ttLiveCount() == 1, "/nf ok without an argument toggles the arrow")
+SlashCmdList["NAVIGATORFOREVER"]("ok xyz")
+expect(ns.db.navArrow == "tomtom" and chatLog[#chatLog]:find("/nf ok pusula", 1, true) ~= nil, "Unknown /nf ok argument prints usage and keeps the choice")
+SlashCmdList["NAVIGATORFOREVER"]("yardim")
+expect(chatLog[#chatLog]:find("/nf ok pusula", 1, true) ~= nil, "Commands help line lists /nf ok pusula|tomtom")
+
+-- TomTom gone while "tomtom" is saved: silent fallback to our compass
+local savedTomTom = TomTom
+TomTom = nil
+ns.UI.refreshAll()
+expect(ns.db.navArrow == "tomtom" and ns.Core.usingTomTom() == false and NavigatorForeverTrackerHUD:IsShown() == true,
+	"Saved 'tomtom' without TomTom falls back to our compass")
+local chatBefore = #chatLog
+ns.Core.setWaypoint(1429, 0.33, 0.33, "Yedek Testi", nil, true)
+expect(NavigatorForeverTrackerHUD:IsShown() == true and #chatLog == chatBefore, "New targets use our HUD silently while TomTom is missing")
+
+-- A TomTom whose AddWaypoint throws (other API version): caught, our compass takes over
+TomTom = {
+	AddWaypoint = function() error("TomTom: different API") end,
+	RemoveWaypoint = function() error("TomTom: different API") end,
+}
+local apiOk = pcall(ns.Core.setWaypoint, 1429, 0.36, 0.36, "API Testi", nil, true)
+expect(apiOk and ns.Core.usingTomTom() == false and NavigatorForeverTrackerHUD:IsShown() == true,
+	"A TomTom AddWaypoint error is caught and our compass takes over")
+TomTom = savedTomTom
+ns.Core.setNavArrow("tomtom", true)
+expect(ns.Core.usingTomTom() == true and lastAdded().title == "API Testi" and NavigatorForeverTrackerHUD:IsShown() == false,
+	"Picking TomTom again retries and sends the target to TomTom")
+
+-- New sessions (fresh addon load + PLAYER_LOGIN). Earlier event frames are detached so only the new session reacts.
+local function newSession(db)
+	for _, fr in ipairs(frames) do fr._events = nil end
+	NavigatorForeverDB = db
+	local ns2 = {}
+	for _, f in ipairs(files) do
+		local chunk, err = loadfile(dir .. "/" .. f)
+		if not chunk then error("load " .. f .. ": " .. tostring(err)) end
+		chunk(ADDON, ns2)
+	end
+	fire("PLAYER_LOGIN")
+	runTimers()
+	return ns2
+end
+
+TomTom = makeTomTom()
+local popBefore = popupCount(ARROW_POPUP)
+local nsA = newSession({ lang = "tr" })
+expect(popupCount(ARROW_POPUP) == popBefore + 1, "Login with TomTom loaded and no saved choice asks once after login")
+clickPopup(ARROW_POPUP, 1)
+expect(nsA.db.navArrow == "own" and nsA.Core.usingTomTom() == false, "Clicking 'Navigator Compass' saves db.navArrow = own")
+
+local nsB = newSession({ lang = "tr", navArrow = "tomtom" })
+expect(popupCount(ARROW_POPUP) == popBefore + 1 and nsB.Core.usingTomTom() == true, "A saved choice is never asked again and TomTom is used at once")
+nsB.UI.openMenu("settings")
+local ttCheck = NavigatorForeverMenuFrame._settingsHolder._tomtomCheck
+expect(ttCheck ~= nil and ttCheck:GetChecked() == true and ttCheck._label:GetText():find("TomTom", 1, true) ~= nil,
+	"Settings shows the TomTom arrow option, checked")
+nsB.Core.setWaypoint(1429, 0.30, 0.70, "Ayar Testi", nil, true)
+local uidB = lastAdded()
+expect(uidB.title == "Ayar Testi" and NavigatorForeverTrackerHUD:IsShown() == false, "Session with saved 'tomtom' sends targets to TomTom")
+ttCheck:SetChecked(false)
+ttCheck._OnClick(ttCheck)
+expect(nsB.db.navArrow == "own" and wasRemoved(uidB) and NavigatorForeverTrackerHUD:IsShown() == true and ttCheck:GetChecked() == false,
+	"Unticking the Settings option switches to our compass and removes our TomTom waypoint")
+ttCheck:SetChecked(true)
+ttCheck._OnClick(ttCheck)
+expect(nsB.db.navArrow == "tomtom" and lastAdded().title == "Ayar Testi" and NavigatorForeverTrackerHUD:IsShown() == false and ttCheck:GetChecked() == true,
+	"Ticking it sends the target to TomTom again and hides the HUD")
+
+TomTom = nil
+local nsC = newSession({ lang = "tr", navArrow = "tomtom" })
+expect(popupCount(ARROW_POPUP) == popBefore + 1 and nsC.Core.usingTomTom() == false, "Without TomTom a saved 'tomtom' choice shows no popup and falls back to our compass")
+local chatBeforeC = #chatLog
+nsC.Core.setWaypoint(1429, 0.30, 0.70, "Yedek", nil, true)
+expect(NavigatorForeverTrackerHUD:IsShown() == true and #chatLog == chatBeforeC, "The fallback is silent and our HUD shows the target")
 
 print("SIM DONE")

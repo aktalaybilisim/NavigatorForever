@@ -1,9 +1,9 @@
--- Unit tests for MapForever's pure modules (Data.lua, MapData.lua, Explore.lua).
+-- Unit tests for NavigatorForever's pure modules (Data.lua, MapData.lua, Explore.lua).
 local dir = "%DIR%"
 local ns = {}
-assert(loadfile(dir .. "/Data.lua"))("MapForever", ns)
-assert(loadfile(dir .. "/MapData.lua"))("MapForever", ns)
-assert(loadfile(dir .. "/Explore.lua"))("MapForever", ns)
+assert(loadfile(dir .. "/Data.lua"))("NavigatorForever", ns)
+assert(loadfile(dir .. "/MapData.lua"))("NavigatorForever", ns)
+assert(loadfile(dir .. "/Explore.lua"))("NavigatorForever", ns)
 
 local E = ns.Explore
 local bad = 0

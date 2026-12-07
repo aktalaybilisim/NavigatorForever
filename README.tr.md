@@ -1,10 +1,12 @@
-<p align="center"><img src="media/MapForever_logo-400.png" width="220" alt="Map Forever"></p>
+<p align="center"><img src="media/NavigatorForever_logo-400.png" width="220" alt="Navigator Forever"></p>
 
-# Map Forever
+# Navigator Forever
 
-Sürüm 0.2.3 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.3.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
-**Map Forever**, Dünya Haritası, Minimap, Görev takibi, Harita Keşfi ve 150/225+ Meslek ilerlemesini WoW Forever'ın kendi Camelot bronz tasarımında birleştiren kapsamlı bir harita eklentisidir. Tek `.toc` dosyasıyla hem **WoW Forever (1.60.1)** hem de **Classic Era (1.15.9)** üzerinde çalışır; Forever'ın halihazırda sunduğu özellikleri çiftlememek için istemciye göre akıllı varsayılanlar uygular.
+0.2.3'e kadar adı **Map Forever** idi. CurseForge'da bu adı başka bir eklenti kullandığı için 0.3.0'dan itibaren klasör `NavigatorForever`, komut `/nf`.
+
+**Navigator Forever**, Dünya Haritası, Minimap, Görev takibi, Harita Keşfi ve 150/225+ Meslek ilerlemesini WoW Forever'ın kendi Camelot bronz tasarımında birleştiren kapsamlı bir harita eklentisidir. Tek `.toc` dosyasıyla hem **WoW Forever (1.60.1)** hem de **Classic Era (1.15.9)** üzerinde çalışır; Forever'ın halihazırda sunduğu özellikleri çiftlememek için istemciye göre akıllı varsayılanlar uygular.
 
 <p align="center"><img src="media/shot_navigation.png" alt="Zincir Başına Git ile 3D pusula ve Blizzard harita pini"></p>
 
@@ -15,22 +17,22 @@ Sürüm 0.2.3 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 ### 1. Doğal 4 Sekmeli Sağ Panel (`Görevler` / `Keşif` / `Meslek` / `Ayarlar`)
 - Doğrudan Blizzard'ın kendi QuestLog sanat varlıklarıyla (`QuestLog-main-background`, `questlog-frame`, `SearchBoxTemplate`, `MinimalScrollBar`, `questlog-icon-ticksquare`, `questlog-icon-setting`) oluşturulmuştur ve oyunun / FlareUI'nin canlı yazı tipini otomatik kullanır.
 - **Harita (`M`) ile Otomatik Açılır:** WoW Forever'da varsayılan olarak haritanın sağındaki Görev Günlüğü yuvasına sıfır taşma ile oturur (`openPanelWithMap = true`, Ayarlar'dan değiştirilebilir).
-- **`[<?]` / `[>?]` ve Tam Ekran Kilitli Davranış:** Blizzard'ın sağ panelini gizlediğinde veya haritayı tam ekran yaptığında Map Forever da beraber gizlenir; tekrar açıldığında kaymadan tam yerine oturur.
-- **Map Forever butonu** (haritanın sol kenarındaki yuvarlak pusula butonu): Map Forever paneli ile Blizzard'ın orijinal Görev Günlüğü arasında geçiş yapar.
+- **`[<?]` / `[>?]` ve Tam Ekran Kilitli Davranış:** Blizzard'ın sağ panelini gizlediğinde veya haritayı tam ekran yaptığında Navigator Forever da beraber gizlenir; tekrar açıldığında kaymadan tam yerine oturur.
+- **Navigator Forever butonu** (haritanın sol kenarındaki yuvarlak pusula butonu): Navigator Forever paneli ile Blizzard'ın orijinal Görev Günlüğü arasında geçiş yapar.
 - **Birebir Blizzard Üst Çubuğu:** Geniş arama kutusu, tıklanabilir **`Görev: 40/40`** toplam Görev Günlüğü sayacı (tıklayınca veya `Esc` ile Blizzard Görev Günlüğüne döner) ve sağ köşede Ayarlar dişlisi.
 
-<p align="center"><img src="media/shot_blizzard_questlog.png" alt="Map Forever butonu Blizzard'ın orijinal Görev Günlüğüne geçer"></p>
+<p align="center"><img src="media/shot_blizzard_questlog.png" alt="Navigator Forever butonu Blizzard'ın orijinal Görev Günlüğüne geçer"></p>
 
 ### 2. Görevler Sekmesi: Bölgede Ne Kaldı?
-- **[Questie](https://www.curseforge.com/wow/addons/questie) gerekir** (oyun içinde canlı okunur; Questie'nin kodu veya verisi eklentiye dahil değildir). Map Forever'ın geri kalanı Questie olmadan da çalışır.
+- **[Questie](https://www.curseforge.com/wow/addons/questie) gerekir** (oyun içinde canlı okunur; Questie'nin kodu veya verisi eklentiye dahil değildir). Navigator Forever'ın geri kalanı Questie olmadan da çalışır.
 - **Bölgede henüz yapmadığın görevler, Görev Günlüğündeki aktif görevlerin ve görev zincirleri** (zincirin nereden başladığı ve kilitli görevlerin hangi görevi gerektirdiği); her satırda seviye, XP, para ve itibar ödülü. Filtrelerdeki sayılar ne kaldığını bir bakışta gösterir: `Tümü`, `Alınabilir (21)`, `Aktif (1)`, `Ön Görev (16)`.
 - **Bölge başlığı:** seviye aralığı, balıkçılık (senin becerin ve bölgenin istediği), görev ilerlemesi (`1/39 (%3)`) ve keşif ilerlemesi (`3/20 (%15)`).
 - **Arama ve `Düşük seviye görevleri gizle`:** ada, ön göreve veya seviyeye göre arama; kutucuk gri görevleri WoW'un kendi eşiğiyle (`GetQuestGreenRange()`) gizler, Görev Günlüğündeki görevleri asla gizlemez ve kaç görev gizlediğini gösterir.
 - **Panel İçi Görev Detayı** (alınmamış görevler için): seviye ve en düşük seviye, ön görev durumu, kısa görev özeti, ödüller (XP, para, itibar), görev veren ve teslim NPC'si koordinatıyla ve görev zinciri (`Ön:` / `Sonraki:` satırları `Tamam`, `Aktif` veya `Eksik` olarak işaretli; tıklayınca o görev açılır, `< Back` ile geri dönülür).
 - **Tek tıkla navigasyon:** `Navigasyon Başlat`, `Zincir Başına Git` (zincirin ilk görevi eksikse) ve `Teslime Git` ekranın üstündeki 3D pusulayı NPC'ye çevirir ve haritaya Blizzard'ın kendi pinini koyar.
 - **Akıllı Tıklama:**
-  - **Aktif göreve sol tık** → Blizzard Görev Detayları açılır (Blizzard'ın `< Back` butonuna basınca filtre ve kaydırma korunarak doğrudan Map Forever'a döner).
-  - **Diğer görevlere sol tık** → Map Forever'ın panel içi Görev Detayı açılır.
+  - **Aktif göreve sol tık** → Blizzard Görev Detayları açılır (Blizzard'ın `< Back` butonuna basınca filtre ve kaydırma korunarak doğrudan Navigator Forever'a döner).
+  - **Diğer görevlere sol tık** → Navigator Forever'ın panel içi Görev Detayı açılır.
   - **Herhangi bir görev satırına sağ tık** → 3D pusulayı doğrudan görev verene (görev kilitliyse zincir başlangıcına) yönlendirir.
 - **Blizzard Görev Detay Sayfasında `3D Navigasyon` Butonu:** `< Back` butonunun yanında yer alır (Classic Era'da `QuestLogFrame` üzerinde); açık olan görevin canlı hedefine veya teslim NPC'sine tek tıkla 3D ok ve pin koyar.
 
@@ -45,7 +47,7 @@ Sürüm 0.2.3 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 
 ### 4. Harita Açma (Keşif) Noktaları & Doğal Harita Sisi
 - Resmi DB2 verileriyle doğrulanmış **45 WoW Forever bölgesi** (**Zephras Isle**, **Riverglades**, **Shen'dralas**, **Mount Hyjal** dahil) ve **41 Classic Era bölgesi**.
-- **4 Seçilebilir Özel Keşif İkonu** (Ayarlar sekmesinden veya `/mf ikon` ile `/reload` gerekmeden anında değiştirilebilir): **Pusula** (mavi-altın Logo Madalyonu, varsayılan — `DiscoveryPin.tga`), **Dürbün** (antika bronz — `DiscoverySpyglass.tga`), **Mavi** yıldız ve **Altın** yıldız (`DiscoveryStar.tga`); harita ve Questie'nin üstünde, oyuncu oku ve parti noktalarının altında doğru katmanda görünür.
+- **4 Seçilebilir Özel Keşif İkonu** (Ayarlar sekmesinden veya `/nf ikon` ile `/reload` gerekmeden anında değiştirilebilir): **Pusula** (mavi-altın Logo Madalyonu, varsayılan — `DiscoveryPin.tga`), **Dürbün** (antika bronz — `DiscoverySpyglass.tga`), **Mavi** yıldız ve **Altın** yıldız (`DiscoveryStar.tga`); harita ve Questie'nin üstünde, oyuncu oku ve parti noktalarının altında doğru katmanda görünür.
 - **Orijinal Harita Sisi Korunur:** Varsayılan olarak Blizzard'ın keşif sisi bozulmaz (`revealFog = false`). Bir keşif noktasının üzerine gelindiğinde (ve aktif hedefte kalıcı olarak) kapalı araziyi açmadan yalnızca bölgenin gerçek sınırını gösteren **düz saydam mavi/yeşil silüet** çizilir. İstenirse Ayarlar'dan 5 renk tonuyla (*Mavi*, *Sepya*, *Koyu*, *Altın*, *Doğal*) tam sis kaldırma açılabilir.
 - **Otomatik Keşif Turu:** Bir alt bölge açıldığı anda seni kalan en yakın keşif noktasına otomatik yönlendirir.
 
@@ -56,12 +58,12 @@ Sürüm 0.2.3 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
   - **Uzmanlıklar:** Armorsmith, Weaponsmith, Gnomish ve Goblin Mühendislik, Dragonscale, Elemental ve Tribal Dericilik görev verenleri ve eğitmenleri
 - **Senin mesleklerin veya hepsi:** `Bende Olanlar` (varsayılan, `onlyMyProfessions = true`) yalnızca karakterindeki meslekleri anlık seviyenle (`Aşçılık 225/225`) listeler; `150 Kitap`, `225+ Görev` ve `Tümü` her mesleği gösterir, böylece henüz öğrenmediğin bir mesleği de planlayabilirsin. `Bende Olanlar` / `Tümü` arasında geçiş Dünya Haritası ve Minimap pinlerini anında günceller.
 - **Otomatik Öğrenilmiş Meslek Algılama:** WoW Forever'da `GetProfessions` / `C_SkillInfo`, Classic Era'da `GetSkillLineInfo`.
-- **`/mf meslek`** sekmeyi açar; NPC, meslek veya bölgeye göre arama yapılır, satıra tıklayınca o harita açılır ve 3D pusula NPC'ye döner.
+- **`/nf meslek`** sekmeyi açar; NPC, meslek veya bölgeye göre arama yapılır, satıra tıklayınca o harita açılır ve 3D pusula NPC'ye döner.
 
 <p align="center"><img src="media/shot_profs_all.png" width="49%" alt="Meslek sekmesi, Tümü: tüm mesleklerin eğitmen, görev ve kitap satıcıları"> <img src="media/shot_profs_225.png" width="49%" alt="Meslek sekmesi, kendi mesleklerin için 225+ Görev"></p>
 
 ### 6. Minimap Pin Desteği
-- Dünya Haritası'nda açık olan tüm Map Forever pinleri (**Meslek kitap satıcıları, 225+ görev/uzmanlık verenler ve eğitmenler**, **Keşif Noktaları**, açıksa **Zindanlar**, Classic Era'da **Uçuş Noktaları**) artık **Minimap'te de** birebir görünür.
+- Dünya Haritası'nda açık olan tüm Navigator Forever pinleri (**Meslek kitap satıcıları, 225+ görev/uzmanlık verenler ve eğitmenler**, **Keşif Noktaları**, açıksa **Zindanlar**, Classic Era'da **Uçuş Noktaları**) artık **Minimap'te de** birebir görünür.
 - Canlı zoom yarıçapı (`C_Minimap.GetViewRadius()` + Classic Era zoom tablosu), **Kare (FlareUI)** ve **Yuvarlak** minimap şekli, dönen minimap, tooltip ve tıklayınca 3D ok desteği sunar.
 
 ### 7. 3D Navigasyon Pusulası, Varışta Otomatik Temizleme & Ceset Takibi
@@ -69,14 +71,15 @@ Sürüm 0.2.3 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 - **Hedefe Gelince Otomatik Kaldırma (`autoClearOnArrival = true`):** Hedefe ~18 yard yaklaşınca hem 3D ok hem de Blizzard harita/minimap pini otomatik temizlenir (dibinde durduğun NPC'ye tıkladığında anında kaybolmama korumasıyla).
 - **Savaşta Otomatik Gizleme (`hideHudInCombat = true`):** Savaşta 3D oku gizler, savaş bitince hedefi kaybetmeden geri getirir; WoW Forever 12.x gizli (secret) değerlerine karşı korumalıdır.
 - **Otomatik Ceset Takibi (`trackCorpse = true`):** Ölünce kızıl pusula okuyla cesedini gösterir (kıta içi bölgeler arası dahil), canlanınca eski hedefine geri döner.
+- **TomTom:** TomTom yüklüyse Navigator Forever bir kez sorar: yolu kendi 3D pusulası mı göstersin, TomTom'un oku mu? TomTom seçilince her hedef (görevler, keşif noktaları, meslekler, zindanlar, uçuşlar, harita sağ tık, `/nf way`, ceset) tek bir TomTom hedefi olur ve pusula gizli kalır. Ayarlar'dan (`Pusula Yerine TomTom Okunu Kullan`) ya da `/nf ok` ile değiştirilir.
 
 ### 8. Taşınabilir ve Ölçeklenebilir Bölge Bilgi Çubuğu
 - Haritanın sağ altında antika bronz plaka (`InfoBar.tga`) üzerinde **Görev Seviyesi**, canlı balıkçılık becerine göre renkli **Balıkçılık Seviyesi**, **Görev Sayısı** ve **Keşif %** bilgisini gösterir; kıta haritasında fareyle bölgelerin üzerine gelince o bölgenin özetini anlık yansıtır.
-- Sürükleyerek istediğin yere taşıyabilir, Ayarlar'dan **`%70–%140`** arası büyütüp küçültebilir, `/mf sifirla` ile varsayılana döndürebilirsin.
+- Sürükleyerek istediğin yere taşıyabilir, Ayarlar'dan **`%70–%140`** arası büyütüp küçültebilir, `/nf sifirla` ile varsayılana döndürebilirsin.
 - **9 yeni WoW Forever 1.60.1 zindanı** (Blizzard'ın kendi çizdiği zindan girişleriyle çiftlenmez); Classic Era'da ayrıca uçuş noktaları, koordinat çubuğu ve hareket ederken haritayı soldurma.
 
 ### 9. Ayarlar Sekmesi: Her Özelliği Aç veya Kapat
-Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/mf ayar`) açılıp kapatılabilir; sekmenin kendi arama kutusu vardır:
+Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) açılıp kapatılabilir; sekmenin kendi arama kutusu vardır:
 - **Keşif ve Harita Sisi:** keşif pinleri, 4 keşif ikonu (*Pusula*, *Dürbün*, *Mavi*, *Altın*), keşfedilmiş noktaları da göster, üzerine gelince alanı vurgula, Otomatik Keşif Turu, keşfedilmemiş sisi kaldır, keşfedilmemiş alanları renklendir (*Mavi*, *Sepya*, *Koyu*, *Altın*, *Doğal*).
 - **Harita ve Pusula:** paneli haritayla birlikte aç, düşük seviye görevleri gizle, Bölge Bilgi Çubuğu, meslek NPC'leri, yalnızca öğrendiğim meslekler, karşı fraksiyonun meslek NPC'leri, Minimap pinleri, zindan ve raid girişleri, 3D Navigasyon oku, savaşta gizle, varışta otomatik temizle, haritada sağ tık navigasyonu, ceset takibi.
 - **Görünüm ve Araçlar:** harita ölçeği ve Bilgi Çubuğu boyutu (`%70–%140`) ile sıfırlama, dil (`TR / EN`), gerçek Türkçe harfler veya ASCII ve sohbete durum raporu.
@@ -89,10 +92,10 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/mf ayar`) aç
 
 | Konum | Eylem | Sonuç |
 |---|---|---|
-| **Dünya Haritası (`M`)** | Haritayı aç | WoW Forever'da Map Forever paneli sağda otomatik açılır |
+| **Dünya Haritası (`M`)** | Haritayı aç | WoW Forever'da Navigator Forever paneli sağda otomatik açılır |
 | **Üst `Görev: 40/40` kutusu** | Sol tık (veya `Esc`) | Blizzard'ın kendi Görev Günlüğüne geçiş yapar |
-| **Blizzard `[<?]` / `[>?]`** | Tıkla | Görev Günlüğü ve Map Forever panelini birlikte gizler/açar |
-| **Map Forever harita butonu** | Sol tık / Sağ tık | Map Forever ile Blizzard'ın orijinal Görev Günlüğü arasında geçiş / En yakın keşif noktasına yönlendir |
+| **Blizzard `[<?]` / `[>?]`** | Tıkla | Görev Günlüğü ve Navigator Forever panelini birlikte gizler/açar |
+| **Navigator Forever harita butonu** | Sol tık / Sağ tık | Navigator Forever ile Blizzard'ın orijinal Görev Günlüğü arasında geçiş / En yakın keşif noktasına yönlendir |
 | **Aktif görev satırı** | Sol tık / Sağ tık | Blizzard Görev Detayı (`< Back` geri döner) / 3D ok koy |
 | **Alınabilir / Ön görev satırı** | Sol tık / Sağ tık | Panel içi Görev Detayı / Görev verene veya zincir başına 3D ok |
 | **Haritada görev / mavi alan / POI** | Sağ tık | Haritayı uzaklaştırmadan 3D ok koy (boş alan yine uzaklaştırır) |
@@ -107,34 +110,35 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/mf ayar`) aç
 
 | Komut | Alternatif (EN) | İşlev |
 |---|---|---|
-| `/mf` veya `/mapforever` | — | Haritayı ve Map Forever panelini aç/kapat |
-| `/mf gorev` | `/mf quests` | **Görevler** sekmesini aç |
-| `/mf meslek` | `/mf prof` | **Meslekler (150/225+)** sekmesini aç |
-| `/mf ayar` | `/mf settings` | **Ayarlar** sekmesini aç |
-| `/mf siradaki` | `/mf next` | En yakın açılmamış keşif noktasına yönlendir |
-| `/mf tur` | `/mf tour` | Otomatik Sıradaki Keşif Turunu aç/kapat |
-| `/mf durum` | `/mf status` | Bölge keşif % ve görev özetini sohbete yaz |
-| `/mf sis` | `/mf fog` | İsteğe bağlı harita sisi kaldırmayı aç/kapat |
-| `/mf nokta` | `/mf pins` | Keşif noktalarını aç/kapat |
-| `/mf ikon [ad]` | `/mf icon` | Keşif ikonunu değiştir (`pusula`, `durbun`, `mavi`, `altin`) |
-| `/mf way X Y [etiket]` | `/mf yol` | Özel koordinata waypoint koy (TomTom yoksa `/way` de çalışır) |
-| `/mf temizle` | `/mf clear` | Aktif hedefi ve Blizzard pinini temizle |
-| `/mf dil tr\|en` | `/mf lang` | Türkçe / İngilizce dil değiştir |
-| `/mf harf` | `/mf letters` | Gerçek Türkçe harfler (`ş ğ ı`) / font uyumlu harfler (`s g i`) |
-| `/mf sifirla` | `/mf reset` | Harita ölçeği, Bilgi Çubuğu ve Pusula konumunu sıfırla |
+| `/nf` veya `/navigatorforever` | — | Haritayı ve Navigator Forever panelini aç/kapat |
+| `/nf gorev` | `/nf quests` | **Görevler** sekmesini aç |
+| `/nf meslek` | `/nf prof` | **Meslekler (150/225+)** sekmesini aç |
+| `/nf ayar` | `/nf settings` | **Ayarlar** sekmesini aç |
+| `/nf siradaki` | `/nf next` | En yakın açılmamış keşif noktasına yönlendir |
+| `/nf tur` | `/nf tour` | Otomatik Sıradaki Keşif Turunu aç/kapat |
+| `/nf durum` | `/nf status` | Bölge keşif % ve görev özetini sohbete yaz |
+| `/nf sis` | `/nf fog` | İsteğe bağlı harita sisi kaldırmayı aç/kapat |
+| `/nf nokta` | `/nf pins` | Keşif noktalarını aç/kapat |
+| `/nf ikon [ad]` | `/nf icon` | Keşif ikonunu değiştir (`pusula`, `durbun`, `mavi`, `altin`) |
+| `/nf way X Y [etiket]` | `/nf yol` | Özel koordinata waypoint koy (TomTom yoksa `/way` de çalışır) |
+| `/nf temizle` | `/nf clear` | Aktif hedefi ve Blizzard pinini temizle |
+| `/nf ok pusula\|tomtom` | `/nf arrow compass\|tomtom` | Yolu Navigator pusulası ya da TomTom oku göstersin (TomTom yüklü olmalı) |
+| `/nf dil tr\|en` | `/nf lang` | Türkçe / İngilizce dil değiştir |
+| `/nf harf` | `/nf letters` | Gerçek Türkçe harfler (`ş ğ ı`) / font uyumlu harfler (`s g i`) |
+| `/nf sifirla` | `/nf reset` | Harita ölçeği, Bilgi Çubuğu ve Pusula konumunu sıfırla |
 
 ---
 
 ## Kurulum
 
-1. Güncel `MapForever-0.2.3.zip` dosyasını indir (veya CurseForge üzerinden kur).
-2. `MapForever` klasörünü oyun dizinindeki `Interface\AddOns\` içine çıkar:
-   - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\MapForever`
-   - Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\MapForever`
+1. Güncel `NavigatorForever-0.3.0.zip` dosyasını indir (veya CurseForge üzerinden kur).
+2. `NavigatorForever` klasörünü oyun dizinindeki `Interface\AddOns\` içine çıkar:
+   - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
+   - Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`
 3. Oyunu yeniden başlat veya `/reload` yaz.
 4. İsteğe bağlı: **Görevler** sekmesi için [Questie](https://www.curseforge.com/wow/addons/questie)'yi kur.
 
-Arayüz İngilizce başlar (Türkçe istemcide Türkçe). Türkçe için `/mf dil tr` yaz; seçim kaydedilir.
+Arayüz İngilizce başlar (Türkçe istemcide Türkçe). Türkçe için `/nf dil tr` yaz; seçim kaydedilir.
 
 ## Lisans
 
