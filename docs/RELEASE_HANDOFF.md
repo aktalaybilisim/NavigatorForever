@@ -12,6 +12,7 @@ This document gives the release/upload agent every exact detail required to pack
 - **Author:** `aktalaybilisim`
 - **License:** `MIT`
 - **Source Repository:** `https://github.com/aktalaybilisim/NavigatorForever`
+- **CurseForge Project:** ID `1858048`, slug `navigator-forever` (`https://authors.curseforge.com/#/projects/1858048/files`). Created 2026-12-07 with file 0.3.0 and 8 screenshots; the two Settings screenshots still show the old name and were left out.
 - **Donation Link (if requested):** `https://buymeacoffee.com/plusworks`
 - **Game:** World of Warcraft
 - **Supported Game Versions (single `.toc`):**
