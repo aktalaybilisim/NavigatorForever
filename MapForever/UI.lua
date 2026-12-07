@@ -1,0 +1,5582 @@
+local ADDON, ns = ...
+
+local UI = {}
+ns.UI = UI
+
+local Core = ns.Core
+local Explore = ns.Explore
+local L, T = ns.L, ns.T
+
+local FONT = "Fonts\\FRIZQT__.TTF"
+local NUM_FONT = "Fonts\\ARIALN.TTF"
+local atan2 = math.atan2 or math.atan
+local WHITE = "Interface\\Buttons\\WHITE8X8"
+local ROCK_BG = "Interface\\FrameGeneral\\UI-Background-Rock"
+local LEVEL_ICON_TAG = "|TInterface\\Icons\\INV_Sword_04:13:13:0:0:64:64:6:58:6:58|t"
+local FISH_ICON_TAG = "|TInterface\\Icons\\Trade_Fishing:13:13:0:0:64:64:5:59:5:59|t"
+local QUEST_ICON_TAG = "|TInterface\\GossipFrame\\AvailableQuestIcon:13:13:0:0|t"
+local BD = BackdropTemplateMixin and "BackdropTemplate" or nil
+
+-- Unified WoW Forever Camelot + FlareUI bronze palette
+local C_GROUND   = { 0.05, 0.04, 0.03 }
+local C_BRONZE2  = { 0.50, 0.38, 0.21 }
+local C_BRONZE3  = { 0.65, 0.49, 0.27 }
+local C_TITLE    = { 1.00, 0.82, 0.00 }
+local C_PARCH    = { 0.93, 0.85, 0.68 }
+local C_MUTED    = { 0.56, 0.51, 0.46 }
+local CYAN_RGB   = { 0.22, 0.91, 1.00 }
+local ACTIVE_RGB = { 1.00, 0.89, 0.42 }
+local GREEN_RGB  = { 0.28, 0.90, 0.42 }
+
+local PANEL_BACKDROP = {
+	bgFile = WHITE,
+	edgeFile = WHITE,
+	edgeSize = 1,
+	insets = { left = 1, right = 1, top = 1, bottom = 1 },
+}
+
+local HEAVY = {
+	border = "heavybronze-frame-basic",
+	tl = "heavybronze-horz-cornerbracket-TL",
+	br = "heavybronze-horz-cornerbracket-BR",
+}
+
+-- Grouped UI state & widget tables (keeps chunk active locals well below Lua 5.1's 200 limit)
+local W = {}
+local S = {
+	refreshPending = false,
+	worldMapHooked = false,
+	lastMapID = nil,
+	fadeApplied = false,
+	activeTab = nil,         -- "quests" | "explore" | "professions" | "settings"
+	questFilter = "all",     -- "all" | "available" | "active" | "locked"
+	profFilter = "mine",     -- "mine" | "tier150" | "tier225" | "all"
+	searchQuery = "",
+	hoverZoneID = nil,
+}
+local Pools = {
+	discovery = {},
+	flights = {},
+	dungeons = {},
+	professions = {},
+	miniPins = {},
+	listRows = {},
+	texts = {},
+}
+local H = {}
+
+function H.getDiscoveryIcon()
+	local key = ns.db and ns.db.discoveryIcon or "logo"
+	return (ns.DISCOVERY_ICONS and ns.DISCOVERY_ICONS[key]) or (ns.DISCOVERY_ICONS and ns.DISCOVERY_ICONS.logo) or {
+		tex = ns.DISCOVERY_PIN_TEX, r = 1, g = 1, b = 1, ar = 1, ag = 0.96, ab = 0.84,
+	}
+end
+
+function H.getDiscoveryIconTag(size)
+	local ic = H.getDiscoveryIcon()
+	local sz = size or 15
+	if ic.r < 0.99 or ic.g < 0.99 or ic.b < 0.99 then
+		return string.format(
+			"|T%s:%d:%d:0:0:64:64:0:64:0:64:%d:%d:%d|t",
+			ic.tex, sz, sz,
+			math.floor(ic.r * 255 + 0.5),
+			math.floor(ic.g * 255 + 0.5),
+			math.floor(ic.b * 255 + 0.5)
+		)
+	end
+	return string.format("|T%s:%d:%d:0:0|t", ic.tex, sz, sz)
+end
+
+local function atlasExists(name)
+	if not (C_Texture and C_Texture.GetAtlasInfo) then return false end
+	local ok, info = pcall(C_Texture.GetAtlasInfo, name)
+	return ok and info ~= nil
+end
+
+local function setAtlas(tex, atlas, useAtlasSize)
+	return atlas ~= nil and tex.SetAtlas ~= nil and pcall(tex.SetAtlas, tex, atlas, useAtlasSize) == true
+end
+
+local function hasHeavyBronze()
+	return atlasExists(HEAVY.border)
+end
+
+local function setTextureOrAtlas(tex, atlasName, fallbackPath, fallbackCoords)
+	if atlasName and atlasExists(atlasName) and setAtlas(tex, atlasName, false) then
+		return true
+	end
+	tex:SetTexture(fallbackPath)
+	if fallbackCoords and tex.SetTexCoord then
+		tex:SetTexCoord(fallbackCoords[1], fallbackCoords[2], fallbackCoords[3], fallbackCoords[4])
+	elseif tex.SetTexCoord then
+		tex:SetTexCoord(0, 1, 0, 1)
+	end
+	return false
+end
+
+local function num(v)
+	if v == nil or ns.isSecret(v) then return nil end
+	return tonumber(v)
+end
+
+local function rgbHex(r, g, b)
+	return string.format("|cff%02x%02x%02x",
+		math.floor((r or 1) * 255 + 0.5),
+		math.floor((g or 1) * 255 + 0.5),
+		math.floor((b or 1) * 255 + 0.5))
+end
+
+local function edgeLines(f, inset, sub)
+	local t = {}
+	for i = 1, 4 do
+		t[i] = f:CreateTexture(nil, "BORDER", nil, sub)
+		t[i]:SetTexture(WHITE)
+	end
+	t[1]:SetPoint("TOPLEFT", f, "TOPLEFT", inset, -inset)
+	t[1]:SetPoint("TOPRIGHT", f, "TOPRIGHT", -inset, -inset)
+	t[1]:SetHeight(1)
+	t[2]:SetPoint("TOPLEFT", f, "TOPLEFT", inset, -inset)
+	t[2]:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", inset, inset)
+	t[2]:SetWidth(1)
+	t[3]:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", inset, inset)
+	t[3]:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -inset, inset)
+	t[3]:SetHeight(1)
+	t[4]:SetPoint("TOPRIGHT", f, "TOPRIGHT", -inset, -inset)
+	t[4]:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -inset, inset)
+	t[4]:SetWidth(1)
+	return t
+end
+
+-- Authentic WoW Forever + FlareUI unified Camelot panel chrome (rock + dark wash + heavybronze border overlay)
+local function styleCamelotWindow(frame)
+	if hasHeavyBronze() and frame.CreateTexture then
+		if frame.SetBackdrop then
+			frame:SetBackdrop(PANEL_BACKDROP)
+			frame:SetBackdropColor(0, 0, 0, 0)
+			frame:SetBackdropBorderColor(0, 0, 0, 0)
+		end
+		local rock = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
+		rock:SetPoint("TOPLEFT", frame, "TOPLEFT", 3, -3)
+		rock:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -3, 3)
+		rock:SetTexture(ROCK_BG, "REPEAT", "REPEAT")
+		if rock.SetHorizTile then rock:SetHorizTile(true) end
+		if rock.SetVertTile then rock:SetVertTile(true) end
+		rock:SetVertexColor(0.55, 0.50, 0.45, 0.96)
+
+		local wash = frame:CreateTexture(nil, "BACKGROUND", nil, -4)
+		wash:SetPoint("TOPLEFT", frame, "TOPLEFT", 3, -3)
+		wash:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -3, 3)
+		wash:SetTexture(WHITE)
+		wash:SetVertexColor(0.05, 0.038, 0.026, 0.68)
+
+		-- Dedicated border overlay frame so heavybronze-frame-basic frames everything crisply
+		local bFrame = CreateFrame("Frame", nil, frame)
+		bFrame:SetAllPoints(frame)
+		bFrame:SetFrameLevel((frame:GetFrameLevel() or 10) + 18)
+
+		local border = bFrame:CreateTexture(nil, "BORDER", nil, 1)
+		border:SetPoint("TOPLEFT", frame, "TOPLEFT", -7, 10)
+		border:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 7, -10)
+		setAtlas(border, HEAVY.border, false)
+
+		-- TL & BR rivets only (leave TR open for UIPanelCloseButton!)
+		for _, pair in ipairs({ { HEAVY.tl, "TOPLEFT" }, { HEAVY.br, "BOTTOMRIGHT" } }) do
+			local rv = bFrame:CreateTexture(nil, "ARTWORK", nil, 2)
+			if setAtlas(rv, pair[1], true) then
+				local rw, rh = rv:GetSize()
+				if type(rw) == "number" and rw > 24 and type(rh) == "number" then
+					rv:SetSize(24, 24 * rh / rw)
+				end
+				rv:SetPoint(pair[2], border, pair[2], 0, 0)
+			end
+		end
+
+		if frame.SetClampRectInsets then frame:SetClampRectInsets(-8, 8, 10, -10) end
+		frame._borderFrame = bFrame
+		return
+	end
+
+	-- Classic Era fallback: crisp 3-layer dark bronze bevel
+	if frame.SetBackdrop then
+		frame:SetBackdrop(PANEL_BACKDROP)
+		frame:SetBackdropColor(0.08, 0.058, 0.036, 0.96)
+		frame:SetBackdropBorderColor(0, 0, 0, 0)
+	end
+	if frame.CreateTexture then
+		local outer = edgeLines(frame, 0, 5)
+		local mid = edgeLines(frame, 1, 6)
+		local inner = edgeLines(frame, 2, 7)
+		for i = 1, 4 do
+			outer[i]:SetVertexColor(0, 0, 0, 0.92)
+			inner[i]:SetVertexColor(0.20, 0.13, 0.07, 1)
+			if i <= 2 then
+				mid[i]:SetVertexColor(0.82, 0.64, 0.38, 1)
+			else
+				mid[i]:SetVertexColor(0.46, 0.33, 0.18, 1)
+			end
+		end
+	end
+end
+
+local function styleTranslucentPill(frame)
+	if frame.SetBackdrop then
+		frame:SetBackdrop(PANEL_BACKDROP)
+		frame:SetBackdropColor(C_GROUND[1], C_GROUND[2], C_GROUND[3], 0.84)
+		frame:SetBackdropBorderColor(C_BRONZE3[1], C_BRONZE3[2], C_BRONZE3[3], 0.78)
+	end
+end
+
+-- Resolve the game's live UI font (matches Blizzard Quest Log & FlareUI custom font dynamically!)
+function H.getUiFont()
+	local qmf = QuestMapFrame or (WorldMapFrame and WorldMapFrame.QuestLog)
+	local qf = qmf and (type(qmf.QuestsFrame) == "table" or type(qmf.QuestsFrame) == "userdata") and qmf.QuestsFrame or nil
+	local sb = (qf and (type(qf.SearchBox) == "table" or type(qf.SearchBox) == "userdata") and qf.SearchBox)
+		or (qmf and (type(qmf.SearchBox) == "table" or type(qmf.SearchBox) == "userdata") and qmf.SearchBox)
+		or nil
+	if sb and sb.GetFont then
+		local ok, f = pcall(sb.GetFont, sb)
+		if ok and type(f) == "string" and f ~= "" then return f end
+	end
+	if _G and _G.GameFontNormal and _G.GameFontNormal.GetFont then
+		local ok, f = pcall(_G.GameFontNormal.GetFont, _G.GameFontNormal)
+		if ok and type(f) == "string" and f ~= "" then return f end
+	end
+	if _G and _G.GameFontHighlightSmall and _G.GameFontHighlightSmall.GetFont then
+		local ok, f = pcall(_G.GameFontHighlightSmall.GetFont, _G.GameFontHighlightSmall)
+		if ok and type(f) == "string" and f ~= "" then return f end
+	end
+	if _G and type(_G.STANDARD_TEXT_FONT) == "string" and _G.STANDARD_TEXT_FONT ~= "" then
+		return _G.STANDARD_TEXT_FONT
+	end
+	return FONT
+end
+
+function H.refreshFonts()
+	local liveFont = H.getUiFont()
+	if not liveFont or liveFont == S.lastUiFont then return end
+	S.lastUiFont = liveFont
+	for i = 1, #Pools.texts do
+		local rec = Pools.texts[i]
+		if rec and rec.fs and rec.fs.SetFont then
+			pcall(rec.fs.SetFont, rec.fs, liveFont, rec.size, rec.flags)
+		end
+	end
+end
+
+local function makeText(parent, size, fontPath, r, g, b, flags)
+	local fs = parent:CreateFontString(nil, "OVERLAY")
+	local useLive = (fontPath == nil or fontPath == FONT or fontPath == NUM_FONT)
+	local path = useLive and H.getUiFont() or fontPath
+	local sz = size or 12
+	local fl = flags or ""
+	fs:SetFont(path, sz, fl)
+	if useLive then
+		Pools.texts[#Pools.texts + 1] = { fs = fs, size = sz, flags = fl }
+	end
+	fs:SetTextColor(r or C_PARCH[1], g or C_PARCH[2], b or C_PARCH[3])
+	fs:SetShadowOffset(1, -1)
+	fs:SetShadowColor(0, 0, 0, 0.95)
+	return fs
+end
+
+-- Native Camelot button (common-dropdown-c-button on Forever, UIPanelButtonTemplate on Classic Era)
+local function makeCamelotButton(parent, width, height, text, onClick)
+	if atlasExists("common-dropdown-c-button") then
+		local b = CreateFrame("Button", nil, parent)
+		b:SetSize(width, height)
+		local bg = b:CreateTexture(nil, "BACKGROUND")
+		bg:SetPoint("TOPLEFT", -6, 6)
+		bg:SetPoint("BOTTOMRIGHT", 6, -6)
+		setAtlas(bg, "common-dropdown-c-button", false)
+		b._bg = bg
+
+		local fs = makeText(b, 11, FONT, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		fs:SetPoint("CENTER", 0, 0)
+		fs:SetText(T(text))
+		b._label = fs
+
+		b:SetScript("OnEnter", function(self)
+			if self.IsEnabled and not self:IsEnabled() then return end
+			setAtlas(self._bg, "common-dropdown-c-button-hover-1", false)
+			self._label:SetTextColor(1, 1, 1)
+		end)
+		b:SetScript("OnLeave", function(self)
+			if self.IsEnabled and not self:IsEnabled() then return end
+			setAtlas(self._bg, "common-dropdown-c-button", false)
+			self._label:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		end)
+		b:SetScript("OnMouseDown", function(self)
+			if self.IsEnabled and not self:IsEnabled() then return end
+			setAtlas(self._bg, "common-dropdown-c-button-pressed-1", false)
+			self._label:SetPoint("CENTER", (self._labelOffX or 0) + 1, -1)
+		end)
+		b:SetScript("OnMouseUp", function(self)
+			self._label:SetPoint("CENTER", self._labelOffX or 0, 0)
+			if self.IsEnabled and not self:IsEnabled() then return end
+			setAtlas(self._bg, "common-dropdown-c-button", false)
+		end)
+		b:SetScript("OnClick", onClick)
+		return b
+	end
+
+	local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	b:SetSize(width, height)
+	b:SetText(T(text))
+	b:SetScript("OnClick", onClick)
+	return b
+end
+
+-- Native WoW Forever QuestLog checkbox (exact questlog-icon-ticksquare + checkmark-yellow from QuestMapFrame!)
+local function makeCamelotCheck(parent, labelText, onClick)
+	local hasQLCheck = atlasExists("questlog-icon-ticksquare") and atlasExists("questlog-icon-checkmark-yellow")
+	local hasMin = (not hasQLCheck) and atlasExists("checkbox-minimal") and atlasExists("checkmark-minimal")
+	local cb
+	if hasQLCheck then
+		cb = CreateFrame("CheckButton", nil, parent)
+		cb:SetSize(18, 18)
+		local box = cb:CreateTexture(nil, "BACKGROUND")
+		box:SetAllPoints(cb)
+		setAtlas(box, "questlog-icon-ticksquare", false)
+		local chk = cb:CreateTexture(nil, "OVERLAY")
+		chk:SetPoint("CENTER", 1, 1)
+		chk:SetSize(16, 16)
+		setAtlas(chk, "questlog-icon-checkmark-yellow", false)
+		cb:SetCheckedTexture(chk)
+		local hl = cb:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints(cb)
+		setAtlas(hl, "questlog-icon-ticksquare", false)
+		hl:SetBlendMode("ADD")
+		hl:SetAlpha(0.38)
+	elseif hasMin then
+		cb = CreateFrame("CheckButton", nil, parent)
+		cb:SetSize(18, 18)
+		local box = cb:CreateTexture(nil, "BACKGROUND")
+		box:SetAllPoints(cb)
+		setAtlas(box, "checkbox-minimal", false)
+		local chk = cb:CreateTexture(nil, "OVERLAY")
+		chk:SetPoint("CENTER", 0, 0)
+		chk:SetSize(15, 15)
+		setAtlas(chk, "checkmark-minimal", false)
+		cb:SetCheckedTexture(chk)
+		local hl = cb:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints(cb)
+		hl:SetTexture(WHITE)
+		hl:SetVertexColor(1, 0.85, 0.45, 0.16)
+	else
+		cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+		cb:SetSize(20, 20)
+	end
+	local lbl = makeText(parent, 11, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+	lbl:SetPoint("LEFT", cb, "RIGHT", 6, 0)
+	lbl:SetText(T(labelText))
+	cb._label = lbl
+	cb:SetScript("OnClick", onClick)
+	return cb
+end
+
+local function getCanvas()
+	if not WorldMapFrame then return nil end
+	if WorldMapFrame.GetCanvas then
+		local ok, c = pcall(WorldMapFrame.GetCanvas, WorldMapFrame)
+		if ok and c then return c end
+	end
+	if WorldMapFrame.ScrollContainer and WorldMapFrame.ScrollContainer.Child then
+		return WorldMapFrame.ScrollContainer.Child
+	end
+	return WorldMapFrame
+end
+
+local function getCanvasContainer()
+	if not WorldMapFrame then return nil end
+	if WorldMapFrame.GetCanvasContainer then
+		local ok, cc = pcall(WorldMapFrame.GetCanvasContainer, WorldMapFrame)
+		if ok and cc then return cc end
+	end
+	return WorldMapFrame.ScrollContainer or WorldMapFrame
+end
+
+local function getCanvasScale()
+	if WorldMapFrame and WorldMapFrame.GetCanvasScale then
+		local ok, sc = pcall(WorldMapFrame.GetCanvasScale, WorldMapFrame)
+		if ok and type(sc) == "number" and sc > 0 then return sc end
+	end
+	return 1
+end
+
+local function getPinScale()
+	local sc = getCanvasScale()
+	local inv = 1 / sc
+	if inv < 0.45 then inv = 0.45 elseif inv > 1.35 then inv = 1.35 end
+	return inv
+end
+
+-- Exact FrameLevel sweet spot:
+-- ABOVE MapExploration (2002) and Questie (2016..2024), BELOW Player Arrow & Party Dots (PIN_FRAME_LEVEL_GROUP_MEMBER)!
+local function getOverlayFrameLevel()
+	if WorldMapFrame and WorldMapFrame.GetPinFrameLevelsManager then
+		local ok, mgr = pcall(WorldMapFrame.GetPinFrameLevelsManager, WorldMapFrame)
+		if ok and mgr and mgr.GetValidFrameLevel then
+			local ok2, grp = pcall(mgr.GetValidFrameLevel, mgr, "PIN_FRAME_LEVEL_GROUP_MEMBER")
+			if ok2 and type(grp) == "number" and grp > 2060 then
+				return math.max(2035, grp - 40)
+			end
+			local ok3, top = pcall(mgr.GetValidFrameLevel, mgr, "PIN_FRAME_LEVEL_TOPMOST")
+			if ok3 and type(top) == "number" and top >= 2000 then
+				return math.max(2035, top - 10)
+			end
+		end
+	end
+	return 2045
+end
+
+local function getHoverFrameLevel()
+	if WorldMapFrame and WorldMapFrame.GetPinFrameLevelsManager then
+		local ok, mgr = pcall(WorldMapFrame.GetPinFrameLevelsManager, WorldMapFrame)
+		if ok and mgr and mgr.GetValidFrameLevel then
+			local ok2, lvl = pcall(mgr.GetValidFrameLevel, mgr, "PIN_FRAME_LEVEL_MAP_EXPLORATION")
+			if ok2 and type(lvl) == "number" and lvl >= 2000 then
+				return lvl + 4
+			end
+		end
+	end
+	return 2006
+end
+
+local function hidePool(list)
+	for i = 1, #list do
+		if list[i] then list[i]:Hide() end
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Organic Region Hover Highlight (renders the EXACT Blizzard WorldMapOverlayTile shape the pin unlocks!)
+
+local function hideRegionPool(prefix)
+	if W[prefix .. "Base"] then hidePool(W[prefix .. "Base"]) end
+	if W[prefix .. "Glow"] then hidePool(W[prefix .. "Glow"]) end
+	if W[prefix .. "Mask"] then hidePool(W[prefix .. "Mask"]) end
+end
+
+local function hideHoverRegion()
+	hideRegionPool("hoverTiles")
+end
+
+local function hideActiveRegion()
+	hideRegionPool("activeTiles")
+end
+
+local function renderRegionSilhouette(point, prefix, alphaScale)
+	hideRegionPool(prefix)
+	if not ns.db or not ns.db.showRegionHover or not point or not point.fileDataIDs or not W.hoverOverlay then
+		return
+	end
+	local canvas = getCanvas()
+	if not canvas then return end
+	local cw = num(canvas:GetWidth()) or 1002
+	local ch = num(canvas:GetHeight()) or 668
+	if cw <= 0 or ch <= 0 then return end
+
+	local mapID = WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+	local tileW, tileH = 256, 256
+	local lw, lh = point.lw or 1002, point.lh or 668
+	if mapID and C_Map and C_Map.GetMapArtLayers then
+		local layerIndex = 1
+		local cc = getCanvasContainer()
+		if cc and cc.GetCurrentLayerIndex then
+			local okL, idx = pcall(cc.GetCurrentLayerIndex, cc)
+			if okL and idx then layerIndex = idx end
+		end
+		local okA, layers = pcall(C_Map.GetMapArtLayers, mapID)
+		local layerInfo = okA and layers and layers[layerIndex]
+		if layerInfo then
+			tileW = layerInfo.tileWidth or tileW
+			tileH = layerInfo.tileHeight or tileH
+			lw = layerInfo.layerWidth or lw
+			lh = layerInfo.layerHeight or lh
+		end
+	end
+
+	local slices = Explore.computeTileSlices(point.w, point.h, point.x, point.y, tileW, tileH, point.fileDataIDs)
+	if not slices or #slices == 0 then return end
+
+	W.hoverOverlay:SetAllPoints(canvas)
+	W.hoverOverlay:SetFrameLevel(getHoverFrameLevel())
+	W.hoverOverlay:Show()
+
+	local basePool = W[prefix .. "Base"] or {}; W[prefix .. "Base"] = basePool
+	local glowPool = W[prefix .. "Glow"] or {}; W[prefix .. "Glow"] = glowPool
+	local maskPool = W[prefix .. "Mask"] or {}; W[prefix .. "Mask"] = maskPool
+
+	local sx = cw / lw
+	local sy = ch / lh
+	local canMask = W.hoverOverlay.CreateMaskTexture ~= nil
+	local aMul = alphaScale or 1.0
+
+	for i = 1, #slices do
+		local s = slices[i]
+		local fileW = s.fileW or (s.uRight and s.uRight > 0 and (s.pxW / s.uRight)) or tileW
+		local fileH = s.fileH or (s.vBottom and s.vBottom > 0 and (s.pxH / s.vBottom)) or tileH
+
+		local mask = nil
+		if canMask then
+			mask = maskPool[i]
+			if not mask then
+				mask = W.hoverOverlay:CreateMaskTexture()
+				maskPool[i] = mask
+			end
+			if mask and mask.SetTexture then
+				mask:ClearAllPoints()
+				mask:SetPoint("TOPLEFT", W.hoverOverlay, "TOPLEFT", s.offX * sx, s.offY * sy)
+				mask:SetSize(fileW * sx, fileH * sy)
+				mask:SetTexture(s.fid, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+				if mask.Show then mask:Show() end
+			else
+				mask = nil
+			end
+		end
+
+		-- Pure flat translucent color masked ONLY by the region's alpha silhouette (zero terrain art revealed!)
+		local base = basePool[i]
+		if not base then
+			base = W.hoverOverlay:CreateTexture(nil, "ARTWORK", nil, 0)
+			basePool[i] = base
+			if WorldMapFrame and WorldMapFrame.AddMaskableTexture then
+				pcall(WorldMapFrame.AddMaskableTexture, WorldMapFrame, base)
+			end
+		end
+		if mask and not base._regionMasked and base.AddMaskTexture then
+			base:AddMaskTexture(mask)
+			base._regionMasked = true
+		end
+		base:ClearAllPoints()
+		base:SetPoint("TOPLEFT", W.hoverOverlay, "TOPLEFT", s.offX * sx, s.offY * sy)
+		base:SetSize(s.pxW * sx, s.pxH * sy)
+		if mask then
+			base:SetTexCoord(0, 1, 0, 1)
+			base:SetTexture(WHITE)
+		else
+			base:SetTexCoord(0, s.uRight, 0, s.vBottom)
+			base:SetTexture(s.fid, nil, nil, "TRILINEAR")
+			if base.SetDesaturated then base:SetDesaturated(true) end
+		end
+		base:SetBlendMode("BLEND")
+		if point.explored then
+			base:SetVertexColor(0.20, 0.80, 0.44, 0.30 * aMul)
+		else
+			base:SetVertexColor(0.24, 0.50, 1.00, 0.38 * aMul)
+		end
+		base:Show()
+
+		-- Soft additive sky-blue / emerald aura (also pure flat WHITE8X8 masked by alpha — matches Blizzard quest blob!)
+		local glow = glowPool[i]
+		if not glow then
+			glow = W.hoverOverlay:CreateTexture(nil, "OVERLAY", nil, 1)
+			glowPool[i] = glow
+			if WorldMapFrame and WorldMapFrame.AddMaskableTexture then
+				pcall(WorldMapFrame.AddMaskableTexture, WorldMapFrame, glow)
+			end
+		end
+		if mask and not glow._regionMasked and glow.AddMaskTexture then
+			glow:AddMaskTexture(mask)
+			glow._regionMasked = true
+		end
+		glow:ClearAllPoints()
+		glow:SetPoint("TOPLEFT", W.hoverOverlay, "TOPLEFT", s.offX * sx, s.offY * sy)
+		glow:SetSize(s.pxW * sx, s.pxH * sy)
+		if mask then
+			glow:SetTexCoord(0, 1, 0, 1)
+			glow:SetTexture(WHITE)
+		else
+			glow:SetTexCoord(0, s.uRight, 0, s.vBottom)
+			glow:SetTexture(s.fid, nil, nil, "TRILINEAR")
+			if glow.SetDesaturated then glow:SetDesaturated(true) end
+		end
+		glow:SetBlendMode("ADD")
+		if point.explored then
+			glow:SetVertexColor(0.18, 0.85, 0.48, 0.14 * aMul)
+		else
+			glow:SetVertexColor(0.22, 0.54, 1.00, 0.18 * aMul)
+		end
+		glow:Show()
+	end
+end
+
+local function showHoverRegion(point)
+	renderRegionSilhouette(point, "hoverTiles", 1.0)
+end
+
+local function showActiveRegion(point)
+	renderRegionSilhouette(point, "activeTiles", 0.72)
+end
+
+function H.isProfessionNpcVisible(pr, myFac, myProfs, ignoreMyFilter)
+	if not pr then return false end
+	local fac = pr[6]
+	if not (ns.db and ns.db.showOtherFactionProfessions) and (fac ~= 3) and (fac ~= myFac) then
+		return false
+	end
+	if not ignoreMyFilter and ns.db and ns.db.onlyMyProfessions then
+		if not myProfs or not myProfs[pr[4]] then
+			return false
+		end
+	end
+	return true
+end
+
+function H.professionKindLabel(kind)
+	if kind == "book" then
+		return L("Uzman Kitap Satıcısı (125-225)", "Expert Book Vendor (125-225)")
+	elseif kind == "expert" then
+		return L("Uzman Meslek Eğitmeni (125-225)", "Expert Profession Trainer (125-225)")
+	elseif kind == "quest" then
+		return L("Artisan Meslek Görevi (225-300)", "Artisan Profession Quest (225-300)")
+	elseif kind == "spec" then
+		return L("Meslek Uzmanlığı (225+)", "Profession Specialization (225+)")
+	end
+	return L("Artisan Meslek Eğitmeni (225-300)", "Artisan Profession Trainer (225-300)")
+end
+
+function H.populateDiscoveryTooltip(owner, anchor, pt, mapID, includeHoverHint)
+	if not pt or not GameTooltip then return end
+	GameTooltip:SetOwner(owner, anchor or "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	GameTooltip:AddLine(T(pt.areaName), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	if pt.extraNames then
+		GameTooltip:AddLine(T(table.concat(pt.extraNames, ", ")), C_PARCH[1], C_PARCH[2], C_PARCH[3])
+	end
+	if pt.explored then
+		GameTooltip:AddLine(T(L("Durum: Keşfedildi", "Status: Explored")), GREEN_RGB[1], GREEN_RGB[2], GREEN_RGB[3])
+	else
+		GameTooltip:AddLine(T(L("Keşfedilmedi (Bölge Merkezi)", "Unexplored (Area Center)")), 0.96, 0.84, 0.48)
+		if includeHoverHint then
+			GameTooltip:AddLine(T(L("Mavi alanın içine girince tüm bölge açılır.", "Step inside the highlighted area to discover it.")), C_MUTED[1], C_MUTED[2], C_MUTED[3])
+		end
+	end
+	GameTooltip:AddLine(T(L("Koordinat: ", "Coordinates: ")) .. Explore.formatCoords(pt.nx, pt.ny), 0.78, 0.88, 0.98)
+
+	local px, py = Core.getPlayerPosOnMap(mapID)
+	if px and py then
+		local ww, wh = Core.getMapWorldSize(mapID)
+		local yd = Explore.estimateYards(px, py, pt.nx, pt.ny, ww, wh)
+		if yd then
+			local dStr = Explore.formatDistance(yd, ns.isTr()) or (tostring(yd) .. " yd")
+			GameTooltip:AddLine(T(L("Mesafe: ~", "Distance: ~") .. dStr), 0.75, 0.94, 0.75)
+		end
+	end
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine(T(L("Sol tık: Waypoint koy | Sağ tık: En yakın / Temizle", "Left-click: Set waypoint | Right-click: Nearest / Clear")), 0.65, 0.75, 0.85)
+	GameTooltip:Show()
+end
+
+function H.populateFlightTooltip(owner, anchor, fl, mapID)
+	if not fl or not GameTooltip then return end
+	GameTooltip:SetOwner(owner, anchor or "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	GameTooltip:AddLine(T(fl[4]), 1, 1, 1)
+	local facText = (fl[3] == 1) and L("Uçuş Noktası (Alliance)", "Flight Master (Alliance)")
+		or (fl[3] == 2) and L("Uçuş Noktası (Horde)", "Flight Master (Horde)")
+		or L("Uçuş Noktası (Tarafsız)", "Flight Master (Neutral)")
+	GameTooltip:AddLine(T(facText), 0.75, 0.88, 1.0)
+	GameTooltip:AddLine(T(L("Koordinat: ", "Coords: ")) .. Explore.formatCoords(fl[1], fl[2]), 0.8, 0.8, 0.8)
+	local px, py = Core.getPlayerPosOnMap(mapID)
+	if px and py then
+		local ww, wh = Core.getMapWorldSize(mapID)
+		local yd = Explore.estimateYards(px, py, fl[1], fl[2], ww, wh)
+		if yd then
+			GameTooltip:AddLine(T(L("Mesafe: ~", "Distance: ~") .. (Explore.formatDistance(yd, ns.isTr()) or (tostring(yd) .. " yd"))), 0.75, 0.94, 0.75)
+		end
+	end
+	GameTooltip:AddLine(T(L("Sol/Sağ tık: Waypoint koy", "Click: Set waypoint")), 0.65, 0.75, 0.85)
+	GameTooltip:Show()
+end
+
+function H.populateDungeonTooltip(owner, anchor, dg, mapID)
+	if not dg or not GameTooltip then return end
+	local r, g, b = Explore.levelColor(dg[4], dg[5], Core.getPlayerLevel())
+	GameTooltip:SetOwner(owner, anchor or "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	GameTooltip:AddLine(T(dg[3]), 1, 1, 1)
+	local kind = dg[6] and L("Raid", "Raid") or L("Zindan", "Dungeon")
+	local lvlText = (dg[4] == dg[5]) and tostring(dg[4]) or (tostring(dg[4]) .. "-" .. tostring(dg[5]))
+	GameTooltip:AddLine(T(string.format("%s (%s %s)", kind, L("Seviye", "Level"), lvlText)), r, g, b)
+	GameTooltip:AddLine(T(L("Koordinat: ", "Coords: ")) .. Explore.formatCoords(dg[1], dg[2]), 0.8, 0.8, 0.8)
+	local px, py = Core.getPlayerPosOnMap(mapID)
+	if px and py then
+		local ww, wh = Core.getMapWorldSize(mapID)
+		local yd = Explore.estimateYards(px, py, dg[1], dg[2], ww, wh)
+		if yd then
+			GameTooltip:AddLine(T(L("Mesafe: ~", "Distance: ~") .. (Explore.formatDistance(yd, ns.isTr()) or (tostring(yd) .. " yd"))), 0.75, 0.94, 0.75)
+		end
+	end
+	GameTooltip:AddLine(T(L("Sol/Sağ tık: Waypoint koy", "Click: Set waypoint")), 0.65, 0.75, 0.85)
+	GameTooltip:Show()
+end
+
+function H.populateProfessionTooltip(owner, anchor, pr, mapID, myProfs)
+	if not pr or not GameTooltip then return end
+	local profs = myProfs or Core.getPlayerProfessions()
+	local pm = ns.PROF_META and ns.PROF_META[pr[4]]
+	local profName = pm and L(pm.tr, pm.en) or tostring(pr[4])
+
+	GameTooltip:SetOwner(owner, anchor or "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	GameTooltip:AddLine(T(pr[3]), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	GameTooltip:AddLine(T(H.professionKindLabel(pr[5])), 0.78, 0.92, 1.0)
+	GameTooltip:AddLine(T(L(pr[7], pr[8])), C_PARCH[1], C_PARCH[2], C_PARCH[3])
+
+	local learned = profs and profs[pr[4]]
+	if learned then
+		local modStr = (learned.mod and learned.mod > 0) and (" +" .. tostring(learned.mod)) or ""
+		GameTooltip:AddLine(T(string.format(
+			L("Senin Mesleğin: %s (%d%s / %d)", "Your Profession: %s (%d%s / %d)"),
+			profName, learned.rank, modStr, learned.maxRank
+		)), GREEN_RGB[1], GREEN_RGB[2], GREEN_RGB[3])
+	else
+		GameTooltip:AddLine(T(string.format(
+			L("Meslek: %s (Sende yok)", "Profession: %s (Not learned)"),
+			profName
+		)), C_MUTED[1], C_MUTED[2], C_MUTED[3])
+	end
+
+	local facText = (pr[6] == 1) and L("Taraf: Alliance", "Faction: Alliance")
+		or (pr[6] == 2) and L("Taraf: Horde", "Faction: Horde")
+		or L("Taraf: Tarafsız (İki Irk)", "Faction: Neutral (Both)")
+	local fr, fg, fb = (pr[6] == 1) and 0.45 or (pr[6] == 2 and 1.0 or 0.85),
+		(pr[6] == 1) and 0.72 or (pr[6] == 2 and 0.42 or 0.85),
+		(pr[6] == 1) and 1.0 or (pr[6] == 2 and 0.40 or 0.65)
+	GameTooltip:AddLine(T(facText), fr, fg, fb)
+	GameTooltip:AddLine(T(L("Konum: ", "Location: ") .. Core.getMapName(mapID) .. " (" .. Explore.formatCoords(pr[1], pr[2]) .. ")"), 0.80, 0.84, 0.90)
+
+	local px, py = Core.getPlayerPosOnMap(mapID)
+	if px and py then
+		local ww, wh = Core.getMapWorldSize(mapID)
+		local yd = Explore.estimateYards(px, py, pr[1], pr[2], ww, wh)
+		if yd then
+			GameTooltip:AddLine(T(L("Mesafe: ~", "Distance: ~") .. (Explore.formatDistance(yd, ns.isTr()) or (tostring(yd) .. " yd"))), 0.75, 0.94, 0.75)
+		end
+	end
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine(T(L("Sol/Sağ tık: 3D ok & Waypoint koy", "Click: Point 3D arrow & waypoint")), 0.65, 0.78, 0.92)
+	GameTooltip:Show()
+end
+
+function H.applyProfessionBadge(badge, kind)
+	if not badge then return end
+	if kind == "quest" or kind == "spec" then
+		badge:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+		if badge.SetTexCoord then badge:SetTexCoord(0, 1, 0, 1) end
+		badge:Show()
+	elseif kind == "book" then
+		badge:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+		if badge.SetTexCoord then badge:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+		badge:Show()
+	else
+		badge:Hide()
+	end
+end
+
+function H.getVisibleDungeonsForMap(mapID, checkWorldMapPins)
+	local dungeons = ns.DUNGEONS and ns.DUNGEONS[mapID]
+	if not dungeons then return nil end
+
+	local blizzDungeons = nil
+	local blizzNames = nil
+	if C_EncounterJournal and C_EncounterJournal.GetDungeonEntrancesForMap then
+		local okJ, list = pcall(C_EncounterJournal.GetDungeonEntrancesForMap, mapID)
+		if okJ and type(list) == "table" then
+			for j = 1, #list do
+				local ent = list[j]
+				if ent then
+					if type(ent.name) == "string" and ent.name ~= "" then
+						blizzNames = blizzNames or {}
+						blizzNames[ent.name:lower()] = true
+					end
+					if ent.position and ent.position.GetXY then
+						local okXY, bx, by = pcall(ent.position.GetXY, ent.position)
+						bx, by = okXY and num(bx) or nil, okXY and num(by) or nil
+						if bx and by then
+							blizzDungeons = blizzDungeons or {}
+							blizzDungeons[#blizzDungeons + 1] = { bx, by }
+						end
+					end
+				end
+			end
+		end
+	end
+	if checkWorldMapPins and WorldMapFrame and WorldMapFrame.EnumeratePinsByTemplate then
+		local okE, iter = pcall(WorldMapFrame.EnumeratePinsByTemplate, WorldMapFrame, "DungeonEntrancePinTemplate")
+		if okE and iter then
+			for bPin in iter do
+				if bPin and (not bPin.IsShown or bPin:IsShown()) then
+					local bx, by = nil, nil
+					if bPin.GetPosition then
+						local okP, px, py = pcall(bPin.GetPosition, bPin)
+						if okP then bx, by = num(px), num(py) end
+					end
+					if not bx or not by then
+						bx, by = num(bPin.normalizedX), num(bPin.normalizedY)
+					end
+					if bx and by then
+						blizzDungeons = blizzDungeons or {}
+						blizzDungeons[#blizzDungeons + 1] = { bx, by }
+					end
+				end
+			end
+		end
+	end
+
+	local out = {}
+	for i = 1, #dungeons do
+		local dg = dungeons[i]
+		local allowed = (not dg[7]) or ns.isForever
+		if allowed and blizzNames and type(dg[3]) == "string" then
+			local low = dg[3]:lower()
+			if blizzNames[low] then
+				allowed = false
+			else
+				for bn in pairs(blizzNames) do
+					if low:find(bn, 1, true) or bn:find(low, 1, true) then
+						allowed = false
+						break
+					end
+				end
+			end
+		end
+		if allowed and blizzDungeons then
+			for j = 1, #blizzDungeons do
+				local dx = blizzDungeons[j][1] - dg[1]
+				local dy = blizzDungeons[j][2] - dg[2]
+				if (dx * dx + dy * dy) < (0.08 * 0.08) then
+					allowed = false
+					break
+				end
+			end
+		end
+		if allowed then
+			out[#out + 1] = dg
+		end
+	end
+	return out
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Discovery Pins (WoW-native antique bronze spyglass & lantern medallion, matched 20x20 POI size)
+
+local function acquireDiscoveryPin(idx)
+	local pin = Pools.discovery[idx]
+	if pin then return pin end
+
+	pin = CreateFrame("Button", nil, W.overlay)
+	pin:SetSize(20, 20)
+	pin:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+	local pulse = pin:CreateTexture(nil, "BACKGROUND")
+	pulse:SetPoint("CENTER")
+	pulse:SetSize(28, 28)
+	pulse:SetTexture("Interface\\Minimap\\Ping\\ping2")
+	pulse:SetBlendMode("ADD")
+	pulse:Hide()
+	pin._pulse = pulse
+
+	-- Smooth pulse animation for the single active routed target pin
+	if pulse.CreateAnimationGroup then
+		local ag = pulse:CreateAnimationGroup()
+		if ag and ag.SetLooping and ag.CreateAnimation then
+			ag:SetLooping("REPEAT")
+			local sc = ag:CreateAnimation("Scale")
+			if sc and sc.SetScaleFrom then
+				sc:SetScaleFrom(0.85, 0.85)
+				sc:SetScaleTo(1.36, 1.36)
+				sc:SetDuration(1.15)
+			end
+			local al = ag:CreateAnimation("Alpha")
+			if al and al.SetFromAlpha then
+				al:SetFromAlpha(0.90)
+				al:SetToAlpha(0.10)
+				al:SetDuration(1.15)
+			end
+			pin._pulseAnim = ag
+		end
+	end
+
+	local icon = pin:CreateTexture(nil, "ARTWORK")
+	icon:SetPoint("CENTER")
+	icon:SetSize(20, 20)
+	icon:SetTexture(H.getDiscoveryIcon().tex)
+	pin._icon = icon
+
+	pin:SetScript("OnEnter", function(self)
+		local pt = self._point
+		if not pt then return end
+		showHoverRegion(pt)
+		H.populateDiscoveryTooltip(self, "ANCHOR_RIGHT", pt, self._mapID, true)
+	end)
+
+	pin:SetScript("OnLeave", function()
+		hideHoverRegion()
+		if GameTooltip then GameTooltip:Hide() end
+	end)
+
+	pin:SetScript("OnClick", function(self, btn)
+		local pt = self._point
+		if not pt then return end
+		if btn == "RightButton" then
+			if ns.activeTarget and ns.activeTarget.overlayKey == pt.key and ns.activeTarget.mapID == self._mapID then
+				Core.clearWaypoint()
+			else
+				Core.guideNearest(self._mapID)
+			end
+		else
+			Core.setWaypoint(self._mapID, pt.nx, pt.ny, pt.areaName, pt.key)
+		end
+	end)
+
+	Pools.discovery[idx] = pin
+	return pin
+end
+
+local function acquireFlightPin(idx)
+	local pin = Pools.flights[idx]
+	if pin then return pin end
+
+	pin = CreateFrame("Button", nil, W.overlay)
+	pin:SetSize(20, 20)
+	pin:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+	local icon = pin:CreateTexture(nil, "ARTWORK")
+	icon:SetAllPoints(pin)
+	pin._icon = icon
+
+	pin:SetScript("OnEnter", function(self)
+		H.populateFlightTooltip(self, "ANCHOR_RIGHT", self._flight, self._mapID)
+	end)
+	pin:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	pin:SetScript("OnClick", function(self)
+		if self._flight then Core.setWaypoint(self._mapID, self._flight[1], self._flight[2], self._flight[4], nil) end
+	end)
+
+	Pools.flights[idx] = pin
+	return pin
+end
+
+local function acquireDungeonPin(idx)
+	local pin = Pools.dungeons[idx]
+	if pin then return pin end
+
+	pin = CreateFrame("Button", nil, W.overlay)
+	pin:SetSize(22, 22)
+	pin:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+	local icon = pin:CreateTexture(nil, "ARTWORK")
+	icon:SetAllPoints(pin)
+	pin._icon = icon
+
+	pin:SetScript("OnEnter", function(self)
+		H.populateDungeonTooltip(self, "ANCHOR_RIGHT", self._dungeon, self._mapID)
+	end)
+	pin:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	pin:SetScript("OnClick", function(self)
+		if self._dungeon then Core.setWaypoint(self._mapID, self._dungeon[1], self._dungeon[2], self._dungeon[3], nil) end
+	end)
+
+	Pools.dungeons[idx] = pin
+	return pin
+end
+
+local function acquireProfessionPin(idx)
+	local pin = Pools.professions[idx]
+	if pin then return pin end
+
+	pin = CreateFrame("Button", nil, W.overlay)
+	pin:SetSize(22, 22)
+	pin:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+	local bg = pin:CreateTexture(nil, "BACKGROUND")
+	bg:SetSize(17, 17)
+	bg:SetPoint("TOPLEFT", 2, -3)
+	bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+
+	local icon = pin:CreateTexture(nil, "ARTWORK")
+	icon:SetSize(14, 14)
+	icon:SetPoint("TOPLEFT", 4, -4)
+	if icon.SetTexCoord then icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+	if pin.CreateMaskTexture then
+		local mask = pin:CreateMaskTexture()
+		if mask and mask.SetTexture then
+			mask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+			mask:SetAllPoints(icon)
+			if icon.AddMaskTexture then icon:AddMaskTexture(mask) end
+		end
+	end
+	pin._icon = icon
+
+	local border = pin:CreateTexture(nil, "OVERLAY", nil, 1)
+	border:SetSize(38, 38)
+	border:SetPoint("TOPLEFT", 0, 0)
+	border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+
+	-- Compact corner sub-badge: golden ! for 225+ quests/specializations, mini book for 150-225 Expert books
+	local badge = pin:CreateTexture(nil, "OVERLAY", nil, 2)
+	badge:SetSize(11, 11)
+	badge:SetPoint("BOTTOMRIGHT", pin, "BOTTOMRIGHT", 2, -2)
+	badge:Hide()
+	pin._badge = badge
+
+	pin:SetScript("OnEnter", function(self)
+		H.populateProfessionTooltip(self, "ANCHOR_RIGHT", self._prof, self._mapID)
+	end)
+	pin:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	pin:SetScript("OnClick", function(self)
+		if self._prof then
+			Core.setWaypoint(self._mapID, self._prof[1], self._prof[2], self._prof[3], nil)
+		end
+	end)
+
+	Pools.professions[idx] = pin
+	return pin
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Refresh map canvas pins
+
+local function refreshCanvasPins()
+	if not W.overlay or not WorldMapFrame or not WorldMapFrame.IsShown or not WorldMapFrame:IsShown() then
+		return
+	end
+	hidePool(Pools.discovery)
+	hidePool(Pools.flights)
+	hidePool(Pools.dungeons)
+	hidePool(Pools.professions)
+	hideHoverRegion()
+	hideActiveRegion()
+
+	local mapID = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+	S.lastMapID = mapID
+	if not mapID or not ns.db then return end
+
+	local canvas = getCanvas()
+	if not canvas then return end
+	local cw = num(canvas:GetWidth()) or 1002
+	local ch = num(canvas:GetHeight()) or 668
+	if cw <= 0 or ch <= 0 then return end
+
+	-- Sweet spot: above MapExploration (2002) & Questie (2016..2024), below Player/Party dots!
+	local baseLvl = getOverlayFrameLevel()
+	W.overlay:SetAllPoints(canvas)
+	W.overlay:SetFrameLevel(baseLvl)
+	W.overlay:Show()
+
+	local pScale = getPinScale()
+
+	-- 1. Discovery Pins ("Harita Açma Noktaları")
+	local analysis = Core.getZoneAnalysis(mapID)
+	if analysis and ns.db.showDiscovery then
+		local count = 0
+		local function placeDiscovery(pt, isExplored)
+			count = count + 1
+			local pin = acquireDiscoveryPin(count)
+			pin._point = pt
+			pin._mapID = mapID
+			local isActive = ns.activeTarget and ns.activeTarget.mapID == mapID and ns.activeTarget.overlayKey == pt.key
+			local scale = pScale * (isActive and 1.18 or (isExplored and 0.78 or 1.0))
+			pin:SetScale(scale)
+			pin:SetFrameLevel(baseLvl + (isActive and 14 or (isExplored and 0 or 8)))
+			pin:ClearAllPoints()
+			pin:SetPoint("CENTER", W.overlay, "TOPLEFT", (pt.nx * cw) / scale, -(pt.ny * ch) / scale)
+
+			if isExplored then
+				pin._icon:SetSize(14, 14)
+				pin._icon:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+				pin._icon:SetVertexColor(GREEN_RGB[1], GREEN_RGB[2], GREEN_RGB[3], 0.76)
+				pin._pulse:Hide()
+				if pin._pulseAnim and pin._pulseAnim.Stop then pin._pulseAnim:Stop() end
+			else
+				local ic = H.getDiscoveryIcon()
+				pin._icon:SetSize(20, 20)
+				pin._icon:SetTexture(ic.tex)
+				if isActive then
+					pin._icon:SetVertexColor(ic.ar, ic.ag, ic.ab, 1.0)
+					pin._pulse:SetVertexColor(ACTIVE_RGB[1], ACTIVE_RGB[2], ACTIVE_RGB[3], 0.88)
+					pin._pulse:Show()
+					if pin._pulseAnim and pin._pulseAnim.Play then pin._pulseAnim:Play() end
+				else
+					pin._icon:SetVertexColor(ic.r, ic.g, ic.b, 1.0)
+					pin._pulse:Hide()
+					if pin._pulseAnim and pin._pulseAnim.Stop then pin._pulseAnim:Stop() end
+				end
+			end
+			pin:Show()
+		end
+
+		local activePoint = nil
+		for i = 1, #analysis.unexplored do
+			local up = analysis.unexplored[i]
+			placeDiscovery(up, false)
+			if ns.activeTarget and ns.activeTarget.mapID == mapID and ns.activeTarget.overlayKey == up.key then
+				activePoint = up
+			end
+		end
+		if activePoint then
+			showActiveRegion(activePoint)
+		end
+		if ns.db.showExploredPins then
+			for i = 1, #analysis.exploredList do
+				placeDiscovery(analysis.exploredList[i], true)
+			end
+		end
+	end
+
+	-- 2. Flight Masters (Classic Era only; WoW Forever displays them natively)
+	if ns.isClassicEra and ns.db.showFlights then
+		local flights = Explore.getFlightsForMap(mapID, false)
+		if flights then
+			local myFac = Core.getPlayerFactionBit()
+			local fCount = 0
+			for i = 1, #flights do
+				local fl = flights[i]
+				local fac = fl[3]
+				if ns.db.showOtherFactionFlights or (fac == 3) or (fac == myFac) then
+					fCount = fCount + 1
+					local pin = acquireFlightPin(fCount)
+					pin._flight = fl
+					pin._mapID = mapID
+					pin:SetScale(pScale)
+					pin:SetFrameLevel(baseLvl + 3)
+					pin:ClearAllPoints()
+					pin:SetPoint("CENTER", W.overlay, "TOPLEFT", (fl[1] * cw) / pScale, -(fl[2] * ch) / pScale)
+					if fac == 1 then
+						setTextureOrAtlas(pin._icon, "TaxiNode_Alliance", "Interface\\TaxiFrame\\UI-Taxi-Icon-Blue")
+					elseif fac == 2 then
+						setTextureOrAtlas(pin._icon, "TaxiNode_Horde", "Interface\\TaxiFrame\\UI-Taxi-Icon-Red")
+					else
+						setTextureOrAtlas(pin._icon, "TaxiNode_Neutral", "Interface\\TaxiFrame\\UI-Taxi-Icon-Yellow")
+					end
+					pin:Show()
+				end
+			end
+		end
+	end
+
+	-- 3. Dungeon & Raid Entrances (Classic Era default; on Forever checks Blizzard's native entrances to never cover/duplicate them)
+	if ns.db.showDungeons then
+		local visibleDungeons = H.getVisibleDungeonsForMap(mapID, true)
+		if visibleDungeons then
+			for i = 1, #visibleDungeons do
+				local dg = visibleDungeons[i]
+				local pin = acquireDungeonPin(i)
+				pin._dungeon = dg
+				pin._mapID = mapID
+				pin:SetScale(pScale)
+				pin:SetFrameLevel(baseLvl + 4)
+				pin:ClearAllPoints()
+				pin:SetPoint("CENTER", W.overlay, "TOPLEFT", (dg[1] * cw) / pScale, -(dg[2] * ch) / pScale)
+				if dg[6] then
+					setTextureOrAtlas(pin._icon, "Raid", "Interface\\Minimap\\Raid_Icon")
+				else
+					setTextureOrAtlas(pin._icon, "Dungeon", "Interface\\Minimap\\Dungeon_Icon")
+				end
+				pin:Show()
+			end
+		end
+	end
+
+	-- 4. Artisan Profession Trainers (225-300), Spec Quests & Expert Book/Trainers (125-225)
+	if ns.db.showProfessions and ns.PROFESSION_NPCS then
+		local profs = ns.PROFESSION_NPCS[mapID]
+		if profs then
+			local myFac = Core.getPlayerFactionBit()
+			local myProfs = ns.db.onlyMyProfessions and Core.getPlayerProfessions() or nil
+			local pCount = 0
+			for i = 1, #profs do
+				local pr = profs[i]
+				if H.isProfessionNpcVisible(pr, myFac, myProfs, false) then
+					pCount = pCount + 1
+					local pin = acquireProfessionPin(pCount)
+					pin._prof = pr
+					pin._mapID = mapID
+					pin:SetScale(pScale)
+					pin:SetFrameLevel(baseLvl + 6)
+					pin:ClearAllPoints()
+					pin:SetPoint("CENTER", W.overlay, "TOPLEFT", (pr[1] * cw) / pScale, -(pr[2] * ch) / pScale)
+					local tex = (ns.PROF_ICONS and ns.PROF_ICONS[pr[4]]) or "Interface\\Icons\\INV_Misc_Book_09"
+					pin._icon:SetTexture(tex)
+					H.applyProfessionBadge(pin._badge, pr[5])
+					pin:Show()
+				end
+			end
+		end
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Zero-Clutter BOTTOMRIGHT Zone Info Pill (Quest Level + Fishing + Quest Count + Exploration %!)
+-- Sits at BOTTOMRIGHT (-38, 6) of GetCanvasContainer() — never overlaps long top subzone titles!
+
+local function formatZoneInfoLine(mapID, includeName)
+	local info = Core.getZoneInfo(mapID)
+	local analysis = Core.getZoneAnalysis(mapID)
+	local qSum = ns.db.showQuestCounts and Core.getZoneQuestSummary(mapID) or nil
+	local minL, maxL = Core.getZoneLevels(mapID)
+	local parts = {}
+
+	if includeName then
+		parts[#parts + 1] = rgbHex(C_TITLE[1], C_TITLE[2], C_TITLE[3]) .. T(Core.getMapName(mapID)) .. "|r"
+	end
+
+	if ns.db.showZoneLevels and minL and maxL then
+		local r, g, b = Explore.levelColor(minL, maxL, Core.getPlayerLevel())
+		local lv = (minL == maxL) and tostring(minL) or (minL .. "-" .. maxL)
+		parts[#parts + 1] = string.format("%s %sLv %s|r", LEVEL_ICON_TAG, rgbHex(r, g, b), lv)
+	end
+
+	if ns.db.showFishing and info and info.fishMin then
+		local skill = Core.getPlayerFishingSkill()
+		local r, g, b = Explore.fishingColor(info.fishMin, info.fishMax, skill)
+		local fStr = info.fishMax
+			and string.format("%s %s%d (%d)|r", FISH_ICON_TAG, rgbHex(r, g, b), info.fishMin, info.fishMax)
+			or string.format("%s %s%d|r", FISH_ICON_TAG, rgbHex(r, g, b), info.fishMin)
+		parts[#parts + 1] = fStr
+	end
+
+	if qSum then
+		local r, g, b = Explore.questProgressColor(qSum.completed, qSum.total)
+		parts[#parts + 1] = string.format("%s %s%d/%d|r", QUEST_ICON_TAG, rgbHex(r, g, b), qSum.completed, qSum.total)
+	end
+
+	if ns.db.showZoneProgress and analysis then
+		local hex = (analysis.remaining == 0) and "|cff47e66b" or "|cffffd140"
+		parts[#parts + 1] = string.format("%s %s%d/%d (%d%%)|r", H.getDiscoveryIconTag(15), hex, analysis.explored, analysis.total, analysis.percent)
+	end
+
+	if #parts == 0 then return nil end
+	return table.concat(parts, "  |cff7f6b4e|||r  ")
+end
+
+local function updateZoneInfoBar(overrideMapID, isContinentHover)
+	local bar = W.zoneBar
+	if not bar or not ns.db then return end
+	if not ns.db.showZoneInfoBar then
+		bar:Hide()
+		return
+	end
+
+	local mapID = overrideMapID or (WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID())
+	if not mapID then
+		bar:Hide()
+		return
+	end
+
+	bar._targetMapID = mapID
+	local line = nil
+
+	if not isContinentHover and ns.CONTINENT_MAPS[mapID] then
+		local summary = Core.getWorldSummary()
+		if summary then
+			line = string.format(
+				"%s %sAzeroth:|r |cffffd140%d/%d (%d%%)|r  |cff7f6b4e|||r  |cffedd9ad%d/%d %s|r",
+				H.getDiscoveryIconTag(15), rgbHex(C_TITLE[1], C_TITLE[2], C_TITLE[3]),
+				summary.explored, summary.total, summary.percent,
+				summary.doneZones, summary.totalZones, T(L("bölge", "zones"))
+			)
+		end
+	else
+		line = formatZoneInfoLine(mapID, isContinentHover)
+	end
+
+	if not line then
+		bar:Hide()
+		return
+	end
+
+	bar._text:SetText(line)
+	local tw = (bar._text.GetStringWidth and num(bar._text:GetStringWidth())) or 220
+	bar:SetWidth(math.max(168, math.min(560, tw + 64)))
+	bar:Show()
+end
+
+local function positionZoneInfoBar()
+	local bar = W.zoneBar
+	if not bar or not WorldMapFrame then return end
+	local parent = getCanvasContainer()
+	if not parent then return end
+	local sc = (ns.db and num(ns.db.infoBarScale)) or 1.0
+	if sc < 0.70 then sc = 0.70 elseif sc > 1.40 then sc = 1.40 end
+	bar:SetScale(sc)
+	local off = ns.db and ns.db.infoBarOffset
+	local ox = (type(off) == "table" and num(off[1])) or (ns.isClassicEra and -10 or -36)
+	local oy = (type(off) == "table" and num(off[2])) or 2
+	bar:ClearAllPoints()
+	bar:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", ox / sc, oy / sc)
+end
+
+function UI.resetInfoBarPosition()
+	positionZoneInfoBar()
+end
+
+local function buildZoneInfoBar()
+	if W.zoneBar or not WorldMapFrame then return end
+	local parent = getCanvasContainer()
+	local bar = CreateFrame("Button", "MapForeverZoneInfoBar", parent)
+	bar:SetSize(280, 28)
+	bar:SetFrameStrata("HIGH")
+	bar:SetFrameLevel(3010)
+	bar:SetMovable(true)
+	if bar.SetClampedToScreen then bar:SetClampedToScreen(true) end
+	bar:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	bar:RegisterForDrag("LeftButton")
+
+	local capW = 36
+	local capL = bar:CreateTexture(nil, "BACKGROUND")
+	capL:SetSize(capW, 28)
+	capL:SetPoint("LEFT", bar, "LEFT", 0, 0)
+	capL:SetTexture(ns.INFO_BAR_TEX)
+	capL:SetTexCoord(0, 0.21, 0, 1)
+
+	local capR = bar:CreateTexture(nil, "BACKGROUND")
+	capR:SetSize(capW, 28)
+	capR:SetPoint("RIGHT", bar, "RIGHT", 0, 0)
+	capR:SetTexture(ns.INFO_BAR_TEX)
+	capR:SetTexCoord(0.79, 1, 0, 1)
+
+	local mid = bar:CreateTexture(nil, "BACKGROUND")
+	mid:SetPoint("TOPLEFT", capL, "TOPRIGHT", 0, 0)
+	mid:SetPoint("BOTTOMRIGHT", capR, "BOTTOMLEFT", 0, 0)
+	mid:SetTexture(ns.INFO_BAR_TEX)
+	mid:SetTexCoord(0.21, 0.79, 0, 1)
+	bar._slices = { capL, mid, capR }
+
+	local function tintBar(r, g, b)
+		for i = 1, 3 do bar._slices[i]:SetVertexColor(r, g, b, 1) end
+	end
+
+	local fs = makeText(bar, 11, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+	fs:SetPoint("CENTER", 0, 0)
+	bar._text = fs
+
+	bar:SetScript("OnMouseDown", function() tintBar(0.86, 0.82, 0.78) end)
+	bar:SetScript("OnMouseUp", function() tintBar(1, 1, 1) end)
+	bar:SetScript("OnDragStart", function(self)
+		if self.StartMoving then self:StartMoving() end
+	end)
+	bar:SetScript("OnDragStop", function(self)
+		if self.StopMovingOrSizing then self:StopMovingOrSizing() end
+		local p = getCanvasContainer()
+		if ns.db and p and p.GetRight and p.GetBottom and self.GetRight and self.GetBottom then
+			local pr, pb = num(p:GetRight()), num(p:GetBottom())
+			local br, bb = num(self:GetRight()), num(self:GetBottom())
+			local pe = (p.GetEffectiveScale and num(p:GetEffectiveScale())) or 1
+			local be = (self.GetEffectiveScale and num(self:GetEffectiveScale())) or 1
+			if pr and pb and br and bb and pe > 0 then
+				ns.db.infoBarOffset = {
+					(br * be - pr * pe) / pe,
+					(bb * be - pb * pe) / pe,
+				}
+				positionZoneInfoBar()
+			end
+		end
+	end)
+	bar:SetScript("OnClick", function(_, btn)
+		if btn == "RightButton" then
+			Core.guideNearest()
+		else
+			UI.openMenu()
+		end
+	end)
+
+	bar:SetScript("OnEnter", function(self)
+		tintBar(1.16, 1.10, 0.98)
+		if not GameTooltip then return end
+		local mapID = self._targetMapID or (WorldMapFrame.GetMapID and WorldMapFrame:GetMapID())
+		if not mapID then return end
+		local info = Core.getZoneInfo(mapID)
+		local analysis = Core.getZoneAnalysis(mapID)
+		local qSum = Core.getZoneQuestSummary(mapID)
+		local minL, maxL = Core.getZoneLevels(mapID)
+
+		local tipAnchor = "ANCHOR_TOPLEFT"
+		local p = getCanvasContainer()
+		if p and p.GetTop and p.GetBottom and self.GetTop and self.GetBottom then
+			local pt, pb = num(p:GetTop()), num(p:GetBottom())
+			local bt, bb = num(self:GetTop()), num(self:GetBottom())
+			local pe = (p.GetEffectiveScale and num(p:GetEffectiveScale())) or 1
+			local be = (self.GetEffectiveScale and num(self:GetEffectiveScale())) or 1
+			if pt and pb and bt and bb and ((bt + bb) * 0.5 * be) > ((pt + pb) * 0.5 * pe) then
+				tipAnchor = "ANCHOR_BOTTOM"
+			end
+		end
+		GameTooltip:SetOwner(self, tipAnchor)
+		GameTooltip:ClearLines()
+		GameTooltip:AddLine(T(Core.getMapName(mapID)), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+
+		if minL and maxL then
+			local r, g, b = Explore.levelColor(minL, maxL, Core.getPlayerLevel())
+			local lv = (minL == maxL) and tostring(minL) or (minL .. "-" .. maxL)
+			GameTooltip:AddLine(T(L("Görev Seviyesi: ", "Quest Level: ")) .. lv, r, g, b)
+			if info and (info.aLvl or info.hLvl) then
+				local parts = {}
+				if info.aLvl then parts[#parts + 1] = string.format("Alliance %d-%d", info.aLvl[1], info.aLvl[2]) end
+				if info.hLvl then parts[#parts + 1] = string.format("Horde %d-%d", info.hLvl[1], info.hLvl[2]) end
+				GameTooltip:AddLine("  " .. table.concat(parts, " | "), C_MUTED[1], C_MUTED[2], C_MUTED[3])
+			end
+		end
+
+		if info and info.fishMin then
+			local skill = Core.getPlayerFishingSkill()
+			local r, g, b = Explore.fishingColor(info.fishMin, info.fishMax, skill)
+			local skillNote = skill and string.format(L(" (Sen: %d)", " (Yours: %d)"), skill) or ""
+			GameTooltip:AddLine(T(string.format(
+				L("Balıkçılık: Min %d | Kaçırmadan %d%s", "Fishing: Min %d | 100%% Catch %d%s"),
+				info.fishMin, info.fishMax or info.fishMin, skillNote
+			)), r, g, b)
+			if info.fishSub then
+				for i = 1, #info.fishSub do
+					local sub = info.fishSub[i]
+					local sr, sg, sb = Explore.fishingColor(sub[2], sub[3], skill)
+					GameTooltip:AddLine(T(string.format("  %s: %d (%d)", sub[1], sub[2], sub[3])), sr, sg, sb)
+				end
+			end
+		elseif info then
+			GameTooltip:AddLine(T(L("Balıkçılık: Bu bölgede balık tutulacak su yok", "Fishing: No fishable water in this zone")), C_MUTED[1], C_MUTED[2], C_MUTED[3])
+		end
+
+		if qSum then
+			local r, g, b = Explore.questProgressColor(qSum.completed, qSum.total)
+			GameTooltip:AddLine(T(string.format(
+				L("Görevler: %d/%d (%%%d) - %d alınabilir, %d aktif, %d ön görev", "Quests: %d/%d (%d%%) - %d available, %d active, %d chain"),
+				qSum.completed, qSum.total, qSum.percent, qSum.available, qSum.active, qSum.locked
+			)), r, g, b)
+		end
+
+		if analysis then
+			local r, g, b = (analysis.remaining == 0) and GREEN_RGB[1] or CYAN_RGB[1],
+				(analysis.remaining == 0) and GREEN_RGB[2] or CYAN_RGB[2],
+				(analysis.remaining == 0) and GREEN_RGB[3] or CYAN_RGB[3]
+			GameTooltip:AddLine(T(string.format(
+				L("Keşif: %d/%d (%%%d) - %d kaldı", "Explored: %d/%d (%d%%) - %d left"),
+				analysis.explored, analysis.total, analysis.percent, analysis.remaining
+			)), r, g, b)
+		end
+
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(T(L("Sol tık: Menü | Sağ tık: En yakın | Sürükle: Taşı", "Left-click: Menu | Right-click: Nearest | Drag: Move")), 0.65, 0.75, 0.85)
+		GameTooltip:Show()
+	end)
+	bar:SetScript("OnLeave", function(self)
+		if self._slices then
+			for i = 1, 3 do self._slices[i]:SetVertexColor(1, 1, 1, 1) end
+		end
+		if GameTooltip then GameTooltip:Hide() end
+	end)
+
+	-- Zero-collision Continent hover tracker: updates the same TOPRIGHT pill with hovered zone's info!
+	local acc = 0
+	local watcher = CreateFrame("Frame", nil, WorldMapFrame)
+	local function tickContinentHover()
+		if not ns.db or not ns.db.showContinentBadges then return end
+		local mapID = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+		if not mapID or ns.isSecret(mapID) or not ns.CONTINENT_MAPS[mapID] then
+			S.hoverZoneID = nil
+			return
+		end
+		local cx, cy = nil, nil
+		if WorldMapFrame.GetNormalizedCursorPosition then
+			local ok, nx, ny = pcall(WorldMapFrame.GetNormalizedCursorPosition, WorldMapFrame)
+			if ok then cx, cy = num(nx), num(ny) end
+		end
+		if not cx or not cy or cx < 0 or cx > 1 or cy < 0 or cy > 1 then
+			if S.hoverZoneID ~= nil then
+				S.hoverZoneID = nil
+				updateZoneInfoBar(mapID, false)
+			end
+			return
+		end
+		local hoveredID = nil
+		if C_Map and C_Map.GetMapInfoAtPosition then
+			local ok, hit = pcall(C_Map.GetMapInfoAtPosition, mapID, cx, cy)
+			local hid = (ok and hit and hit.mapID and not ns.isSecret(hit.mapID)) and hit.mapID or nil
+			if hid and hid ~= mapID then
+				hoveredID = hid
+			end
+		end
+		if hoveredID ~= S.hoverZoneID then
+			S.hoverZoneID = hoveredID
+			if hoveredID then
+				updateZoneInfoBar(hoveredID, true)
+			else
+				updateZoneInfoBar(mapID, false)
+			end
+		end
+	end
+	watcher:SetScript("OnUpdate", function(_, elapsed)
+		acc = acc + (elapsed or 0)
+		if acc < 0.08 then return end
+		acc = 0
+		pcall(tickContinentHover)
+	end)
+
+	W.zoneBar = bar
+	positionZoneInfoBar()
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Native Blizzard QuestLog-Grade Right-Docked Panel (reuses QuestMapFrame's exact WoW Forever
+-- atlases & templates: SearchBoxTemplate, QuestLog-main-background, questlog-frame,
+-- questlog-frame-filigree, QuestLog-frame-devider, MinimalScrollBar, questlog-quest-glow-yellow!)
+
+local function hasQuestLogArt()
+	return atlasExists("QuestLog-main-background") and atlasExists("questlog-frame")
+end
+
+local function setCamelotButtonText(btn, text)
+	local s = T(text)
+	if btn._label and btn._label.SetText then
+		btn._label:SetText(s)
+	elseif btn.SetText then
+		btn:SetText(s)
+	end
+end
+
+-- Sculpted Blizzard QuestLog bronze divider hairline (fallback to muted bronze 1px on Classic Era)
+local function makeQuestLogDivider(parent, yOff)
+	local line = parent:CreateTexture(nil, "ARTWORK")
+	line:SetPoint("TOPLEFT", parent, "TOPLEFT", 4, yOff)
+	line:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -4, yOff)
+	if atlasExists("QuestLog-frame-devider") and setAtlas(line, "QuestLog-frame-devider", false) then
+		line:SetHeight(4)
+		line:SetAlpha(0.92)
+	else
+		line:SetHeight(1)
+		line:SetTexture(WHITE)
+		line:SetVertexColor(C_BRONZE2[1], C_BRONZE2[2], C_BRONZE2[3], 0.58)
+	end
+	return line
+end
+
+-- Borderless native Blizzard header/tab link with questlog-header-glow-yellow active highlight
+local function makeNativeTextTab(parent, text, fontSize, onClick)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetHeight(22)
+	local glow = b:CreateTexture(nil, "BACKGROUND")
+	glow:SetPoint("BOTTOMLEFT", -2, -2)
+	glow:SetPoint("BOTTOMRIGHT", 2, -2)
+	glow:SetHeight(14)
+	if atlasExists("questlog-header-glow-yellow") and setAtlas(glow, "questlog-header-glow-yellow", false) then
+		glow:SetBlendMode("ADD")
+		glow:SetAlpha(0.75)
+	else
+		glow:SetHeight(2)
+		glow:SetTexture(WHITE)
+		glow:SetVertexColor(C_TITLE[1], C_TITLE[2], C_TITLE[3], 0.90)
+	end
+	glow:Hide()
+	b._glow = glow
+
+	local fs = makeText(b, fontSize or 11, FONT, C_MUTED[1], C_MUTED[2], C_MUTED[3])
+	fs:SetPoint("CENTER", 0, 1)
+	fs:SetText(T(text))
+	b._label = fs
+
+	b:SetScript("OnEnter", function(self)
+		if not self._active then self._label:SetTextColor(1, 0.96, 0.84) end
+	end)
+	b:SetScript("OnLeave", function(self)
+		if self._active then
+			self._label:SetTextColor(self._activeR or C_TITLE[1], self._activeG or C_TITLE[2], self._activeB or C_TITLE[3])
+		else
+			self._label:SetTextColor(0.68, 0.62, 0.54)
+		end
+	end)
+	b:SetScript("OnClick", onClick)
+	return b
+end
+
+local function styleNativeTextTab(btn, active, rgb)
+	if not btn then return end
+	btn._active = active and true or false
+	local c = rgb or C_TITLE
+	btn._activeR, btn._activeG, btn._activeB = c[1], c[2], c[3]
+	if btn._label then
+		if active then
+			btn._label:SetTextColor(c[1], c[2], c[3])
+		else
+			btn._label:SetTextColor(0.68, 0.62, 0.54)
+		end
+	end
+	if btn._glow then
+		btn._glow:SetShown(active)
+	end
+end
+
+-- Attach Blizzard's real MinimalScrollBar to a ScrollFrame (graceful wheel-only fallback on Classic Era)
+local function attachNativeScrollBar(scroll, host)
+	local bar = nil
+	if hasQuestLogArt() then
+		local ok, sb = pcall(CreateFrame, "EventFrame", nil, host, "MinimalScrollBar")
+		if ok and sb and sb.RegisterCallback then
+			bar = sb
+			bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 6, 4)
+			bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 6, -4)
+		end
+	end
+
+	local syncing = false
+	local function syncScrollBar()
+		local range = (scroll.GetVerticalScrollRange and num(scroll:GetVerticalScrollRange())) or 0
+		local viewH = (scroll.GetHeight and num(scroll:GetHeight())) or 340
+		if viewH > 600 or viewH < 40 then viewH = 340 end
+		if not bar then return end
+		if range <= 1 then
+			bar:Hide()
+			return
+		end
+		bar:Show()
+		syncing = true
+		local vis = math.max(0.08, math.min(1, viewH / (viewH + range)))
+		local cur = (scroll.GetVerticalScroll and num(scroll:GetVerticalScroll())) or 0
+		local pos = math.max(0, math.min(1, cur / range))
+		if bar.SetVisibleExtentPercentage then bar:SetVisibleExtentPercentage(vis) end
+		if bar.SetPanExtentPercentage then bar:SetPanExtentPercentage(math.max(0.05, vis * 0.25)) end
+		if bar.SetScrollPercentage then bar:SetScrollPercentage(pos, true) end
+		syncing = false
+	end
+
+	if bar and bar.RegisterCallback then
+		bar:RegisterCallback("OnScroll", function(_, pos)
+			if syncing then return end
+			local range = (scroll.GetVerticalScrollRange and num(scroll:GetVerticalScrollRange())) or 0
+			if scroll.SetVerticalScroll then
+				scroll:SetVerticalScroll(math.max(0, math.min(range, (pos or 0) * range)))
+			end
+		end, bar)
+	end
+
+	scroll:EnableMouseWheel(true)
+	scroll:SetScript("OnMouseWheel", function(self, delta)
+		local range = (self.GetVerticalScrollRange and num(self:GetVerticalScrollRange())) or 0
+		if range <= 0 then return end
+		local cur = (self.GetVerticalScroll and num(self:GetVerticalScroll())) or 0
+		local nextPos = math.max(0, math.min(range, cur - (delta or 0) * 44))
+		if self.SetVerticalScroll then self:SetVerticalScroll(nextPos) end
+		syncScrollBar()
+	end)
+	if scroll.HookScript then
+		scroll:HookScript("OnVerticalScroll", syncScrollBar)
+		scroll:HookScript("OnScrollRangeChanged", syncScrollBar)
+		scroll:HookScript("OnSizeChanged", syncScrollBar)
+	end
+	return bar, syncScrollBar
+end
+
+local function formatQuestSubtitle(q)
+	if not q then return nil end
+	local parts = {}
+	if q.status == "locked" and q.preHintName then
+		local pl = (q.preHintLvl and q.preHintLvl > 0) and ("[" .. tostring(q.preHintLvl) .. "] ") or ""
+		parts[#parts + 1] = "|cffcbb998" .. T(L("Ön görev: ", "Requires: ") .. pl .. q.preHintName) .. "|r"
+	else
+		if q.isChainStart then
+			parts[#parts + 1] = "|cffffd866" .. T(L("Zincir başlangıcı", "Chain starter")) .. "|r"
+		elseif q.hasPre and q.preHintName then
+			parts[#parts + 1] = "|cffc8beaa" .. T(L("Zincir: ", "Chain: ") .. q.preHintName) .. "|r"
+		end
+		if q.xp and q.xp > 0 then
+			parts[#parts + 1] = string.format("|cffb49cff%d XP|r", q.xp)
+		end
+		if q.money and q.money > 0 then
+			local mStr = Core.formatMoney(q.money, true)
+			if mStr then parts[#parts + 1] = mStr end
+		end
+		if q.repText and q.repText ~= "" then
+			local shortRep = q.repText:match("^[^,]+") or q.repText
+			parts[#parts + 1] = "|cff7cb4ff" .. T(shortRep) .. "|r"
+		end
+	end
+	if #parts == 0 then return nil end
+	return " - " .. table.concat(parts, "  |cff776b5e|||r  ")
+end
+
+local updateMenuContent
+local openInPanelQuestDetail
+local closeInPanelQuestDetail
+
+-- Pooled native Blizzard QuestLog row button (1-line or 2-line, real questlog-quest-glow-yellow hover!)
+local function acquireListRow(idx, parent)
+	local row = Pools.listRows[idx]
+	if row then
+		if row.GetParent and row:GetParent() ~= parent and row.SetParent then
+			row:SetParent(parent)
+		end
+		return row
+	end
+
+	row = CreateFrame("Button", nil, parent)
+	row:SetHeight(26)
+	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+	local hl = row:CreateTexture(nil, "BACKGROUND")
+	hl:SetPoint("TOPLEFT", -2, 1)
+	hl:SetPoint("BOTTOMRIGHT", 2, -1)
+	if atlasExists("questlog-quest-glow-yellow") and setAtlas(hl, "questlog-quest-glow-yellow", false) then
+		hl:SetBlendMode("ADD")
+		hl:SetAlpha(0.55)
+	else
+		hl:SetTexture(WHITE)
+		hl:SetVertexColor(1, 0.85, 0.42, 0.18)
+	end
+	hl:Hide()
+	row._hl = hl
+
+	local ico = row:CreateTexture(nil, "ARTWORK")
+	ico:SetSize(15, 15)
+	ico:SetPoint("TOPLEFT", 4, -5)
+	row._icon = ico
+
+	local rright = makeText(row, 11, FONT, 0.72, 0.82, 0.72)
+	rright:SetPoint("TOPRIGHT", -4, -6)
+	rright:SetWidth(72)
+	rright:SetJustifyH("RIGHT")
+	row._right = rright
+
+	local rname = makeText(row, 12, FONT, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	rname:SetPoint("TOPLEFT", ico, "TOPRIGHT", 6, -1)
+	rname:SetPoint("RIGHT", rright, "LEFT", -6, 0)
+	rname:SetJustifyH("LEFT")
+	if rname.SetWordWrap then rname:SetWordWrap(false) end
+	row._name = rname
+
+	-- Indented Blizzard QuestLog-style 2nd line (rewards / chain prerequisite)
+	local rsub = makeText(row, 11, FONT, 0.76, 0.72, 0.64)
+	rsub:SetPoint("TOPLEFT", rname, "BOTTOMLEFT", 0, -2)
+	rsub:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+	rsub:SetJustifyH("LEFT")
+	if rsub.SetWordWrap then rsub:SetWordWrap(false) end
+	rsub:Hide()
+	row._sub = rsub
+
+	row:SetScript("OnEnter", function(self)
+		if self._hl then self._hl:Show() end
+		local it = self._item
+		if not it then return end
+		if it.kind == "point" then
+			showHoverRegion(it.point)
+		elseif it.kind == "quest" and GameTooltip then
+			local q = it.quest
+			local loc = Core.resolveQuestStartLocation(q.id, it.mapID)
+			local det = Core.getQuestDetails(q.id, it.mapID)
+			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+			GameTooltip:ClearLines()
+			GameTooltip:AddLine(T(it.plainName), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+
+			local stText
+			if q.status == "active" then
+				stText = L("Durum: Görev Günlüğünde (Aktif)", "Status: Active in Quest Log")
+			elseif q.status == "locked" then
+				stText = L("Durum: Ön görev gerekiyor (Zincir)", "Status: Prerequisite quest required (Chain)")
+			elseif q.isChainStart then
+				stText = L("Durum: Alınabilir! (Zincir Başlangıcı)", "Status: Available! (Chain Starter)")
+			elseif q.isChain then
+				stText = L("Durum: Alınabilir! (Zincir Görevi)", "Status: Available! (Quest Chain)")
+			else
+				stText = L("Durum: Hemen alınabilir!", "Status: Ready to pick up!")
+			end
+			GameTooltip:AddLine(T(stText), 0.82, 0.94, 0.82)
+
+			-- Chain prerequisites & upcoming chain steps
+			if det and det.preQuests and #det.preQuests > 0 then
+				GameTooltip:AddLine(" ")
+				local reqHdr = (det.preMode == "all")
+					and L("Gerekli Ön Görevler (Hepsi):", "Requires All Pre-Quests:")
+					or L("Başlangıç / Ön Görev:", "Prerequisite / Chain Start:")
+				GameTooltip:AddLine(T(reqHdr), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+				for pi = 1, math.min(#det.preQuests, 4) do
+					local pq = det.preQuests[pi]
+					local mark = pq.done and "|cff47e66b[OK]|r "
+						or pq.active and "|cff5cc8ff[Aktif]|r "
+						or "|cffffd140[!]|r "
+					local pl = (pq.level and pq.level > 0) and ("[" .. tostring(pq.level) .. "] ") or ""
+					GameTooltip:AddLine("  " .. mark .. T(pl .. pq.name), C_PARCH[1], C_PARCH[2], C_PARCH[3])
+				end
+			end
+			if det and det.nextChain and #det.nextChain > 0 then
+				if not (det.preQuests and #det.preQuests > 0) then GameTooltip:AddLine(" ") end
+				GameTooltip:AddLine(T(string.format(L("Zincir Devamı (%d görev):", "Next in Chain (%d quests):"), #det.nextChain)), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+				for ni = 1, math.min(#det.nextChain, 3) do
+					local nq = det.nextChain[ni]
+					local nl = (nq.level and nq.level > 0) and ("[" .. tostring(nq.level) .. "] ") or ""
+					GameTooltip:AddLine("  -> " .. T(nl .. nq.name), 0.86, 0.80, 0.68)
+				end
+				if #det.nextChain > 3 then
+					GameTooltip:AddLine(T(string.format(L("  ... +%d görev daha", "  ... +%d more quests"), #det.nextChain - 3)), C_MUTED[1], C_MUTED[2], C_MUTED[3])
+				end
+			end
+
+			-- Rewards block: XP, Coin, Reputation, Item rewards
+			if det and ((det.xp and det.xp > 0) or (det.money and det.money > 0) or det.repText or (det.items and #det.items > 0)) then
+				GameTooltip:AddLine(" ")
+				GameTooltip:AddLine(T(L("Ödüller:", "Rewards:")), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+				local rLine = {}
+				if det.xp and det.xp > 0 then rLine[#rLine + 1] = string.format("|cffb49cff%d XP|r", det.xp) end
+				if det.money and det.money > 0 then
+					local mStr = Core.formatMoney(det.money, true)
+					if mStr then rLine[#rLine + 1] = mStr end
+				end
+				if #rLine > 0 then
+					GameTooltip:AddLine("  " .. table.concat(rLine, "   |   "), 1, 1, 1)
+				end
+				if det.repText and det.repText ~= "" then
+					GameTooltip:AddLine("  " .. T(det.repText), 0.48, 0.72, 1.0)
+				end
+				if det.items and #det.items > 0 then
+					for ii = 1, #det.items do
+						local rew = det.items[ii]
+						local ic = rew.icon and ("|T" .. tostring(rew.icon) .. ":13:13:0:0|t ") or ""
+						local cnt = (rew.count and rew.count > 1) and (" x" .. tostring(rew.count)) or ""
+						local chTag = rew.isChoice and (" " .. T(L("(Seçim)", "(Choice)"))) or ""
+						GameTooltip:AddLine("  " .. ic .. T(rew.name) .. cnt .. chTag, 0.25, 0.92, 0.35)
+					end
+				end
+			end
+
+			-- Quest Giver or Chain Starter location
+			GameTooltip:AddLine(" ")
+			if q.status == "locked" and det and det.chainRoot and det.chainRoot.loc then
+				local rl = det.chainRoot.loc
+				GameTooltip:AddLine(T(L("Zincir Başlangıcı: ", "Chain Starter: ") .. det.chainRoot.name), 1.0, 0.86, 0.42)
+				if rl.giverName then
+					GameTooltip:AddLine(T(L("Görev Veren: ", "Quest Giver: ") .. rl.giverName), C_PARCH[1], C_PARCH[2], C_PARCH[3])
+				end
+				GameTooltip:AddLine(T(L("Konum: ", "Location: ") .. Core.getMapName(rl.mapID) .. " (" .. Explore.formatCoords(rl.nx, rl.ny) .. ")"), 0.78, 0.88, 1.0)
+				GameTooltip:AddLine(T(L("Sol tık: Görev detayını aç | Sağ tık: Zincir başlangıcına Waypoint", "Left-click: Open quest details | Right-click: Waypoint to chain starter")), 0.65, 0.78, 0.92)
+			elseif loc then
+				if loc.giverName then
+					GameTooltip:AddLine(T(L("Görev Veren: ", "Quest Giver: ") .. loc.giverName), C_PARCH[1], C_PARCH[2], C_PARCH[3])
+				end
+				GameTooltip:AddLine(T(L("Konum: ", "Location: ") .. Core.getMapName(loc.mapID) .. " (" .. Explore.formatCoords(loc.nx, loc.ny) .. ")"), 0.78, 0.88, 1.0)
+				local px, py = Core.getPlayerPosOnMap(loc.mapID)
+				if px and py then
+					local ww, wh = Core.getMapWorldSize(loc.mapID)
+					local yd = Explore.estimateYards(px, py, loc.nx, loc.ny, ww, wh)
+					if yd then
+						GameTooltip:AddLine(T(L("Mesafe: ~", "Distance: ~") .. (Explore.formatDistance(yd, ns.isTr()) or (tostring(yd) .. " yd"))), 0.75, 0.95, 0.75)
+					end
+				end
+				if q.status == "active" or Core.isQuestInLog(q.id) then
+					GameTooltip:AddLine(T(L("Sol tık: Görev Günlüğünde aç | Sağ tık: 3D ok & Waypoint", "Left-click: Open in Quest Log | Right-click: 3D arrow & waypoint")), 0.65, 0.78, 0.92)
+				else
+					GameTooltip:AddLine(T(L("Sol tık: Görev detayını aç | Sağ tık: Görev verene Waypoint", "Left-click: Open quest details | Right-click: Waypoint to quest giver")), 0.65, 0.78, 0.92)
+				end
+			else
+				GameTooltip:AddLine(T(L("Haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "No static map starter (may start from an item/drop).")), C_MUTED[1], C_MUTED[2], C_MUTED[3])
+				if q.status == "active" or Core.isQuestInLog(q.id) then
+					GameTooltip:AddLine(T(L("Sol tık: Blizzard Görev Günlüğünde aç", "Left-click: Open in Blizzard Quest Log")), 0.65, 0.78, 0.92)
+				else
+					GameTooltip:AddLine(T(L("Sol tık: Görev detayını aç", "Left-click: Open quest details")), 0.65, 0.78, 0.92)
+				end
+			end
+			GameTooltip:Show()
+		elseif it.kind == "profession" and GameTooltip then
+			H.populateProfessionTooltip(self, "ANCHOR_LEFT", it.prof, it.mapID, it.myProfs)
+		elseif it.kind == "zone" and GameTooltip then
+			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+			GameTooltip:ClearLines()
+			GameTooltip:AddLine(T(it.plainName), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+			GameTooltip:AddLine(T(L("Sol tık: Bölge haritasını aç", "Left-click: Open zone map")), 0.75, 0.88, 1.0)
+			GameTooltip:Show()
+		end
+	end)
+	row:SetScript("OnLeave", function(self)
+		if self._hl and not self._pinned then self._hl:Hide() end
+		hideHoverRegion()
+		if GameTooltip then GameTooltip:Hide() end
+	end)
+	row:SetScript("OnClick", function(self, btn)
+		local it = self._item
+		if not it then return end
+		if it.kind == "point" then
+			Core.setWaypoint(it.mapID, it.point.nx, it.point.ny, it.point.areaName, it.point.key)
+		elseif it.kind == "profession" and it.prof then
+			Core.setWaypoint(it.mapID, it.prof[1], it.prof[2], it.prof[3], nil)
+			if WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame.SetMapID and it.mapID ~= WorldMapFrame:GetMapID() then
+				WorldMapFrame:SetMapID(it.mapID)
+			end
+		elseif it.kind == "quest" then
+			if btn == "RightButton" then
+				-- Right-click: set 3D Compass Arrow & Waypoint to Quest Giver (or Chain Starter for locked quests)
+				local loc, label = nil, it.quest.name
+				if it.quest.status == "locked" then
+					local det = Core.getQuestDetails(it.quest.id, it.mapID)
+					if det and det.chainRoot and det.chainRoot.loc then
+						loc = det.chainRoot.loc
+						label = loc.giverName and (det.chainRoot.name .. " (" .. loc.giverName .. ")") or det.chainRoot.name
+					end
+				end
+				if not loc then
+					loc = Core.resolveQuestStartLocation(it.quest.id, it.mapID)
+					if loc and loc.giverName then
+						label = it.quest.name .. " (" .. loc.giverName .. ")"
+					end
+				end
+				if loc then
+					Core.setWaypoint(loc.mapID, loc.nx, loc.ny, label, nil)
+					if loc.mapID ~= it.mapID and WorldMapFrame and WorldMapFrame.SetMapID then
+						WorldMapFrame:SetMapID(loc.mapID)
+					end
+				else
+					Core.print(L("Bu görevin haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "This quest has no static map start location (may start from an item/drop)."))
+				end
+			else
+				-- Left-click: active quests open Blizzard's Quest Log Details (Back returns here);
+				-- unaccepted/locked quests open Map Forever's own native in-panel Quest Detail view!
+				local inLog = (it.quest.status == "active") or Core.isQuestInLog(it.quest.id)
+				local prevTab = S.activeTab or "quests"
+				local prevScroll = (W.menu and W.menu._scroll and W.menu._scroll.GetVerticalScroll)
+					and (num(W.menu._scroll:GetVerticalScroll()) or 0) or 0
+				if inLog then
+					if W.menu then W.menu:Hide() end
+					local opened = Core.openQuestDetails(it.quest.id)
+					if opened then
+						S.returnToMenu = { tab = prevTab, scroll = prevScroll }
+					end
+				else
+					openInPanelQuestDetail(it.quest.id, it.mapID, it.quest.status, false, prevScroll)
+				end
+			end
+		elseif it.kind == "zone" and WorldMapFrame and WorldMapFrame.SetMapID then
+			WorldMapFrame:SetMapID(it.zoneID)
+		end
+	end)
+
+	Pools.listRows[idx] = row
+	return row
+end
+
+local function setSearchPlaceholder(tabKey)
+	local eb = W.menu and W.menu._searchBox
+	if not eb then return end
+	local ph = (tabKey == "explore") and L("Bölge / nokta ara...", "Search areas...")
+		or (tabKey == "professions") and L("Meslek / NPC / bölge ara...", "Search prof / NPC / zone...")
+		or (tabKey == "settings") and L("Ayar ara...", "Search settings...")
+		or L("Görev ara...", "Search quests...")
+	if (type(eb.Instructions) == "table" or type(eb.Instructions) == "userdata") and eb.Instructions.SetText then
+		eb.Instructions:SetText(T(ph))
+	elseif eb._placeholder and eb._placeholder.SetText then
+		eb._placeholder:SetText(T(ph))
+	end
+end
+
+function H.getQuestGreenRange()
+	if GetQuestGreenRange then
+		local ok, gr = pcall(GetQuestGreenRange)
+		gr = ok and num(gr) or nil
+		if gr and gr > 0 then return gr end
+	end
+	return nil
+end
+
+function H.layoutSubArea(tall)
+	local m = W.menu
+	if not m or not m._well then return end
+	local divY = tall and -117 or -95
+	local scrY = tall and -121 or -99
+	if m._subDivider then
+		m._subDivider:ClearAllPoints()
+		m._subDivider:SetPoint("TOPLEFT", m._well, "TOPLEFT", 4, divY)
+		m._subDivider:SetPoint("TOPRIGHT", m._well, "TOPRIGHT", -4, divY)
+	end
+	if m._scroll then
+		m._scroll:ClearAllPoints()
+		m._scroll:SetPoint("TOPLEFT", m._well, "TOPLEFT", 6, scrY)
+		m._scroll:SetPoint("BOTTOMRIGHT", m._well, "BOTTOMRIGHT", -6, 6)
+	end
+end
+
+local function setActiveTab(tabKey)
+	if tabKey ~= "quests" and tabKey ~= "explore" and tabKey ~= "professions" and tabKey ~= "settings" then
+		tabKey = Core.hasQuestTracker() and "quests" or "explore"
+	end
+	S.activeTab = tabKey
+	S.detailQuest = nil
+	S.detailHistory = nil
+	if not W.menu then return end
+	if W.menu._tabs then
+		styleNativeTextTab(W.menu._tabs.quests, tabKey == "quests", C_TITLE)
+		styleNativeTextTab(W.menu._tabs.explore, tabKey == "explore", C_TITLE)
+		styleNativeTextTab(W.menu._tabs.professions, tabKey == "professions", C_TITLE)
+		styleNativeTextTab(W.menu._tabs.settings, tabKey == "settings", C_TITLE)
+	end
+	if W.menu._subBars then
+		W.menu._subBars.quests:SetShown(tabKey == "quests")
+		W.menu._subBars.explore:SetShown(tabKey == "explore")
+		if W.menu._subBars.professions then W.menu._subBars.professions:SetShown(tabKey == "professions") end
+		W.menu._subBars.settings:SetShown(tabKey == "settings")
+		if W.menu._subBars.detail then W.menu._subBars.detail:Hide() end
+	end
+	H.layoutSubArea(tabKey == "quests")
+	if W.menu._settingsHolder then
+		W.menu._settingsHolder:SetShown(tabKey == "settings")
+	end
+	if W.menu._detailHolder then
+		W.menu._detailHolder:Hide()
+	end
+	if W.menu._listHolder then
+		W.menu._listHolder:SetShown(tabKey ~= "settings")
+	end
+	if W.menu._scroll and W.menu._scroll.SetVerticalScroll then
+		W.menu._scroll:SetVerticalScroll(0)
+	end
+	setSearchPlaceholder(tabKey)
+	hideHoverRegion()
+	updateMenuContent()
+end
+
+local function refreshQuestsList(mapID, qSum)
+	local m = W.menu
+	if not m then return end
+	local sub = m._subBars.quests
+	local flt = S.questFilter or "all"
+	local query = (S.searchQuery or ""):lower():match("^%s*(.-)%s*$")
+	local hideLow = ns.db and ns.db.hideLowLevelQuests == true
+	local pLvl = Core.getPlayerLevel()
+	local greenRange = H.getQuestGreenRange()
+
+	if sub._hideLowCheck then
+		sub._hideLowCheck:SetChecked(hideLow)
+	end
+
+	local visAvail, visActive, visLocked, lowCount = 0, 0, 0, 0
+	local items = {}
+	if qSum and qSum.missing and #qSum.missing > 0 then
+		for i = 1, #qSum.missing do
+			local q = qSum.missing[i]
+			local isLow = (q.status ~= "active") and Explore.isLowLevelQuest(q.level, pLvl, greenRange)
+			if isLow then lowCount = lowCount + 1 end
+			if not (hideLow and isLow) then
+				if q.status == "available" then visAvail = visAvail + 1
+				elseif q.status == "active" then visActive = visActive + 1
+				else visLocked = visLocked + 1 end
+
+				if flt == "all" or q.status == flt then
+					local matchQ = (query == "")
+						or (q.name and q.name:lower():find(query, 1, true))
+						or (q.preHintName and q.preHintName:lower():find(query, 1, true))
+						or (q.level and tostring(q.level):find(query, 1, true))
+					if matchQ then
+						local tag
+						if q.status == "active" then
+							tag = L("Aktif", "Active")
+						elseif q.status == "locked" then
+							tag = L("Ön görev", "Locked")
+						elseif q.isChainStart then
+							tag = L("Zincir başı", "Chain 1+")
+						elseif q.isChain then
+							tag = L("Zincir", "Chain")
+						else
+							tag = L("Alınabilir", "Available")
+						end
+						local lvlPrefix = ""
+						if q.level and q.level > 0 then
+							local lr, lg, lb
+							if isLow then
+								lr, lg, lb = 0.62, 0.62, 0.62
+							else
+								lr, lg, lb = Explore.levelColor(q.level, q.level, pLvl)
+							end
+							lvlPrefix = rgbHex(lr, lg, lb) .. "[" .. tostring(q.level) .. "]|r "
+						end
+						items[#items + 1] = {
+							kind = "quest",
+							mapID = mapID,
+							quest = q,
+							display = lvlPrefix .. T(q.name),
+							plainName = ((q.level and q.level > 0) and ("[" .. tostring(q.level) .. "] ") or "") .. q.name,
+							sub = formatQuestSubtitle(q),
+							right = tag,
+						}
+					end
+				end
+			end
+		end
+	elseif mapID and ns.CONTINENT_MAPS[mapID] then
+		local cz = Explore.getContinentZones(mapID, ns.isForever)
+		if cz then
+			for i = 1, #cz do
+				local zid = cz[i][1]
+				local zq = Core.getZoneQuestSummary(zid)
+				if zq and zq.remaining > 0 then
+					local zName = Core.getMapName(zid)
+					if query == "" or zName:lower():find(query, 1, true) then
+						items[#items + 1] = {
+							kind = "zone",
+							zoneID = zid,
+							display = T(zName),
+							plainName = zName,
+							right = string.format("%d/%d (%d%%)", zq.completed, zq.total, zq.percent),
+							sortKey = zq.percent,
+						}
+					end
+				end
+			end
+			table.sort(items, function(a, b) return a.sortKey < b.sortKey end)
+		end
+	end
+
+	if qSum then
+		setCamelotButtonText(sub._fltAll, L("Tümü", "All"))
+		setCamelotButtonText(sub._fltAvail, string.format(L("Alınabilir (%d)", "Avail (%d)"), visAvail))
+		setCamelotButtonText(sub._fltActive, string.format(L("Aktif (%d)", "Active (%d)"), visActive))
+		setCamelotButtonText(sub._fltLocked, string.format(L("Ön (%d)", "Chain (%d)"), visLocked))
+		if m._tabs and m._tabs.quests then
+			setCamelotButtonText(m._tabs.quests, string.format(L("Görev (%d)", "Quests (%d)"), visAvail + visActive + visLocked))
+		end
+	else
+		setCamelotButtonText(sub._fltAll, L("Tümü", "All"))
+		setCamelotButtonText(sub._fltAvail, L("Alınabilir", "Avail"))
+		setCamelotButtonText(sub._fltActive, L("Aktif", "Active"))
+		setCamelotButtonText(sub._fltLocked, L("Ön Görev", "Chain"))
+	end
+	if sub._lowCountText then
+		if lowCount > 0 then
+			sub._lowCountText:SetText(T(string.format(
+				hideLow and L("(%d gizli)", "(%d hidden)") or L("(%d düşük)", "(%d low)"),
+				lowCount
+			)))
+			sub._lowCountText:Show()
+		else
+			sub._lowCountText:Hide()
+		end
+	end
+	styleNativeTextTab(sub._fltAll, flt == "all", C_TITLE)
+	styleNativeTextTab(sub._fltAvail, flt == "available", GREEN_RGB)
+	styleNativeTextTab(sub._fltActive, flt == "active", C_PARCH)
+	styleNativeTextTab(sub._fltLocked, flt == "locked", C_PARCH)
+
+	hidePool(Pools.listRows)
+	local holder = m._listHolder
+	local y = -2
+	local totalH = 4
+	for i = 1, #items do
+		local it = items[i]
+		local row = acquireListRow(i, holder)
+		local rowH = (it.sub and it.sub ~= "") and 36 or 25
+		row._item = it
+		row._pinned = false
+		if row._hl then row._hl:Hide() end
+		row:SetHeight(rowH)
+		row:ClearAllPoints()
+		row:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, y)
+		row:SetPoint("TOPRIGHT", holder, "TOPRIGHT", 0, y)
+		row._name:SetText(it.display)
+		row._right:SetText(T(it.right))
+		if it.sub and it.sub ~= "" then
+			row._sub:SetText(it.sub)
+			row._sub:Show()
+		else
+			row._sub:Hide()
+		end
+
+		if row._icon.SetTexCoord then row._icon:SetTexCoord(0, 1, 0, 1) end
+		if it.kind == "quest" then
+			local st = it.quest.status
+			if st == "available" then
+				row._icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+				if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
+				row._icon:SetVertexColor(1, 1, 1, 1)
+				row._name:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
+				if it.quest.isChainStart then
+					row._right:SetTextColor(1.0, 0.85, 0.36)
+				elseif it.quest.isChain then
+					row._right:SetTextColor(0.80, 0.88, 0.48)
+				else
+					row._right:SetTextColor(0.54, 0.84, 0.54)
+				end
+			elseif st == "active" then
+				row._icon:SetTexture("Interface\\GossipFrame\\ActiveQuestIcon")
+				if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
+				row._icon:SetVertexColor(1, 1, 1, 1)
+				row._name:SetTextColor(0.45, 0.88, 0.45)
+				row._right:SetTextColor(0.68, 0.84, 0.92)
+			else
+				row._icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+				if row._icon.SetDesaturated then row._icon:SetDesaturated(true) end
+				row._icon:SetVertexColor(0.65, 0.62, 0.58, 0.58)
+				row._name:SetTextColor(0.62, 0.58, 0.52)
+				row._right:SetTextColor(0.55, 0.51, 0.46)
+			end
+		else
+			row._icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+			if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
+			row._icon:SetVertexColor(1, 1, 1, 0.92)
+			row._name:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
+			row._right:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		end
+		row:Show()
+		y = y - rowH
+		totalH = totalH + rowH
+	end
+
+	if #items == 0 then
+		local msg
+		if not Core.hasQuestTracker() then
+			msg = L("Görev takibi için Questie gerekli.", "Install Questie for per-zone quest counts.")
+		elseif query ~= "" then
+			msg = L("Aramaya uygun görev bulunamadı.", "No quests match your search.")
+		elseif qSum and qSum.remaining == 0 then
+			msg = L("Bu bölgedeki tüm görevler tamamlandı!", "All doable quests in this zone completed!")
+		elseif qSum and hideLow and lowCount > 0 and (visAvail + visActive + visLocked) == 0 then
+			msg = L("Bu bölgedeki kalan görevlerin tümü düşük seviyeli (gizli).", "All remaining quests in this zone are low-level (hidden).")
+		elseif qSum and flt == "available" then
+			msg = L("Hemen alınabilir görev yok. 'Tümü' veya 'Aktif' filtresine bak.", "No immediately available quests. Try 'All' or 'Active'.")
+		elseif qSum and flt == "active" then
+			msg = L("Bu bölgede görev günlüğünde aktif görev yok.", "No active quests in your log for this zone.")
+		elseif qSum and flt == "locked" then
+			msg = L("Ön görev bekleyen kilitli görev yok.", "No prerequisite-locked quests here.")
+		else
+			msg = L("Eksik görevleri görmek için bir bölge aç.", "Open a zone to view missing quests.")
+		end
+		m._emptyText:SetText(T(msg))
+		m._emptyText:Show()
+	else
+		m._emptyText:Hide()
+	end
+
+	m._scrollChild:SetHeight(math.max(10, totalH + 6))
+	m._syncScrollBar()
+end
+
+local function refreshExploreList(mapID, analysis)
+	local m = W.menu
+	if not m then return end
+	local sub = m._subBars.explore
+	local query = (S.searchQuery or ""):lower():match("^%s*(.-)%s*$")
+
+	if sub._clearBtn then
+		sub._clearBtn:SetEnabled(ns.activeTarget ~= nil)
+		sub._clearBtn:SetAlpha(ns.activeTarget and 1.0 or 0.45)
+	end
+
+	local items = {}
+	if analysis and analysis.remaining > 0 then
+		local px, py = Core.getPlayerPosOnMap(mapID)
+		local ww, wh = Core.getMapWorldSize(mapID)
+		local isTr = ns.isTr()
+		for i = 1, #analysis.unexplored do
+			local pt = analysis.unexplored[i]
+			if query == "" or (pt.areaName and pt.areaName:lower():find(query, 1, true)) then
+				local yd = (px and py) and Explore.estimateYards(px, py, pt.nx, pt.ny, ww, wh) or nil
+				items[#items + 1] = {
+					kind = "point",
+					mapID = mapID,
+					point = pt,
+					plainName = pt.areaName,
+					right = yd and (Explore.formatDistance(yd, isTr) or (tostring(yd) .. " yd")) or Explore.formatCoords(pt.nx, pt.ny),
+					sortKey = yd or (i * 10000),
+				}
+			end
+		end
+		table.sort(items, function(a, b) return a.sortKey < b.sortKey end)
+	elseif mapID and ns.CONTINENT_MAPS[mapID] then
+		local cz = Explore.getContinentZones(mapID, ns.isForever)
+		if cz then
+			for i = 1, #cz do
+				local zid = cz[i][1]
+				local za = Core.getZoneAnalysis(zid)
+				if za and za.remaining > 0 then
+					local zName = Core.getMapName(zid)
+					if query == "" or zName:lower():find(query, 1, true) then
+						items[#items + 1] = {
+							kind = "zone",
+							zoneID = zid,
+							plainName = zName,
+							right = string.format("%d%% (%d/%d)", za.percent, za.explored, za.total),
+							sortKey = za.percent,
+						}
+					end
+				end
+			end
+			table.sort(items, function(a, b) return a.sortKey < b.sortKey end)
+		end
+	end
+
+	hidePool(Pools.listRows)
+	local holder = m._listHolder
+	local y = -2
+	for i = 1, #items do
+		local it = items[i]
+		local row = acquireListRow(i, holder)
+		row._item = it
+		local isActive = it.kind == "point" and ns.activeTarget
+			and ns.activeTarget.mapID == it.mapID
+			and ns.activeTarget.overlayKey == it.point.key
+		row._pinned = isActive and true or false
+		if row._hl then row._hl:SetShown(isActive) end
+		row:SetHeight(25)
+		if row._sub then row._sub:Hide() end
+		row:ClearAllPoints()
+		row:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, y)
+		row:SetPoint("TOPRIGHT", holder, "TOPRIGHT", 0, y)
+		local ic = H.getDiscoveryIcon()
+		row._icon:SetTexture(ic.tex)
+		if row._icon.SetTexCoord then row._icon:SetTexCoord(0, 1, 0, 1) end
+		if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
+		if isActive then
+			row._icon:SetVertexColor(ic.ar, ic.ag, ic.ab, 1)
+		else
+			row._icon:SetVertexColor(ic.r, ic.g, ic.b, 1)
+		end
+		row._name:SetText(T(it.plainName))
+		row._right:SetText(T(it.right))
+		if isActive then
+			row._name:SetTextColor(ACTIVE_RGB[1], ACTIVE_RGB[2], ACTIVE_RGB[3])
+			row._right:SetTextColor(ACTIVE_RGB[1], ACTIVE_RGB[2], ACTIVE_RGB[3])
+		else
+			row._name:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
+			row._right:SetTextColor(0.76, 0.84, 0.90)
+		end
+		row:Show()
+		y = y - 26
+	end
+
+	if #items == 0 then
+		local msg = (query ~= "") and L("Aramaya uygun keşif noktası yok.", "No discovery points match your search.")
+			or (analysis and analysis.remaining == 0) and L("Bu bölgedeki tüm noktalar açıldı!", "All discovery points in this zone explored!")
+			or L("Keşif noktalarını görmek için bir bölge aç.", "Open a zone to see remaining discovery points.")
+		m._emptyText:SetText(T(msg))
+		m._emptyText:Show()
+	else
+		m._emptyText:Hide()
+	end
+
+	m._scrollChild:SetHeight(math.max(10, #items * 26 + 8))
+	m._syncScrollBar()
+end
+
+function H.refreshProfessionsList(mapID, myProfs)
+	local m = W.menu
+	if not m then return end
+	local sub = m._subBars and m._subBars.professions
+	local profs = myProfs or Core.getPlayerProfessions()
+	local onlyMine = ns.db and ns.db.onlyMyProfessions == true
+	local flt = S.profFilter or (onlyMine and "mine" or "all")
+	if flt == "mine" and not onlyMine then
+		flt = "all"
+	elseif flt == "all" and onlyMine then
+		flt = "mine"
+	end
+	local query = (S.searchQuery or ""):lower():match("^%s*(.-)%s*$")
+
+	if sub then
+		styleNativeTextTab(sub._fltMine, flt == "mine", GREEN_RGB)
+		styleNativeTextTab(sub._flt150, flt == "tier150", CYAN_RGB)
+		styleNativeTextTab(sub._flt225, flt == "tier225", C_TITLE)
+		styleNativeTextTab(sub._fltAll, flt == "all", C_PARCH)
+	end
+
+	local myFac = Core.getPlayerFactionBit()
+	local playerMap = select(1, Core.getPlayerMapAndPos())
+	local items = {}
+
+	if ns.PROFESSION_NPCS then
+		for zMapID, list in pairs(ns.PROFESSION_NPCS) do
+			local zName = Core.getMapName(zMapID)
+			for i = 1, #list do
+				local pr = list[i]
+				local facOk = (ns.db and ns.db.showOtherFactionProfessions) or (pr[6] == 3) or (pr[6] == myFac)
+				local mineOk = (flt == "all") or (not onlyMine) or (profs[pr[4]] ~= nil)
+				local kind = pr[5]
+				local tierOk = true
+				if flt == "tier150" then
+					tierOk = (kind == "book" or kind == "expert")
+				elseif flt == "tier225" then
+					tierOk = (kind == "quest" or kind == "artisan" or kind == "spec")
+				end
+
+				if facOk and mineOk and tierOk then
+					local pm = ns.PROF_META and ns.PROF_META[pr[4]]
+					local pTr = pm and pm.tr or pr[4]
+					local pEn = pm and pm.en or pr[4]
+					local note = L(pr[7], pr[8]) or ""
+					local matchQ = (query == "")
+						or (pr[3] and pr[3]:lower():find(query, 1, true))
+						or (pTr and pTr:lower():find(query, 1, true))
+						or (pEn and pEn:lower():find(query, 1, true))
+						or (zName and zName:lower():find(query, 1, true))
+						or (note:lower():find(query, 1, true))
+
+					if matchQ then
+						local tag, tr, tg, tb
+						if kind == "book" then
+							tag, tr, tg, tb = L("150 Kitap", "150 Book"), 0.45, 0.88, 1.0
+						elseif kind == "expert" then
+							tag, tr, tg, tb = L("150 Usta", "150 Expert"), 0.45, 0.88, 1.0
+						elseif kind == "quest" then
+							tag, tr, tg, tb = L("225 Görev", "225 Quest"), 1.0, 0.84, 0.30
+						elseif kind == "spec" then
+							tag, tr, tg, tb = L("Uzmanlık", "Spec 225+"), 1.0, 0.72, 0.38
+						else
+							tag, tr, tg, tb = L("225 Usta", "225 Artisan"), 0.45, 0.90, 0.56
+						end
+
+						local learned = profs[pr[4]]
+						local skillNote = learned
+							and string.format(" |cff47e66b(%d/%d)|r", learned.rank, learned.maxRank)
+							or ""
+						local subLine = string.format(
+							"%s (%s)  |cff776b5e|||r  %s%s",
+							T(zName), Explore.formatCoords(pr[1], pr[2]), T(L(pTr, pEn)), skillNote
+						)
+						local inViewed = (zMapID == mapID)
+						local inPlayer = (zMapID == playerMap)
+						local tierRank = (kind == "book" or kind == "expert") and 1 or 2
+						items[#items + 1] = {
+							kind = "profession",
+							mapID = zMapID,
+							prof = pr,
+							myProfs = profs,
+							inViewed = inViewed,
+							plainName = pr[3],
+							sub = subLine,
+							right = tag,
+							tr = tr, tg = tg, tb = tb,
+							sortZone = inViewed and 0 or (inPlayer and 1 or 2),
+							sortTier = tierRank,
+							sortProf = L(pTr, pEn),
+						}
+					end
+				end
+			end
+		end
+	end
+
+	table.sort(items, function(a, b)
+		if a.sortZone ~= b.sortZone then return a.sortZone < b.sortZone end
+		if a.sortTier ~= b.sortTier then return a.sortTier < b.sortTier end
+		if a.sortProf ~= b.sortProf then return a.sortProf < b.sortProf end
+		return (a.plainName or "") < (b.plainName or "")
+	end)
+
+	hidePool(Pools.listRows)
+	local holder = m._listHolder
+	local y = -2
+	local totalH = 4
+	for i = 1, #items do
+		local it = items[i]
+		local row = acquireListRow(i, holder)
+		local rowH = 36
+		row._item = it
+		local isActive = ns.activeTarget and ns.activeTarget.mapID == it.mapID
+			and math.abs((ns.activeTarget.nx or -9) - it.prof[1]) < 0.005
+			and math.abs((ns.activeTarget.ny or -9) - it.prof[2]) < 0.005
+		row._pinned = isActive and true or false
+		if row._hl then row._hl:SetShown(isActive) end
+		row:SetHeight(rowH)
+		row:ClearAllPoints()
+		row:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, y)
+		row:SetPoint("TOPRIGHT", holder, "TOPRIGHT", 0, y)
+		row._icon:SetTexture((ns.PROF_ICONS and ns.PROF_ICONS[it.prof[4]]) or "Interface\\Icons\\INV_Misc_Book_09")
+		if row._icon.SetTexCoord then row._icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+		if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
+		row._icon:SetVertexColor(1, 1, 1, 1)
+		row._name:SetText(T(it.plainName))
+		if isActive then
+			row._name:SetTextColor(ACTIVE_RGB[1], ACTIVE_RGB[2], ACTIVE_RGB[3])
+		elseif it.inViewed then
+			row._name:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		else
+			row._name:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
+		end
+		row._right:SetText(T(it.right))
+		row._right:SetTextColor(it.tr, it.tg, it.tb)
+		row._sub:SetText(it.sub)
+		row._sub:Show()
+		row:Show()
+		y = y - rowH
+		totalH = totalH + rowH
+	end
+
+	if #items == 0 then
+		local msg
+		if query ~= "" then
+			msg = L("Aramaya uygun meslek NPC'si bulunamadı.", "No profession NPCs match your search.")
+		elseif onlyMine and flt ~= "all" then
+			msg = L(
+				"Öğrendiğin mesleklere uygun 150/225 NPC yok.\nTüm meslekleri görmek için 'Tümü' filtresine tıkla.",
+				"No 150/225 NPCs match your learned professions.\nClick 'All' to browse every profession."
+			)
+		else
+			msg = L("Bu filtrede meslek NPC'si bulunamadı.", "No profession NPCs in this filter.")
+		end
+		m._emptyText:SetText(T(msg))
+		m._emptyText:Show()
+	else
+		m._emptyText:Hide()
+	end
+
+	m._scrollChild:SetHeight(math.max(10, totalH + 6))
+	m._syncScrollBar()
+end
+
+local function refreshQuestDetailContent()
+	local m = W.menu
+	local d = m and m._detailHolder
+	local dq = S.detailQuest
+	if not d or not dq then return end
+	m._emptyText:Hide()
+
+	local det = Core.getQuestDetails(dq.id, dq.mapID, true)
+	local pLvl = Core.getPlayerLevel()
+	local qName = (det and det.name) or Core.getQuestTitle(dq.id) or ("Quest #" .. tostring(dq.id))
+	local qLvl = det and det.level
+	local reqLvl = det and det.requiredLevel
+
+	-- Determine primary navigation target (chain starter if locked, otherwise quest giver)
+	local navLoc, navLabel = nil, qName
+	local isLocked = (dq.status == "locked") or (det and not det.done and not det.active and det.chainRoot ~= nil)
+	if isLocked and det and det.chainRoot and det.chainRoot.loc then
+		navLoc = det.chainRoot.loc
+		navLabel = navLoc.giverName and (det.chainRoot.name .. " (" .. navLoc.giverName .. ")") or det.chainRoot.name
+	elseif det and det.startLoc then
+		navLoc = det.startLoc
+		navLabel = navLoc.giverName and (qName .. " (" .. navLoc.giverName .. ")") or qName
+	end
+	d._navLoc = navLoc
+	d._navLabel = navLabel
+
+	local navBtn = m._subBars and m._subBars.detail and m._subBars.detail._navBtn
+	if navBtn then
+		if navLoc then
+			setCamelotButtonText(navBtn, isLocked and L("Zincir Başına Git", "Guide to Starter") or L("Navigasyon Başlat", "Start Navigation"))
+			navBtn:SetAlpha(1.0)
+		else
+			setCamelotButtonText(navBtn, L("Sabit Konum Yok", "No Static Coord"))
+			navBtn:SetAlpha(0.55)
+		end
+	end
+
+	-- Icon + Title + Level/Status meta
+	if det and det.done then
+		d._icon:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+		d._icon:SetVertexColor(GREEN_RGB[1], GREEN_RGB[2], GREEN_RGB[3], 1)
+	elseif isLocked then
+		d._icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+		d._icon:SetVertexColor(0.68, 0.64, 0.56, 0.90)
+	elseif det and det.active then
+		d._icon:SetTexture("Interface\\GossipFrame\\ActiveQuestIcon")
+		d._icon:SetVertexColor(1, 1, 1, 1)
+	else
+		d._icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+		d._icon:SetVertexColor(1, 1, 1, 1)
+	end
+	d._title:SetText(T(qName))
+
+	local meta = {}
+	if qLvl and qLvl > 0 then
+		local r, g, b = Explore.levelColor(qLvl, qLvl, pLvl)
+		meta[#meta + 1] = rgbHex(r, g, b) .. T(L("Seviye ", "Level ") .. tostring(qLvl)) .. "|r"
+	end
+	if reqLvl and reqLvl > 0 then
+		meta[#meta + 1] = "|cffcbb998" .. T(L("Min ", "Min ") .. tostring(reqLvl)) .. "|r"
+	end
+	local statusStr = (det and det.done) and ("|cff47e66b" .. T(L("Tamamlandı", "Completed")) .. "|r")
+		or (det and det.active) and ("|cffffd140" .. T(L("Aktif Görev", "In Quest Log")) .. "|r")
+		or isLocked and ("|cffff9d47" .. T(L("Ön Görev Gerekli", "Prerequisite Needed")) .. "|r")
+		or ("|cff47e66b" .. T(L("Alınabilir", "Available")) .. "|r")
+	meta[#meta + 1] = statusStr
+	meta[#meta + 1] = "|cff7c7266#" .. tostring(dq.id) .. "|r"
+	d._meta:SetText(table.concat(meta, "  |cff776b5e|||r  "))
+
+	local y = -48
+	local function placeBlock(fs, text, r, g, b, padBottom)
+		fs:ClearAllPoints()
+		fs:SetPoint("TOPLEFT", d, "TOPLEFT", 4, y)
+		fs:SetPoint("TOPRIGHT", d, "TOPRIGHT", -4, y)
+		fs:SetText(T(text))
+		if r then fs:SetTextColor(r, g, b) end
+		fs:Show()
+		local h = (fs.GetStringHeight and num(fs:GetStringHeight())) or 14
+		if h < 13 then h = 13 end
+		y = y - h - (padBottom or 6)
+	end
+
+	-- 1. Quest Description / Objectives text
+	if det and det.objectivesText and #det.objectivesText > 0 then
+		placeBlock(d._descHeader, L("Görev Özeti", "Quest Summary"), C_TITLE[1], C_TITLE[2], C_TITLE[3], 3)
+		placeBlock(d._descText, table.concat(det.objectivesText, "\n"), C_PARCH[1], C_PARCH[2], C_PARCH[3], 10)
+	else
+		d._descHeader:Hide()
+		d._descText:Hide()
+	end
+
+	-- 2. Rewards (XP / Coin / Reputation)
+	local rewParts = {}
+	if det and det.xp and det.xp > 0 then
+		rewParts[#rewParts + 1] = string.format("|cffb49cff%d XP|r", det.xp)
+	end
+	if det and det.money and det.money > 0 then
+		local mStr = Core.formatMoney(det.money, true)
+		if mStr then rewParts[#rewParts + 1] = mStr end
+	end
+	if det and det.repText and det.repText ~= "" then
+		rewParts[#rewParts + 1] = "|cff7cb4ff" .. T(det.repText) .. "|r"
+	end
+	if #rewParts > 0 then
+		placeBlock(d._rewHeader, L("Ödüller", "Rewards"), C_TITLE[1], C_TITLE[2], C_TITLE[3], 3)
+		placeBlock(d._rewText, table.concat(rewParts, "   "), 1, 1, 1, 10)
+	else
+		d._rewHeader:Hide()
+		d._rewText:Hide()
+	end
+
+	-- 3. Quest Giver & Turn-in NPC/Object Info
+	placeBlock(d._locHeader, L("Görev Veren & Teslim", "Quest Giver & Turn-in"), C_TITLE[1], C_TITLE[2], C_TITLE[3], 4)
+	local locLines = {}
+	if isLocked and det and det.chainRoot and det.chainRoot.loc then
+		local rl = det.chainRoot.loc
+		local rName = rl.giverName or L("Başlangıç NPC", "Starter NPC")
+		locLines[#locLines + 1] = "|cffffd866" .. T(L("Zincir Başı: ", "Chain Starter: ") .. det.chainRoot.name) .. "|r"
+		locLines[#locLines + 1] = T(L("Veren: ", "Giver: ") .. rName .. " — " .. Core.getMapName(rl.mapID) .. " (" .. Explore.formatCoords(rl.nx, rl.ny) .. ")")
+	elseif det and det.startLoc then
+		local sl = det.startLoc
+		local sName = sl.giverName or L("Görev Veren", "Quest Giver")
+		local dNote = ""
+		local px, py = Core.getPlayerPosOnMap(sl.mapID)
+		if px and py then
+			local ww, wh = Core.getMapWorldSize(sl.mapID)
+			local yd = Explore.estimateYards(px, py, sl.nx, sl.ny, ww, wh)
+			if yd then
+				dNote = "  |cff9de89d(~" .. (Explore.formatDistance(yd, ns.isTr()) or (tostring(yd) .. " yd")) .. ")|r"
+			end
+		end
+		locLines[#locLines + 1] = T(L("Veren: ", "Giver: ") .. sName)
+		locLines[#locLines + 1] = "|cffb9d4f2" .. T(Core.getMapName(sl.mapID) .. " (" .. Explore.formatCoords(sl.nx, sl.ny) .. ")") .. "|r" .. dNote
+	else
+		locLines[#locLines + 1] = "|cff92887b" .. T(L("Haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "No static map starter (may start from an item/drop).")) .. "|r"
+	end
+
+	local showFinishBtn = false
+	if det and det.finishLoc then
+		local fl = det.finishLoc
+		local fName = fl.giverName or L("Teslim NPC", "Turn-in NPC")
+		local sameAsStart = det.startLoc and det.startLoc.giverName == fl.giverName
+			and det.startLoc.mapID == fl.mapID
+			and math.abs((det.startLoc.nx or 0) - fl.nx) < 0.01
+			and math.abs((det.startLoc.ny or 0) - fl.ny) < 0.01
+		if not sameAsStart then
+			locLines[#locLines + 1] = "|cffffe28a" .. T(L("Teslim: ", "Turn-in: ") .. fName .. " — " .. Core.getMapName(fl.mapID) .. " (" .. Explore.formatCoords(fl.nx, fl.ny) .. ")") .. "|r"
+			d._finishLoc = fl
+			d._finishLabel = L("Teslim: ", "Turn in: ") .. qName .. (fl.giverName and (" (" .. fl.giverName .. ")") or "")
+			showFinishBtn = true
+		else
+			locLines[#locLines + 1] = "|cff92887b" .. T(L("Teslim: Aynı NPC (", "Turn-in: Same NPC (") .. fName .. ")") .. "|r"
+			d._finishLoc = nil
+		end
+	else
+		d._finishLoc = nil
+	end
+	placeBlock(d._locText, table.concat(locLines, "\n"), C_PARCH[1], C_PARCH[2], C_PARCH[3], showFinishBtn and 6 or 10)
+
+	if showFinishBtn and d._finishBtn then
+		d._finishBtn:ClearAllPoints()
+		d._finishBtn:SetPoint("TOPLEFT", d, "TOPLEFT", 4, y)
+		d._finishBtn:Show()
+		y = y - 26
+	elseif d._finishBtn then
+		d._finishBtn:Hide()
+	end
+
+	-- 4. Clickable Quest Chain (Prerequisites + Next Steps)
+	local chainItems = {}
+	if det and det.preQuests and #det.preQuests > 0 then
+		for i = 1, #det.preQuests do
+			local pq = det.preQuests[i]
+			chainItems[#chainItems + 1] = {
+				id = pq.id,
+				name = pq.name,
+				level = pq.level,
+				prefix = L("Ön: ", "Pre: "),
+				tag = pq.done and L("Tamam", "Done") or (pq.active and L("Aktif", "Active") or L("Eksik", "Missing")),
+				tagColor = pq.done and GREEN_RGB or (pq.active and ACTIVE_RGB or { 1.0, 0.45, 0.35 }),
+			}
+		end
+	end
+	if det and det.nextChain and #det.nextChain > 0 then
+		for i = 1, math.min(#det.nextChain, 5) do
+			local nq = det.nextChain[i]
+			chainItems[#chainItems + 1] = {
+				id = nq.id,
+				name = nq.name,
+				level = nq.level,
+				prefix = L("Sonraki: ", "Next: "),
+				tag = "",
+				tagColor = C_MUTED,
+			}
+		end
+	end
+
+	hidePool(d._chainRows)
+	if #chainItems > 0 then
+		local hdr = (det and det.preMode == "any" and #det.preQuests > 1)
+			and L("Görev Zinciri (Ön görevlerden biri)", "Quest Chain (Any prerequisite)")
+			or L("Görev Zinciri (Tıkla -> Detay)", "Quest Chain (Click -> Details)")
+		placeBlock(d._chainHeader, hdr, C_TITLE[1], C_TITLE[2], C_TITLE[3], 4)
+		for i = 1, #chainItems do
+			local ci = chainItems[i]
+			local r = d._chainRows[i]
+			if not r then
+				r = CreateFrame("Button", nil, d)
+				r:SetHeight(22)
+				local hl = r:CreateTexture(nil, "BACKGROUND")
+				hl:SetAllPoints(r)
+				if atlasExists("questlog-quest-glow-yellow") and setAtlas(hl, "questlog-quest-glow-yellow", false) then
+					hl:SetBlendMode("ADD")
+					hl:SetAlpha(0.45)
+				else
+					hl:SetTexture(WHITE)
+					hl:SetVertexColor(1, 0.85, 0.42, 0.16)
+				end
+				hl:Hide()
+				r._hl = hl
+				local lbl = makeText(r, 11, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+				lbl:SetPoint("LEFT", 4, 0)
+				lbl:SetPoint("RIGHT", -52, 0)
+				lbl:SetJustifyH("LEFT")
+				if lbl.SetWordWrap then lbl:SetWordWrap(false) end
+				r._lbl = lbl
+				local tg = makeText(r, 10, FONT, C_MUTED[1], C_MUTED[2], C_MUTED[3])
+				tg:SetPoint("RIGHT", -4, 0)
+				tg:SetWidth(48)
+				tg:SetJustifyH("RIGHT")
+				r._tg = tg
+				r:SetScript("OnEnter", function(self) if self._hl then self._hl:Show() end end)
+				r:SetScript("OnLeave", function(self) if self._hl then self._hl:Hide() end end)
+				r:SetScript("OnClick", function(self)
+					if not self._qid then return end
+					if Core.isQuestInLog(self._qid) then
+						if W.menu then W.menu:Hide() end
+						if Core.openQuestDetails(self._qid) then
+							S.returnToMenu = { tab = "quests", scroll = 0 }
+						end
+					else
+						openInPanelQuestDetail(self._qid, dq.mapID, nil, true)
+					end
+				end)
+				d._chainRows[i] = r
+			end
+			r._qid = ci.id
+			r:ClearAllPoints()
+			r:SetPoint("TOPLEFT", d, "TOPLEFT", 2, y)
+			r:SetPoint("TOPRIGHT", d, "TOPRIGHT", -2, y)
+			local lp = (ci.level and ci.level > 0) and ("[" .. tostring(ci.level) .. "] ") or ""
+			r._lbl:SetText(T(ci.prefix .. lp .. (ci.name or ("#" .. tostring(ci.id)))))
+			r._tg:SetText(T(ci.tag))
+			r._tg:SetTextColor(ci.tagColor[1], ci.tagColor[2], ci.tagColor[3])
+			r:Show()
+			y = y - 23
+		end
+	else
+		d._chainHeader:Hide()
+	end
+
+	local totalH = math.max(120, math.abs(y) + 16)
+	d:SetHeight(totalH)
+	m._scrollChild:SetHeight(totalH)
+	m._syncScrollBar()
+end
+
+openInPanelQuestDetail = function(questId, mapID, status, pushHistory, savedScroll)
+	if not questId then return false end
+	local m = W.menu
+	if not m then return false end
+	if pushHistory and S.detailQuest then
+		S.detailHistory = S.detailHistory or {}
+		S.detailHistory[#S.detailHistory + 1] = S.detailQuest
+	elseif not pushHistory then
+		S.detailHistory = {}
+		S.detailReturnScroll = savedScroll or 0
+	end
+	S.detailQuest = {
+		id = questId,
+		mapID = mapID or (WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()),
+		status = status,
+	}
+	if m._subBars then
+		m._subBars.quests:Hide()
+		m._subBars.explore:Hide()
+		if m._subBars.professions then m._subBars.professions:Hide() end
+		m._subBars.settings:Hide()
+		if m._subBars.detail then m._subBars.detail:Show() end
+	end
+	H.layoutSubArea(false)
+	if m._listHolder then m._listHolder:Hide() end
+	if m._settingsHolder then m._settingsHolder:Hide() end
+	if m._detailHolder then m._detailHolder:Show() end
+	if m._scroll and m._scroll.SetVerticalScroll then m._scroll:SetVerticalScroll(0) end
+	hideHoverRegion()
+	refreshQuestDetailContent()
+	return true
+end
+
+closeInPanelQuestDetail = function()
+	local m = W.menu
+	if S.detailHistory and #S.detailHistory > 0 then
+		local prev = table.remove(S.detailHistory)
+		S.detailQuest = prev
+		if m and m._scroll and m._scroll.SetVerticalScroll then m._scroll:SetVerticalScroll(0) end
+		refreshQuestDetailContent()
+		return
+	end
+	S.detailQuest = nil
+	S.detailHistory = nil
+	if not m then return end
+	if m._detailHolder then m._detailHolder:Hide() end
+	if m._subBars then
+		if m._subBars.detail then m._subBars.detail:Hide() end
+		m._subBars.quests:SetShown((S.activeTab or "quests") == "quests")
+		m._subBars.explore:SetShown(S.activeTab == "explore")
+		if m._subBars.professions then m._subBars.professions:SetShown(S.activeTab == "professions") end
+		m._subBars.settings:SetShown(S.activeTab == "settings")
+	end
+	H.layoutSubArea((S.activeTab or "quests") == "quests")
+	if m._listHolder then m._listHolder:SetShown(S.activeTab ~= "settings") end
+	if m._settingsHolder then m._settingsHolder:SetShown(S.activeTab == "settings") end
+	updateMenuContent()
+	if S.detailReturnScroll and S.detailReturnScroll > 0 and m._scroll and m._scroll.SetVerticalScroll then
+		m._scroll:SetVerticalScroll(S.detailReturnScroll)
+	end
+	S.detailReturnScroll = nil
+end
+
+local function buildQuestDetailHolder(parent)
+	local d = CreateFrame("Frame", nil, parent)
+	d:SetPoint("TOPLEFT", parent, "TOPLEFT", 2, 0)
+	d:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -2, 0)
+	d:SetHeight(240)
+	d:Hide()
+	d._chainRows = {}
+
+	local ico = d:CreateTexture(nil, "ARTWORK")
+	ico:SetSize(18, 18)
+	ico:SetPoint("TOPLEFT", 2, -4)
+	d._icon = ico
+
+	local title = makeText(d, 13, FONT, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	title:SetPoint("TOPLEFT", 24, -4)
+	title:SetPoint("TOPRIGHT", -4, -4)
+	title:SetJustifyH("LEFT")
+	if title.SetWordWrap then title:SetWordWrap(true) end
+	d._title = title
+
+	local meta = makeText(d, 10, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+	meta:SetPoint("TOPLEFT", 4, -26)
+	meta:SetPoint("TOPRIGHT", -4, -26)
+	meta:SetJustifyH("LEFT")
+	d._meta = meta
+
+	makeQuestLogDivider(d, -42)
+
+	local function makeDetailFS(size, r, g, b)
+		local fs = makeText(d, size, FONT, r, g, b)
+		fs:SetJustifyH("LEFT")
+		if fs.SetWordWrap then fs:SetWordWrap(true) end
+		fs:Hide()
+		return fs
+	end
+
+	d._descHeader = makeDetailFS(11, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	d._descText   = makeDetailFS(11, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+	d._rewHeader  = makeDetailFS(11, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	d._rewText    = makeDetailFS(11, 1, 1, 1)
+	d._locHeader  = makeDetailFS(11, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	d._locText    = makeDetailFS(11, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+	d._chainHeader = makeDetailFS(11, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+
+	local finBtn = makeCamelotButton(d, 132, 20, L("Teslime Git", "Guide to Turn-in"), function()
+		if d._finishLoc then
+			Core.setWaypoint(d._finishLoc.mapID, d._finishLoc.nx, d._finishLoc.ny, d._finishLabel, nil)
+			if WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame.SetMapID
+				and d._finishLoc.mapID ~= WorldMapFrame:GetMapID() then
+				WorldMapFrame:SetMapID(d._finishLoc.mapID)
+			end
+		end
+	end)
+	finBtn:Hide()
+	d._finishBtn = finBtn
+
+	return d
+end
+
+local function refreshSettingsContent()
+	local m = W.menu
+	local s = m and m._settingsHolder
+	if not s or not ns.db then return end
+	m._emptyText:Hide()
+	for i = 1, #s._checks do
+		local cb = s._checks[i]
+		cb:SetChecked(ns.db[cb._key] == true)
+	end
+	for i = 1, #s._swatches do
+		local sw = s._swatches[i]
+		local active = ns.db.tintPreset == sw._preset
+		if sw._glow then sw._glow:SetShown(active) end
+		if sw._label then
+			if active then sw._label:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
+			else sw._label:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3]) end
+		end
+	end
+	if s._iconBtns then
+		local curIcon = ns.db.discoveryIcon or "logo"
+		for i = 1, #s._iconBtns do
+			local ib = s._iconBtns[i]
+			local active = curIcon == ib._iconKey
+			if ib._glow then ib._glow:SetShown(active) end
+			if ib._label then
+				if active then ib._label:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
+				else ib._label:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3]) end
+			end
+		end
+	end
+	if s._scaleText then
+		s._scaleText:SetText(string.format("%d%%", math.floor((ns.db.mapScale or 1) * 100 + 0.5)))
+	end
+	if s._infoScaleText then
+		s._infoScaleText:SetText(string.format("%d%%", math.floor((ns.db.infoBarScale or 1) * 100 + 0.5)))
+	end
+	if s._lettersBtn then
+		setCamelotButtonText(s._lettersBtn, ns.realLetters
+			and L("Harf: Gerçek", "Letters: TR")
+			or L("Harf: s g i", "Letters: ASCII"))
+	end
+	m._scrollChild:SetHeight(s._contentH or 380)
+	m._syncScrollBar()
+end
+
+updateMenuContent = function()
+	local mapID = WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+	if not S.hoverZoneID then
+		updateZoneInfoBar(mapID, false)
+	end
+
+	if W.mapBtn and W.mapBtn._activeGlow then
+		W.mapBtn._activeGlow:SetShown(W.menu and W.menu:IsShown() or false)
+	end
+
+	local m = W.menu
+	if not m or not m:IsShown() then return end
+
+	local analysis = mapID and Core.getZoneAnalysis(mapID) or nil
+	local qSum = mapID and Core.getZoneQuestSummary(mapID) or nil
+	local info = mapID and Core.getZoneInfo(mapID) or nil
+	local minL, maxL = Core.getZoneLevels(mapID)
+
+	-- Sync scrollChild width to actual visible scroll width
+	local sw = m._scroll and m._scroll.GetWidth and num(m._scroll:GetWidth())
+	if sw and sw > 120 and sw < 600 then
+		m._scrollChild:SetWidth(sw - 2)
+	else
+		m._scrollChild:SetWidth(288)
+	end
+
+	local tab = S.activeTab or (Core.hasQuestTracker() and "quests" or "explore")
+	local myProfs = (tab == "professions") and Core.getPlayerProfessions() or nil
+
+	-- Top Blizzard count capsule (exact match to Blizzard's "Quests: 40/40" Quest Log counter!)
+	if m._countText then
+		local curQ, maxQ = Core.getQuestLogCounts()
+		m._countText:SetText(string.format("|cffffd100%s|r |cffffffff%d/%d|r", T(L("Görev:", "Quests:")), curQ, maxQ))
+	end
+
+	-- Sculpted Zone Header inside the well (mirrors "Stranglethorn Vale" header in QuestMapFrame)
+	if tab == "professions" then
+		m._zoneTitle:SetText(T(L("Meslekler (150 Kitap & 225+)", "Professions (150 Books & 225+)")))
+		m._zoneLevel:SetText(T(ns.db and ns.db.onlyMyProfessions and L("Bende", "Mine") or L("Tümü", "All")))
+		m._zoneLevel:SetTextColor(ns.db and ns.db.onlyMyProfessions and GREEN_RGB[1] or C_TITLE[1],
+			ns.db and ns.db.onlyMyProfessions and GREEN_RGB[2] or C_TITLE[2],
+			ns.db and ns.db.onlyMyProfessions and GREEN_RGB[3] or C_TITLE[3])
+
+		local pSummary = {}
+		if myProfs and ns.PROF_META then
+			for pk, pInfo in pairs(myProfs) do
+				local pm = ns.PROF_META[pk]
+				if pm then
+					pSummary[#pSummary + 1] = {
+						name = L(pm.tr, pm.en),
+						text = string.format("|cffedd9ad%s|r |cff47e66b%d|r", T(L(pm.tr, pm.en)), pInfo.rank),
+					}
+				end
+			end
+			table.sort(pSummary, function(a, b) return a.name < b.name end)
+		end
+		if #pSummary > 0 then
+			local pOut = {}
+			for i = 1, #pSummary do pOut[i] = pSummary[i].text end
+			m._metaLine:SetText(table.concat(pOut, "  |cff8f8275|||r  "))
+			m._metaLine:SetTextColor(1, 1, 1)
+		else
+			m._metaLine:SetText(T(L("Öğrenilmiş 150/225 meslek bulunamadı.", "No learned 150/225 professions detected.")))
+			m._metaLine:SetTextColor(C_MUTED[1], C_MUTED[2], C_MUTED[3])
+		end
+	else
+		m._zoneTitle:SetText(T(mapID and Core.getMapName(mapID) or "Azeroth"))
+		if minL and maxL then
+			local r, g, b = Explore.levelColor(minL, maxL, Core.getPlayerLevel())
+			local lv = (minL == maxL) and tostring(minL) or (minL .. "-" .. maxL)
+			m._zoneLevel:SetText("Lv " .. lv)
+			m._zoneLevel:SetTextColor(r, g, b)
+		else
+			m._zoneLevel:SetText("")
+		end
+
+		local metaParts = {}
+		if info and info.fishMin then
+			local skill = Core.getPlayerFishingSkill()
+			local r, g, b = Explore.fishingColor(info.fishMin, info.fishMax, skill)
+			metaParts[#metaParts + 1] = string.format("%s %s%d (%d)|r", FISH_ICON_TAG, rgbHex(r, g, b), info.fishMin, info.fishMax or info.fishMin)
+		end
+		if qSum then
+			local qr, qg, qb = Explore.questProgressColor(qSum.completed, qSum.total)
+			metaParts[#metaParts + 1] = string.format("%s %s%d/%d (%d%%)|r", QUEST_ICON_TAG, rgbHex(qr, qg, qb), qSum.completed, qSum.total, qSum.percent)
+		end
+		if analysis then
+			local hex = (analysis.remaining == 0) and "|cff47e66b" or "|cffffd140"
+			metaParts[#metaParts + 1] = string.format("%s %s%d/%d (%d%%)|r", H.getDiscoveryIconTag(13), hex, analysis.explored, analysis.total, analysis.percent)
+		end
+		if #metaParts > 0 then
+			m._metaLine:SetText(table.concat(metaParts, "  |cff8f8275|||r  "))
+			m._metaLine:SetTextColor(1, 1, 1)
+		else
+			local summary = Core.getWorldSummary()
+			if summary then
+				m._metaLine:SetText(T(string.format(
+					L("Azeroth: %d/%d (%%%d) | %d/%d bölge", "Azeroth: %d/%d (%d%%) | %d/%d zones"),
+					summary.explored, summary.total, summary.percent, summary.doneZones, summary.totalZones
+				)))
+			else
+				m._metaLine:SetText(T(L("Bölge seçerek görevleri ve keşfi incele.", "Select a zone to inspect quests & exploration.")))
+			end
+			m._metaLine:SetTextColor(C_MUTED[1], C_MUTED[2], C_MUTED[3])
+		end
+	end
+
+	if m._tabs then
+		setCamelotButtonText(m._tabs.quests, qSum
+			and string.format(L("Görev (%d)", "Quests (%d)"), qSum.remaining)
+			or L("Görevler", "Quests"))
+		setCamelotButtonText(m._tabs.explore, analysis
+			and string.format(L("Keşif (%d)", "Explore (%d)"), analysis.remaining)
+			or L("Keşif", "Explore"))
+	end
+
+	if S.detailQuest and m._detailHolder and m._detailHolder:IsShown() then
+		refreshQuestDetailContent()
+	elseif tab == "quests" then
+		refreshQuestsList(mapID, qSum)
+	elseif tab == "explore" then
+		refreshExploreList(mapID, analysis)
+	elseif tab == "professions" then
+		H.refreshProfessionsList(mapID, myProfs)
+	else
+		refreshSettingsContent()
+	end
+end
+
+local function buildTopToolbar(m)
+	local bar = CreateFrame("Frame", nil, m)
+	bar:SetPoint("TOPLEFT", m, "TOPLEFT", 6, -3)
+	bar:SetPoint("TOPRIGHT", m, "TOPRIGHT", -4, -3)
+	bar:SetHeight(22)
+
+	-- 3. Native Blizzard Settings Gear button (exact same far-right slot as QuestMapFrame's gear!)
+	local gear = CreateFrame("Button", nil, bar)
+	gear:SetSize(22, 22)
+	gear:SetPoint("RIGHT", bar, "RIGHT", 0, 0)
+	gear:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	local gTex = gear:CreateTexture(nil, "ARTWORK")
+	gTex:SetPoint("CENTER")
+	gTex:SetSize(19, 19)
+	if not (atlasExists("questlog-icon-setting") and setAtlas(gTex, "questlog-icon-setting", false)) then
+		gTex:SetTexture("Interface\\Buttons\\UI-OptionsButton")
+	end
+	local gHl = gear:CreateTexture(nil, "HIGHLIGHT")
+	gHl:SetAllPoints(gTex)
+	gHl:SetTexture(WHITE)
+	gHl:SetVertexColor(1, 0.85, 0.4, 0.25)
+	gHl:SetBlendMode("ADD")
+	gear:SetScript("OnClick", function(_, btn)
+		if btn == "RightButton" then
+			m:Hide()
+		else
+			setActiveTab((S.activeTab == "settings") and (Core.hasQuestTracker() and "quests" or "explore") or "settings")
+		end
+	end)
+	gear:SetScript("OnEnter", function(self)
+		if not GameTooltip then return end
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+		GameTooltip:ClearLines()
+		GameTooltip:AddLine(T(L("Map Forever Ayarları", "Map Forever Settings")), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		GameTooltip:AddLine(T(L("Sol tık: Ayarlar | Sağ tık: Blizzard Görev Günlüğü", "Left-click: Settings | Right-click: Blizzard Quest Log")), C_PARCH[1], C_PARCH[2], C_PARCH[3])
+		GameTooltip:Show()
+	end)
+	gear:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
+	-- 2. Native Blizzard Quest Log count capsule (exact 22px octagonal frame matching "Quests: 40/40"!)
+	local cnt = CreateFrame("Button", nil, bar)
+	cnt:SetSize(104, 22)
+	cnt:SetPoint("RIGHT", gear, "LEFT", -3, 0)
+
+	local cBg = cnt:CreateTexture(nil, "BACKGROUND", nil, -1)
+	cBg:SetPoint("TOPLEFT", 3, -2)
+	cBg:SetPoint("BOTTOMRIGHT", -3, 2)
+	cBg:SetTexture(WHITE)
+	cBg:SetVertexColor(0.04, 0.03, 0.02, 0.78)
+
+	local cL = cnt:CreateTexture(nil, "BORDER")
+	local cR = cnt:CreateTexture(nil, "BORDER")
+	local cC = cnt:CreateTexture(nil, "BORDER")
+
+	local cHl = cnt:CreateTexture(nil, "HIGHLIGHT")
+	cHl:SetPoint("TOPLEFT", 3, -2)
+	cHl:SetPoint("BOTTOMRIGHT", -3, 2)
+	cHl:SetTexture(WHITE)
+	cHl:SetVertexColor(1, 0.85, 0.45, 0.14)
+	cHl:SetBlendMode("ADD")
+
+	local cText = makeText(cnt, 12, FONT, 1, 1, 1)
+	cText:SetPoint("CENTER", 0, 0)
+	m._countText = cText
+	m._countBtn = cnt
+
+	cnt:SetScript("OnClick", function()
+		m:Hide()
+	end)
+	cnt:SetScript("OnEnter", function(self)
+		if not GameTooltip then return end
+		local curQ, maxQ = Core.getQuestLogCounts()
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+		GameTooltip:ClearLines()
+		GameTooltip:AddLine(T(string.format(L("Görev Günlüğü: %d/%d", "Quest Log: %d/%d"), curQ, maxQ)), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		GameTooltip:AddLine(T(L("Tıkla: Blizzard Görev Günlüğüne geç (Esc)", "Click: Switch to Blizzard Quest Log (Esc)")), C_PARCH[1], C_PARCH[2], C_PARCH[3])
+		GameTooltip:Show()
+	end)
+	cnt:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
+	-- 1. Native Blizzard SearchBoxTemplate (22px tall, stretches cleanly right up to the count capsule!)
+	local eb = nil
+	if hasQuestLogArt() then
+		local ok, box = pcall(CreateFrame, "EditBox", nil, bar, "SearchBoxTemplate")
+		if ok and box then
+			eb = box
+			eb:SetHeight(22)
+			eb:SetPoint("LEFT", bar, "LEFT", 6, 0)
+			eb:SetPoint("RIGHT", cnt, "LEFT", -6, 0)
+			eb:SetAutoFocus(false)
+			if eb.SetMaxLetters then eb:SetMaxLetters(48) end
+			if eb.HookScript then
+				eb:HookScript("OnTextChanged", function(self)
+					S.searchQuery = self:GetText() or ""
+					updateMenuContent()
+				end)
+				eb:HookScript("OnEscapePressed", function(self) self:ClearFocus() end)
+				eb:HookScript("OnEnterPressed", function(self) self:ClearFocus() end)
+			end
+		end
+	end
+	if not eb then
+		local wrap = CreateFrame("Frame", nil, bar, BD)
+		wrap:SetHeight(22)
+		wrap:SetPoint("LEFT", bar, "LEFT", 4, 0)
+		wrap:SetPoint("RIGHT", cnt, "LEFT", -4, 0)
+		styleTranslucentPill(wrap)
+		eb = CreateFrame("EditBox", nil, wrap)
+		eb:SetPoint("TOPLEFT", 6, -2)
+		eb:SetPoint("BOTTOMRIGHT", -6, 2)
+		eb:SetFont(H.getUiFont(), 12, "")
+		eb:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
+		eb:SetAutoFocus(false)
+		local ph = makeText(wrap, 11, FONT, C_MUTED[1], C_MUTED[2], C_MUTED[3])
+		ph:SetPoint("LEFT", 6, 0)
+		eb._placeholder = ph
+		eb:SetScript("OnTextChanged", function(self)
+			local t = self:GetText() or ""
+			S.searchQuery = t
+			ph:SetShown(t == "")
+			updateMenuContent()
+		end)
+		eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+		eb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	end
+	m._searchBox = eb
+
+	-- Copy the exact 3-slice beveled border from Blizzard's SearchBoxTemplate so Görev: 40/40 matches Quests: 40/40 pixel-for-pixel!
+	local function applyBoxPiece(dst, src, fallbackAtlas)
+		if src and (type(src) == "table" or type(src) == "userdata") then
+			if src.GetAtlas then
+				local okA, a = pcall(src.GetAtlas, src)
+				if okA and type(a) == "string" and a ~= "" and setAtlas(dst, a, false) then
+					return true
+				end
+			end
+			if src.GetTexture and src.GetTexCoord then
+				local okT, tex = pcall(src.GetTexture, src)
+				local okC, ulx, uly, llx, lly, urx, ury, lrx, lry = pcall(src.GetTexCoord, src)
+				if okT and tex and okC and type(ulx) == "number" then
+					dst:SetTexture(tex)
+					if dst.SetTexCoord then dst:SetTexCoord(ulx, uly, llx, lly, urx, ury, lrx, lry) end
+					return true
+				end
+			end
+		end
+		if fallbackAtlas and atlasExists(fallbackAtlas) then
+			return setAtlas(dst, fallbackAtlas, false)
+		end
+		return false
+	end
+
+	local srcL = eb and (type(eb.Left) == "table" or type(eb.Left) == "userdata") and eb.Left or nil
+	local srcM = eb and (type(eb.Middle) == "table" or type(eb.Middle) == "userdata") and eb.Middle or nil
+	local srcR = eb and (type(eb.Right) == "table" or type(eb.Right) == "userdata") and eb.Right or nil
+	local okL = applyBoxPiece(cL, srcL, "common-search-border-left")
+	local okM = applyBoxPiece(cC, srcM, "common-search-border-middle")
+	local okR = applyBoxPiece(cR, srcR, "common-search-border-right")
+
+	if okL and okM and okR then
+		local capW = (srcL and srcL.GetWidth and num(srcL:GetWidth())) or 8
+		if capW < 5 or capW > 14 then capW = 8 end
+		cL:SetPoint("LEFT", cnt, "LEFT", 0, 0)
+		cL:SetSize(capW, 22)
+		cR:SetPoint("RIGHT", cnt, "RIGHT", 0, 0)
+		cR:SetSize(capW, 22)
+		cC:SetPoint("LEFT", cL, "RIGHT", 0, 0)
+		cC:SetPoint("RIGHT", cR, "LEFT", 0, 0)
+		cC:SetHeight(22)
+	else
+		-- Crisp 1px antique bronze border fallback (e.g. Classic Era)
+		cL:Hide(); cC:Hide(); cR:Hide()
+		local lines = edgeLines(cnt, 0, 1)
+		for i = 1, 4 do
+			lines[i]:SetVertexColor(C_BRONZE3[1], C_BRONZE3[2], C_BRONZE3[3], 0.85)
+		end
+	end
+end
+
+local function buildSettingsHolder(parent)
+	local s = CreateFrame("Frame", nil, parent)
+	s:SetPoint("TOPLEFT", parent, "TOPLEFT", 2, 0)
+	s:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -2, 0)
+	s:Hide()
+	s._checks = {}
+	s._swatches = {}
+	s._iconBtns = {}
+
+	local y = -4
+	local function addHeader(text)
+		local fs = makeText(s, 11, FONT, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		fs:SetPoint("TOPLEFT", s, "TOPLEFT", 2, y)
+		fs:SetText(T(text))
+		makeQuestLogDivider(s, y - 14)
+		y = y - 22
+	end
+
+	local function addCheck(key, labelText, affectsFog)
+		local cb = makeCamelotCheck(s, labelText, function(self)
+			if not ns.db then return end
+			ns.db[key] = self:GetChecked() and true or false
+			if key == "onlyMyProfessions" then
+				if ns.db.onlyMyProfessions and S.profFilter == "all" then
+					S.profFilter = "mine"
+				elseif not ns.db.onlyMyProfessions and S.profFilter == "mine" then
+					S.profFilter = "all"
+				end
+			end
+			if affectsFog then Core.refreshFog() end
+			UI.refreshAll()
+		end)
+		cb:SetPoint("TOPLEFT", 2, y)
+		cb._key = key
+		s._checks[#s._checks + 1] = cb
+		y = y - 23
+	end
+
+	addHeader(L("Keşif & Harita Sisi", "Exploration & Fog of War"))
+	addCheck("showDiscovery",    L("Keşif Noktaları (Harita Açma)", "Discovery Points (Explore Pins)"))
+	addCheck("showExploredPins", L("Açılmış Noktaları da Göster", "Also Show Explored Points"))
+	addCheck("showRegionHover",  L("Üzerine Gelince Alanı Vurgula", "Highlight Area on Hover"))
+	addCheck("autoNextWaypoint", L("Otomatik Sıradaki Keşif Turu", "Auto-Next Explorer Tour"))
+	addCheck("revealFog",        L("Harita Sisini Kaldır", "Reveal Unexplored Fog"), true)
+	addCheck("tintFog",          L("Açılmamış Alanı Tonla", "Tint Unexplored Areas"), true)
+
+	-- Sculpted Camelot color preset chips (zero flat rectangles!)
+	local sx = 2
+	for j = 1, #ns.TINT_ORDER do
+		local pk = ns.TINT_ORDER[j]
+		local preset = ns.TINT_PRESETS[pk]
+		local sw = makeCamelotButton(s, 52, 20, L(preset.tr, preset.en), function()
+			if not ns.db then return end
+			ns.db.tintPreset = pk
+			ns.db.tintFog = (pk ~= "none")
+			Core.refreshFog()
+			UI.refreshAll()
+		end)
+		sw:SetPoint("TOPLEFT", sx, y - 2)
+		sw._preset = pk
+		local dot = sw:CreateTexture(nil, "OVERLAY")
+		dot:SetSize(6, 6)
+		dot:SetPoint("LEFT", 5, 0)
+		dot:SetTexture(WHITE)
+		dot:SetVertexColor(preset.r, preset.g, preset.b, 1)
+		if sw._label then
+			sw._labelOffX = 4
+			sw._label:SetPoint("CENTER", 4, 0)
+		end
+		local gl = sw:CreateTexture(nil, "OVERLAY")
+		gl:SetPoint("BOTTOMLEFT", 4, 1)
+		gl:SetPoint("BOTTOMRIGHT", -4, 1)
+		gl:SetHeight(2)
+		gl:SetTexture(WHITE)
+		gl:SetVertexColor(C_TITLE[1], C_TITLE[2], C_TITLE[3], 0.95)
+		gl:Hide()
+		sw._glow = gl
+		s._swatches[#s._swatches + 1] = sw
+		sx = sx + 56
+	end
+	y = y - 28
+
+	local iconLbl = makeText(s, 11, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+	iconLbl:SetPoint("TOPLEFT", 2, y)
+	iconLbl:SetText(T(L("Keşif İkonu:", "Discovery Icon:")))
+	y = y - 16
+
+	local ix = 2
+	for j = 1, #ns.DISCOVERY_ICON_ORDER do
+		local ik = ns.DISCOVERY_ICON_ORDER[j]
+		local ic = ns.DISCOVERY_ICONS[ik]
+		local ib = makeCamelotButton(s, 66, 22, L(ic.tr, ic.en), function()
+			if not ns.db then return end
+			ns.db.discoveryIcon = ik
+			UI.refreshAll()
+		end)
+		ib:SetPoint("TOPLEFT", ix, y - 2)
+		ib._iconKey = ik
+		local ico = ib:CreateTexture(nil, "OVERLAY")
+		ico:SetSize(14, 14)
+		ico:SetPoint("LEFT", 4, 0)
+		ico:SetTexture(ic.tex)
+		ico:SetVertexColor(ic.r, ic.g, ic.b, 1)
+		ib._preview = ico
+		if ib._label then
+			ib._labelOffX = 8
+			ib._label:SetPoint("CENTER", 8, 0)
+			if ib._label.SetFont then
+				ib._label:SetFont(H.getUiFont(), 10, "")
+			end
+			for ti = #Pools.texts, 1, -1 do
+				if Pools.texts[ti].fs == ib._label then
+					Pools.texts[ti].size = 10
+					break
+				end
+			end
+		elseif ib.GetFontString then
+			local fs = ib:GetFontString()
+			if fs then
+				fs:ClearAllPoints()
+				fs:SetPoint("LEFT", ico, "RIGHT", 2, 0)
+			end
+		end
+		local gl = ib:CreateTexture(nil, "OVERLAY")
+		gl:SetPoint("BOTTOMLEFT", 4, 1)
+		gl:SetPoint("BOTTOMRIGHT", -4, 1)
+		gl:SetHeight(2)
+		gl:SetTexture(WHITE)
+		gl:SetVertexColor(C_TITLE[1], C_TITLE[2], C_TITLE[3], 0.95)
+		gl:Hide()
+		ib._glow = gl
+		if ib.HookScript then
+			ib:HookScript("OnLeave", function(self)
+				if not self._label then return end
+				local cur = (ns.db and ns.db.discoveryIcon) or "logo"
+				if cur == self._iconKey then
+					self._label:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
+				else
+					self._label:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
+				end
+			end)
+		end
+		s._iconBtns[#s._iconBtns + 1] = ib
+		ix = ix + 70
+	end
+	y = y - 34
+
+	addHeader(L("Harita & Pusula", "Map & Compass"))
+	addCheck("openPanelWithMap",            L("Harita Açılınca Map Forever Paneli Gelsin", "Open Map Forever Panel with World Map"))
+	addCheck("hideLowLevelQuests",          L("Düşük Seviye (Gri) Görevleri Gizle", "Hide Low-Level (Gray) Quests"))
+	addCheck("showZoneInfoBar",             L("Bölge Bilgi Çubuğu (Lvl / Balık / Görev)", "Zone Info Bar (Lvl / Fishing / Quests)"))
+	addCheck("showProfessions",             L("Meslek Eğitmenleri (225+) & Uzman Kitaplar", "Artisan Trainers (225+) & Expert Books"))
+	addCheck("onlyMyProfessions",           L("Sadece Bende Olan Meslekler (150/225)", "Only My Learned Professions (150/225)"))
+	addCheck("showOtherFactionProfessions", L("Karşı Taraf Meslek NPC'lerini de Göster", "Show Opposite Faction Profession NPCs"))
+	addCheck("showMinimapPins",             L("Minimap'te Pinleri Göster (Meslek & Keşif)", "Show Pins on Minimap (Prof & Explore)"))
+	addCheck("showDungeons",                L("Zindan ve Raid Girişleri", "Dungeon & Raid Entrances"))
+	addCheck("showTrackerHUD",              L("3D Navigasyon Oku (Pusula)", "3D Navigation Arrow HUD"))
+	addCheck("hideHudInCombat",             L("Savaşta Navigasyon Okunu Gizle", "Hide Navigation Arrow in Combat"))
+	addCheck("autoClearOnArrival",          L("Hedefe Gelince Ok ve Pini Otomatik Kaldır", "Auto-Clear Arrow & Pin on Arrival"))
+	addCheck("rightClickQuestNav",          L("Haritada Görevlere Sağ Tık Navigasyon", "Right-Click Map Quests to Navigate"))
+	addCheck("trackCorpse",                 L("Ölünce Cesedi Göster", "Track Corpse on Death"))
+	if ns.isClassicEra then
+		addCheck("showFlights",             L("Uçuş Noktaları (Flight Master)", "Flight Masters"))
+		addCheck("showOtherFactionFlights", L("Karşı Taraf Uçuşlarını da Göster", "Opposite Faction Flights"))
+		addCheck("showCoords",              L("Koordinat Çubuğu", "Coordinates Bar"))
+		addCheck("fadeWhileMoving",         L("Hareket Ederken Şeffaflaş", "Fade Map While Moving"))
+	end
+	y = y - 6
+
+	addHeader(L("Görünüm & Araçlar", "Appearance & Tools"))
+	local scLabel = makeText(s, 11, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+	scLabel:SetPoint("TOPLEFT", 2, y - 4)
+	scLabel:SetText(T(L("Harita Ölçeği:", "Map Scale:")))
+
+	local minusBtn = makeCamelotButton(s, 22, 20, "-", function()
+		if not ns.db then return end
+		ns.db.mapScale = math.max(0.7, math.floor(((ns.db.mapScale or 1) - 0.05) * 100 + 0.5) / 100)
+		UI.applyMapScale()
+		updateMenuContent()
+	end)
+	minusBtn:SetPoint("LEFT", scLabel, "RIGHT", 6, 0)
+
+	local scText = makeText(s, 11, NUM_FONT, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	scText:SetPoint("LEFT", minusBtn, "RIGHT", 4, 0)
+	scText:SetWidth(36)
+	scText:SetJustifyH("CENTER")
+	scText:SetText("100%")
+	s._scaleText = scText
+
+	local plusBtn = makeCamelotButton(s, 22, 20, "+", function()
+		if not ns.db then return end
+		ns.db.mapScale = math.min(1.3, math.floor(((ns.db.mapScale or 1) + 0.05) * 100 + 0.5) / 100)
+		UI.applyMapScale()
+		updateMenuContent()
+	end)
+	plusBtn:SetPoint("LEFT", scText, "RIGHT", 4, 0)
+
+	local resetBtn = makeCamelotButton(s, 86, 20, L("Sıfırla", "Reset"), function()
+		if not ns.db then return end
+		ns.db.mapScale = 1.0
+		ns.db.infoBarScale = 1.0
+		ns.db.infoBarOffset = nil
+		ns.db.hudPoint = nil
+		UI.applyMapScale()
+		UI.resetHudPosition()
+		UI.resetInfoBarPosition()
+		Core.print(L("Harita ölçeği ve konumlar sıfırlandı.", "Map scale and positions reset."))
+		updateMenuContent()
+	end)
+	resetBtn:SetPoint("TOPRIGHT", s, "TOPRIGHT", -2, y)
+	y = y - 26
+
+	local ibLabel = makeText(s, 11, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+	ibLabel:SetPoint("TOPLEFT", 2, y - 4)
+	ibLabel:SetText(T(L("Bilgi Çubuğu:", "Info Bar:")))
+
+	local ibMinus = makeCamelotButton(s, 22, 20, "-", function()
+		if not ns.db then return end
+		ns.db.infoBarScale = math.max(0.70, math.floor(((ns.db.infoBarScale or 1) - 0.05) * 100 + 0.5) / 100)
+		positionZoneInfoBar()
+		updateMenuContent()
+	end)
+	ibMinus:SetPoint("LEFT", ibLabel, "RIGHT", 6, 0)
+	s._infoScaleMinus = ibMinus
+
+	local ibText = makeText(s, 11, NUM_FONT, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	ibText:SetPoint("LEFT", ibMinus, "RIGHT", 4, 0)
+	ibText:SetWidth(36)
+	ibText:SetJustifyH("CENTER")
+	ibText:SetText("100%")
+	s._infoScaleText = ibText
+
+	local ibPlus = makeCamelotButton(s, 22, 20, "+", function()
+		if not ns.db then return end
+		ns.db.infoBarScale = math.min(1.40, math.floor(((ns.db.infoBarScale or 1) + 0.05) * 100 + 0.5) / 100)
+		positionZoneInfoBar()
+		updateMenuContent()
+	end)
+	ibPlus:SetPoint("LEFT", ibText, "RIGHT", 4, 0)
+	s._infoScalePlus = ibPlus
+	y = y - 28
+
+	local langBtn = makeCamelotButton(s, 88, 22, ns.lang == "tr" and "Dil: TR / EN" or "Lang: EN / TR", function()
+		Core.setLanguage(ns.lang == "tr" and "en" or "tr")
+	end)
+	langBtn:SetPoint("TOPLEFT", 2, y)
+
+	local lettersBtn = makeCamelotButton(s, 92, 22, L("Harf: s g i", "Letters: ASCII"), function()
+		if not ns.db then return end
+		ns.db.realLetters = not ns.db.realLetters
+		ns.realLetters = ns.db.realLetters
+		Core.print(ns.realLetters
+			and L("Gerçek Türkçe harfler (ş ğ ı): AÇIK", "Real Turkish letters: ON")
+			or L("Uyumlu Türkçe harfler (s g i): AÇIK", "Compatible Turkish letters (s g i): ON"))
+		UI.refreshAll()
+	end)
+	lettersBtn:SetPoint("LEFT", langBtn, "RIGHT", 6, 0)
+	s._lettersBtn = lettersBtn
+
+	local statusBtn = makeCamelotButton(s, 88, 22, L("Durum", "Status"), function()
+		Core.printZoneStatus()
+	end)
+	statusBtn:SetPoint("TOPRIGHT", s, "TOPRIGHT", -2, y)
+
+	s._contentH = math.abs(y) + 34
+	s:SetHeight(s._contentH)
+	return s
+end
+
+local function buildMenu()
+	if W.menu then return W.menu end
+
+	local m = CreateFrame("Frame", "MapForeverMenuFrame", WorldMapFrame or UIParent, BD)
+	m:SetSize(333, 506)
+	m:SetFrameStrata("HIGH")
+	m:SetClampedToScreen(true)
+	m:EnableMouse(true)
+	m:EnableMouseWheel(true)
+	m:SetScript("OnMouseWheel", function() end) -- prevents clicks/scrolls reaching QuestLog behind
+	styleCamelotWindow(m)
+	m:Hide()
+
+	-- Solid obsidian-stone backing fill (fully masks QuestLog underneath when docked without double border lines!)
+	local maskBg = m:CreateTexture(nil, "BACKGROUND", nil, -7)
+	maskBg:SetAllPoints(m)
+	maskBg:SetTexture(ROCK_BG, "REPEAT", "REPEAT")
+	maskBg:SetVertexColor(0.32, 0.28, 0.25, 1.0)
+	m._maskBg = maskBg
+
+	if UISpecialFrames then
+		tinsert(UISpecialFrames, "MapForeverMenuFrame")
+	end
+
+	m:HookScript("OnHide", function()
+		hideHoverRegion()
+		if m._searchBox and m._searchBox.ClearFocus then m._searchBox:ClearFocus() end
+		if W.mapBtn and W.mapBtn._activeGlow then W.mapBtn._activeGlow:Hide() end
+	end)
+
+	-- 1. Top Toolbar (exact Blizzard SearchBoxTemplate + Count Capsule + Settings Gear + Close!)
+	buildTopToolbar(m)
+
+	-- 2. Main Sculpted Blizzard QuestLog Well (leaves exact 18px right gutter for MinimalScrollBar)
+	local well = CreateFrame("Frame", nil, m)
+	well:SetPoint("TOPLEFT", m, "TOPLEFT", 5, -28)
+	well:SetPoint("BOTTOMRIGHT", m, "BOTTOMRIGHT", -20, 5)
+	m._well = well
+
+	local wellBg = well:CreateTexture(nil, "BACKGROUND")
+	wellBg:SetAllPoints(well)
+	if not (atlasExists("QuestLog-main-background") and setAtlas(wellBg, "QuestLog-main-background", false)) then
+		wellBg:SetTexture(WHITE)
+		wellBg:SetVertexColor(0.05, 0.04, 0.03, 0.92)
+	end
+
+	-- Sculpted Blizzard questlog-frame + filigree + bottom scroll fade overlay
+	local wellBorder = CreateFrame("Frame", nil, well)
+	wellBorder:SetAllPoints(well)
+	wellBorder:SetFrameLevel((well:GetFrameLevel() or 3060) + 15)
+	if atlasExists("questlog-frame") then
+		local qf = wellBorder:CreateTexture(nil, "BORDER")
+		qf:SetPoint("TOPLEFT", well, "TOPLEFT", -3, 3)
+		qf:SetPoint("BOTTOMRIGHT", well, "BOTTOMRIGHT", 3, -3)
+		setAtlas(qf, "questlog-frame", false)
+		if atlasExists("questlog-frame-filigree") then
+			local fil = wellBorder:CreateTexture(nil, "ARTWORK")
+			fil:SetPoint("TOP", well, "TOP", 0, 2)
+			setAtlas(fil, "questlog-frame-filigree", true)
+		end
+		if atlasExists("questlog-frame-gradient-bottom") then
+			local grad = wellBorder:CreateTexture(nil, "BACKGROUND")
+			grad:SetPoint("BOTTOMLEFT", well, "BOTTOMLEFT", 2, 2)
+			grad:SetPoint("BOTTOMRIGHT", well, "BOTTOMRIGHT", -2, 2)
+			grad:SetHeight(24)
+			setAtlas(grad, "questlog-frame-gradient-bottom", false)
+		end
+	end
+	m._wellBorder = wellBorder
+
+	-- 3. Borderless Native Blizzard Navigation Tabs inside top of Well (clear of top filigree!)
+	local nav = CreateFrame("Frame", nil, well)
+	nav:SetPoint("TOPLEFT", well, "TOPLEFT", 6, -8)
+	nav:SetPoint("TOPRIGHT", well, "TOPRIGHT", -6, -8)
+	nav:SetHeight(22)
+
+	local tQuests = makeNativeTextTab(nav, L("Görevler", "Quests"), 11, function() setActiveTab("quests") end)
+	tQuests:SetPoint("TOPLEFT", 0, 0)
+	tQuests:SetWidth(86)
+
+	local tExplore = makeNativeTextTab(nav, L("Keşif", "Explore"), 11, function() setActiveTab("explore") end)
+	tExplore:SetPoint("LEFT", tQuests, "RIGHT", 2, 0)
+	tExplore:SetWidth(76)
+
+	local tProf = makeNativeTextTab(nav, L("Meslek", "Profs"), 11, function() setActiveTab("professions") end)
+	tProf:SetPoint("LEFT", tExplore, "RIGHT", 2, 0)
+	tProf:SetWidth(64)
+
+	local tSettings = makeNativeTextTab(nav, L("Ayarlar", "Settings"), 11, function() setActiveTab("settings") end)
+	tSettings:SetPoint("LEFT", tProf, "RIGHT", 2, 0)
+	tSettings:SetPoint("RIGHT", nav, "RIGHT", 0, 0)
+	m._tabs = { quests = tQuests, explore = tExplore, professions = tProf, settings = tSettings }
+
+	makeQuestLogDivider(well, -29)
+
+	-- 4. Sculpted Zone Header Band (mirrors Blizzard's "Stranglethorn Vale" header!)
+	local hdr = CreateFrame("Frame", nil, well)
+	hdr:SetPoint("TOPLEFT", well, "TOPLEFT", 6, -34)
+	hdr:SetPoint("TOPRIGHT", well, "TOPRIGHT", -6, -34)
+	hdr:SetHeight(34)
+	if atlasExists("StoryHeader-BG") then
+		local hbg = hdr:CreateTexture(nil, "BACKGROUND")
+		hbg:SetPoint("TOPLEFT", -2, 2)
+		hbg:SetPoint("BOTTOMRIGHT", 2, -1)
+		setAtlas(hbg, "StoryHeader-BG", false)
+		hbg:SetAlpha(0.35)
+	end
+
+	local zLvl = makeText(hdr, 11, FONT, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	zLvl:SetPoint("TOPRIGHT", -4, -3)
+	zLvl:SetJustifyH("RIGHT")
+	m._zoneLevel = zLvl
+
+	local zTitle = makeText(hdr, 13, FONT, 1, 0.96, 0.86)
+	zTitle:SetPoint("TOPLEFT", 4, -2)
+	zTitle:SetPoint("RIGHT", zLvl, "LEFT", -6, 0)
+	zTitle:SetJustifyH("LEFT")
+	if zTitle.SetWordWrap then zTitle:SetWordWrap(false) end
+	m._zoneTitle = zTitle
+
+	local metaLine = makeText(hdr, 11, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+	metaLine:SetPoint("BOTTOMLEFT", 4, 2)
+	metaLine:SetPoint("BOTTOMRIGHT", -4, 2)
+	metaLine:SetJustifyH("LEFT")
+	if metaLine.SetWordWrap then metaLine:SetWordWrap(false) end
+	m._metaLine = metaLine
+
+	-- 5. Contextual Sub-Bar (Quests inline filters / Explore action buttons / Settings banner)
+	local subHost = CreateFrame("Frame", nil, well)
+	subHost:SetPoint("TOPLEFT", well, "TOPLEFT", 6, -70)
+	subHost:SetPoint("TOPRIGHT", well, "TOPRIGHT", -6, -70)
+	subHost:SetHeight(24)
+
+	local qSub = CreateFrame("Frame", nil, subHost)
+	qSub:SetPoint("TOPLEFT", subHost, "TOPLEFT", 0, 0)
+	qSub:SetPoint("TOPRIGHT", subHost, "TOPRIGHT", 0, 0)
+	qSub:SetHeight(46)
+	local function setFlt(k)
+		S.questFilter = k
+		if m._scroll and m._scroll.SetVerticalScroll then m._scroll:SetVerticalScroll(0) end
+		updateMenuContent()
+	end
+	local fAll = makeNativeTextTab(qSub, L("Tümü", "All"), 10, function() setFlt("all") end)
+	fAll:SetPoint("TOPLEFT", 0, 0)
+	fAll:SetWidth(42)
+	local fAvail = makeNativeTextTab(qSub, L("Alınabilir", "Avail"), 10, function() setFlt("available") end)
+	fAvail:SetPoint("LEFT", fAll, "RIGHT", 2, 0)
+	fAvail:SetWidth(94)
+	local fActive = makeNativeTextTab(qSub, L("Aktif", "Active"), 10, function() setFlt("active") end)
+	fActive:SetPoint("LEFT", fAvail, "RIGHT", 2, 0)
+	fActive:SetWidth(66)
+	local fLocked = makeNativeTextTab(qSub, L("Ön Görev", "Chain"), 10, function() setFlt("locked") end)
+	fLocked:SetPoint("TOPLEFT", fActive, "TOPRIGHT", 2, 0)
+	fLocked:SetPoint("TOPRIGHT", qSub, "TOPRIGHT", 0, 0)
+	qSub._fltAll, qSub._fltAvail, qSub._fltActive, qSub._fltLocked = fAll, fAvail, fActive, fLocked
+
+	local hideLowCb = makeCamelotCheck(qSub, L("Düşük seviye görevleri gizle", "Hide low-level quests"), function(self)
+		if not ns.db then return end
+		ns.db.hideLowLevelQuests = self:GetChecked() and true or false
+		if m._scroll and m._scroll.SetVerticalScroll then m._scroll:SetVerticalScroll(0) end
+		UI.refreshAll()
+	end)
+	hideLowCb:SetPoint("TOPLEFT", qSub, "TOPLEFT", 2, -25)
+	qSub._hideLowCheck = hideLowCb
+
+	local lowCnt = makeText(qSub, 10, FONT, C_MUTED[1], C_MUTED[2], C_MUTED[3])
+	lowCnt:SetPoint("RIGHT", qSub, "RIGHT", -2, -11)
+	lowCnt:SetJustifyH("RIGHT")
+	lowCnt:Hide()
+	qSub._lowCountText = lowCnt
+
+	local eSub = CreateFrame("Frame", nil, subHost)
+	eSub:SetAllPoints(subHost)
+	eSub:Hide()
+	local guideBtn = makeCamelotButton(eSub, 178, 20, L("Sıradaki Noktaya Git", "Guide to Nearest"), function()
+		Core.guideNearest()
+	end)
+	guideBtn:SetPoint("LEFT", 2, 0)
+	local clearBtn = makeCamelotButton(eSub, 98, 20, L("Temizle", "Clear"), function()
+		Core.clearWaypoint()
+	end)
+	clearBtn:SetPoint("RIGHT", -2, 0)
+	eSub._clearBtn = clearBtn
+
+	local pSub = CreateFrame("Frame", nil, subHost)
+	pSub:SetAllPoints(subHost)
+	pSub:Hide()
+	local function setProfFlt(k)
+		S.profFilter = k
+		if ns.db then
+			if k == "mine" then
+				ns.db.onlyMyProfessions = true
+			elseif k == "all" then
+				ns.db.onlyMyProfessions = false
+			end
+		end
+		if m._scroll and m._scroll.SetVerticalScroll then m._scroll:SetVerticalScroll(0) end
+		UI.refreshAll()
+	end
+	local pMine = makeNativeTextTab(pSub, L("Bende Olanlar", "My Profs"), 10, function() setProfFlt("mine") end)
+	pMine:SetPoint("LEFT", 0, 0)
+	pMine:SetWidth(92)
+	local p150 = makeNativeTextTab(pSub, L("150 Kitap", "150 Book"), 10, function() setProfFlt("tier150") end)
+	p150:SetPoint("LEFT", pMine, "RIGHT", 2, 0)
+	p150:SetWidth(68)
+	local p225 = makeNativeTextTab(pSub, L("225+ Görev", "225+ Quest"), 10, function() setProfFlt("tier225") end)
+	p225:SetPoint("LEFT", p150, "RIGHT", 2, 0)
+	p225:SetWidth(76)
+	local pAll = makeNativeTextTab(pSub, L("Tümü", "All"), 10, function() setProfFlt("all") end)
+	pAll:SetPoint("LEFT", p225, "RIGHT", 2, 0)
+	pAll:SetPoint("RIGHT", pSub, "RIGHT", 0, 0)
+	pSub._fltMine, pSub._flt150, pSub._flt225, pSub._fltAll = pMine, p150, p225, pAll
+
+	local sSub = CreateFrame("Frame", nil, subHost)
+	sSub:SetAllPoints(subHost)
+	sSub:Hide()
+	local sTitle = makeText(sSub, 11, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+	sTitle:SetPoint("LEFT", 4, 0)
+	sTitle:SetText(T(L("Map Forever Ayarları", "Map Forever Settings") .. "  (v" .. ns.VERSION .. ")"))
+
+	local dSub = CreateFrame("Frame", nil, subHost)
+	dSub:SetAllPoints(subHost)
+	dSub:Hide()
+	local backBtn = makeCamelotButton(dSub, 78, 20, L("< Geri", "< Back"), function()
+		closeInPanelQuestDetail()
+	end)
+	backBtn:SetPoint("LEFT", 2, 0)
+	local navBtn = makeCamelotButton(dSub, 152, 20, L("Navigasyon Başlat", "Start Navigation"), function()
+		local dh = m._detailHolder
+		if dh and dh._navLoc then
+			Core.setWaypoint(dh._navLoc.mapID, dh._navLoc.nx, dh._navLoc.ny, dh._navLabel, nil)
+			if WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame.SetMapID
+				and dh._navLoc.mapID ~= WorldMapFrame:GetMapID() then
+				WorldMapFrame:SetMapID(dh._navLoc.mapID)
+			end
+		else
+			Core.print(L("Bu görevin haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "This quest has no static map start location (may start from an item/drop)."))
+		end
+	end)
+	navBtn:SetPoint("RIGHT", -2, 0)
+	dSub._backBtn = backBtn
+	dSub._navBtn = navBtn
+
+	m._subBars = { quests = qSub, explore = eSub, professions = pSub, settings = sSub, detail = dSub }
+	m._subDivider = makeQuestLogDivider(well, -95)
+
+	-- 6. Native ScrollFrame + Blizzard MinimalScrollBar (smooth pixel scrolling for all 3 tabs!)
+	local scroll = CreateFrame("ScrollFrame", nil, well)
+	scroll:SetPoint("TOPLEFT", well, "TOPLEFT", 6, -99)
+	scroll:SetPoint("BOTTOMRIGHT", well, "BOTTOMRIGHT", -6, 6)
+	local child = CreateFrame("Frame", nil, scroll)
+	child:SetSize(288, 360)
+	if scroll.SetScrollChild then scroll:SetScrollChild(child) end
+	m._scroll = scroll
+	m._scrollChild = child
+
+	local scrollBar, syncScrollBar = attachNativeScrollBar(scroll, m)
+	m._scrollBar = scrollBar
+	m._syncScrollBar = syncScrollBar
+
+	local listHolder = CreateFrame("Frame", nil, child)
+	listHolder:SetPoint("TOPLEFT", child, "TOPLEFT", 0, 0)
+	listHolder:SetPoint("TOPRIGHT", child, "TOPRIGHT", 0, 0)
+	listHolder:SetHeight(10)
+	m._listHolder = listHolder
+
+	local emptyText = makeText(well, 11, FONT, C_MUTED[1], C_MUTED[2], C_MUTED[3])
+	emptyText:SetPoint("CENTER", scroll, "CENTER", 0, 12)
+	emptyText:SetWidth(250)
+	emptyText:SetJustifyH("CENTER")
+	emptyText:Hide()
+	m._emptyText = emptyText
+
+	m._settingsHolder = buildSettingsHolder(child)
+	m._detailHolder = buildQuestDetailHolder(child)
+
+	W.menu = m
+	return m
+end
+
+local function positionMenu()
+	local m = W.menu
+	if not m then return end
+	m:ClearAllPoints()
+
+	local ql = WorldMapFrame and WorldMapFrame.QuestLog
+	local isMax = WorldMapFrame and WorldMapFrame.IsMaximized and WorldMapFrame:IsMaximized()
+	local parent = getCanvasContainer()
+	local docked = false
+
+	if not ns.isClassicEra and ql and ql.IsShown and ql:IsShown() and not isMax then
+		-- Dock 100% flush over Blizzard's right-hand Quest Log panel (0% map covered, zero taint!)
+		docked = true
+		m:SetFrameStrata("HIGH")
+		local qlLvl = (ql.GetFrameLevel and num(ql:GetFrameLevel())) or 20
+		local lvl = math.max(qlLvl + 30, 3050)
+		m:SetFrameLevel(lvl)
+		m:SetPoint("TOPLEFT", ql, "TOPLEFT", 0, 0)
+		m:SetPoint("BOTTOMRIGHT", ql, "BOTTOMRIGHT", 0, 0)
+	elseif parent and parent.IsVisible and parent:IsVisible() then
+		-- Never float outside WorldMapFrame! Dock cleanly inside the canvas container when QuestLog is collapsed or on Classic Era
+		m:SetFrameStrata("DIALOG")
+		m:SetFrameLevel(3050)
+		m:SetSize(338, 506)
+		m:SetPoint("TOPRIGHT", parent, "TOPRIGHT", ns.isClassicEra and -44 or -10, -8)
+	else
+		m:SetFrameStrata("DIALOG")
+		m:SetFrameLevel(3050)
+		m:SetSize(338, 506)
+		m:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+	end
+
+	local lvl = (m.GetFrameLevel and num(m:GetFrameLevel())) or 3050
+	if m._borderFrame then
+		m._borderFrame:SetFrameLevel(lvl + 18)
+		m._borderFrame:SetShown(not docked)
+	end
+	if m._wellBorder then
+		m._wellBorder:SetFrameLevel(lvl + 16)
+	end
+	m._isDocked = docked
+end
+
+function UI.openMenu(initialTab)
+	S.returnToMenu = nil
+	S.reopenWithQuestLog = nil
+	if WorldMapFrame and WorldMapFrame.IsShown and not WorldMapFrame:IsShown() and ToggleWorldMap then
+		pcall(ToggleWorldMap)
+	end
+	if not ns.isClassicEra and WorldMapFrame and WorldMapFrame.QuestLog and WorldMapFrame.QuestLog.IsShown
+		and not WorldMapFrame.QuestLog:IsShown()
+		and not (WorldMapFrame.IsMaximized and WorldMapFrame:IsMaximized())
+		and not (InCombatLockdown and InCombatLockdown())
+		and WorldMapFrame.HandleUserActionOpenQuestLog then
+		pcall(WorldMapFrame.HandleUserActionOpenQuestLog, WorldMapFrame)
+	end
+	local m = buildMenu()
+	if m:IsShown() then
+		if initialTab and initialTab ~= S.activeTab then
+			setActiveTab(initialTab)
+		else
+			m:Hide()
+		end
+	else
+		positionMenu()
+		m:Show()
+		setActiveTab(initialTab or S.activeTab or (Core.hasQuestTracker() and "quests" or "explore"))
+	end
+end
+
+function UI.refreshMenu()
+	updateMenuContent()
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Coordinates bar (Classic Era only — WoW Forever already includes built-in coordinates)
+
+local function buildCoordsBar()
+	if W.coordsBar or not WorldMapFrame or not ns.isClassicEra then return end
+	local parent = getCanvasContainer()
+	local bar = CreateFrame("Frame", nil, parent, BD)
+	bar:SetSize(270, 22)
+	bar:SetPoint("BOTTOM", parent, "BOTTOM", 0, 6)
+	bar:SetFrameStrata("HIGH")
+	bar:SetFrameLevel(3010)
+	styleTranslucentPill(bar)
+
+	local fs = makeText(bar, 11, NUM_FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+	fs:SetPoint("CENTER")
+	bar._text = fs
+
+	local elapsedSum = 0
+	local function tickCoords(self)
+		if not ns.db or not ns.db.showCoords then
+			self:Hide()
+			return
+		end
+		local mapID = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+		if ns.isSecret(mapID) then return end
+		local px, py = Core.getPlayerPosOnMap(mapID)
+		local pStr = Explore.formatCoords(px, py)
+
+		local cx, cy = nil, nil
+		local canvas = getCanvas()
+		if canvas and GetCursorPosition and canvas.GetLeft and canvas.GetTop then
+			local mx, my = GetCursorPosition()
+			mx, my = num(mx), num(my)
+			local sc = num(canvas.GetEffectiveScale and canvas:GetEffectiveScale()) or 1
+			local left, top = num(canvas:GetLeft()), num(canvas:GetTop())
+			local cw, ch = num(canvas:GetWidth()), num(canvas:GetHeight())
+			if mx and my and left and top and cw and ch and cw > 0 and ch > 0 and sc > 0 then
+				local rx = (mx / sc - left) / cw
+				local ry = (top - my / sc) / ch
+				if rx >= 0 and rx <= 1 and ry >= 0 and ry <= 1 then
+					cx, cy = rx, ry
+				end
+			end
+		end
+		local cStr = Explore.formatCoords(cx, cy)
+		self._text:SetText(T(string.format(L("Oyuncu: %s   |   İmleç: %s", "Player: %s   |   Cursor: %s"), pStr, cStr)))
+	end
+	bar:SetScript("OnUpdate", function(self, elapsed)
+		elapsedSum = elapsedSum + (elapsed or 0)
+		if elapsedSum < 0.08 then return end
+		elapsedSum = 0
+		pcall(tickCoords, self)
+	end)
+
+	W.coordsBar = bar
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Explorer Compass HUD (WoW-native carved-bronze ring + forged-iron spearhead + inlaid gem)
+
+local function isPlayerInCombat()
+	if S.inCombat then return true end
+	if InCombatLockdown and InCombatLockdown() then return true end
+	if UnitAffectingCombat then
+		local ok, c = pcall(UnitAffectingCombat, "player")
+		if ok and not ns.isSecret(c) and c then return true end
+	end
+	return false
+end
+
+local function buildTrackerHUD()
+	if W.hud then return W.hud end
+	local hud = CreateFrame("Button", "MapForeverTrackerHUD", UIParent)
+	hud:SetSize(220, 132)
+	hud:SetFrameStrata("MEDIUM")
+	hud:SetClampedToScreen(true)
+	hud:SetMovable(true)
+	hud:EnableMouse(true)
+	hud:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	hud:RegisterForDrag("LeftButton")
+	if hud.SetDontSavePosition then hud:SetDontSavePosition(true) end
+	hud:Hide()
+
+	local ring = hud:CreateTexture(nil, "BACKGROUND")
+	ring:SetSize(74, 74)
+	ring:SetPoint("TOP", hud, "TOP", 0, -2)
+	ring:SetTexture(ns.COMPASS_RING_TEX)
+	hud._ring = ring
+
+	local arrow = hud:CreateTexture(nil, "ARTWORK")
+	arrow:SetSize(64, 64)
+	arrow:SetPoint("CENTER", ring, "CENTER", 0, 0)
+	arrow:SetTexture(ns.ARROW_TEX)
+	hud._arrow = arrow
+
+	-- Inlaid faceted crystal overlay: rotates in lockstep with the forged spearhead & glows Emerald/Amber/Ruby
+	local gem = hud:CreateTexture(nil, "OVERLAY")
+	gem:SetSize(64, 64)
+	gem:SetPoint("CENTER", ring, "CENTER", 0, 0)
+	gem:SetTexture(ns.ARROW_GEM_TEX)
+	hud._gem = gem
+
+	-- Line 1: Destination / Corpse name (crisp FRIZQT outline)
+	local title = makeText(hud, 13, FONT, C_TITLE[1], C_TITLE[2], C_TITLE[3], "OUTLINE")
+	title:SetPoint("TOP", ring, "BOTTOM", 0, -3)
+	title:SetWidth(240)
+	title:SetJustifyH("CENTER")
+	hud._title = title
+
+	-- Line 2: Clear distance + live ETA ("1.4 km  (~2 dk 10 sn)" or "240 m  (~22 sn)")
+	local sub = makeText(hud, 12, FONT, 0.96, 0.96, 0.96, "OUTLINE")
+	sub:SetPoint("TOP", title, "BOTTOM", 0, -2)
+	sub:SetWidth(240)
+	sub:SetJustifyH("CENTER")
+	hud._sub = sub
+
+	-- Line 3: Clear context line (only for discovery targets: "13 keşif noktası kaldı")
+	local detail = makeText(hud, 10, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3], "OUTLINE")
+	detail:SetPoint("TOP", sub, "BOTTOM", 0, -2)
+	detail:SetWidth(240)
+	detail:SetJustifyH("CENTER")
+	detail:Hide()
+	hud._detail = detail
+
+	hud:SetScript("OnDragStart", function(self)
+		if IsAltKeyDown and IsAltKeyDown() and not InCombatLockdown() then
+			self:StartMoving()
+		end
+	end)
+	hud:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		if self.SetUserPlaced then self:SetUserPlaced(false) end
+		if ns.db then
+			local p, _, rp, x, y = self:GetPoint()
+			ns.db.hudPoint = { p, rp, x, y }
+		end
+	end)
+	hud:SetScript("OnClick", function(_, btn)
+		if InCombatLockdown and InCombatLockdown() then return end
+		if btn == "RightButton" then
+			Core.clearWaypoint()
+		elseif IsShiftKeyDown and IsShiftKeyDown() then
+			Core.guideNearest()
+		elseif ns.activeTarget and WorldMapFrame then
+			if WorldMapFrame.IsShown and not WorldMapFrame:IsShown() and ToggleWorldMap then
+				pcall(ToggleWorldMap)
+			end
+			if WorldMapFrame.SetMapID then
+				WorldMapFrame:SetMapID(ns.activeTarget.mapID)
+			end
+		end
+	end)
+
+	local tick = 0
+	local lastSpeed = 7.0
+	local lastFacing = 0
+	local function updateCompassTick(self)
+		local target = ns.activeTarget
+		local hideForCombat = isPlayerInCombat() and ns.db and ns.db.hideHudInCombat ~= false
+		if not target or not ns.db or not ns.db.showTrackerHUD or hideForCombat then
+			self:Hide()
+			return
+		end
+
+		-- Track player's live speed (yd/s); GetUnitSpeed can return a secret value in combat on WoW Forever 1.60+!
+		if GetUnitSpeed then
+			local okSp, spd = pcall(GetUnitSpeed, "player")
+			spd = okSp and num(spd) or nil
+			if spd and spd >= 1.5 then
+				lastSpeed = spd
+			end
+		end
+		local effSpeed = target.isCorpse and math.max(lastSpeed, 8.75) or lastSpeed
+
+		local isTr = ns.isTr()
+		local pMap, px, py = Core.getPlayerMapAndPos()
+		if Core.checkWaypointArrival(pMap, px, py) then
+			self:Hide()
+			return
+		end
+		if GetPlayerFacing then
+			local okF, f = pcall(GetPlayerFacing)
+			local fn = okF and num(f) or nil
+			if fn then lastFacing = fn end
+		end
+		local facing = lastFacing
+
+		-- Title styling: coral-red for Corpse, bright gold for normal waypoints
+		if target.isCorpse then
+			self._title:SetTextColor(1.0, 0.48, 0.42)
+			local tName = (pMap and pMap ~= target.mapID)
+				and (L("Cesedin", "Your Corpse") .. " (" .. Core.getMapName(target.mapID) .. ")")
+				or L("Cesedin", "Your Corpse")
+			self._title:SetText(T(tName))
+		else
+			self._title:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
+			self._title:SetText(T(target.label or ""))
+		end
+
+		local function applyArrowOrientation(rel, isCorpse)
+			if self._arrow.SetRotation then self._arrow:SetRotation(rel) end
+			if self._gem and self._gem.SetRotation then self._gem:SetRotation(rel) end
+			local r, g, b = Explore.headingColor(rel)
+			if isCorpse then
+				-- Subtle crimson metal sheen + glowing ruby core for corpse run
+				self._arrow:SetVertexColor(1.0, 0.86, 0.82, 1.0)
+				if self._gem then self._gem:SetVertexColor(1.0, 0.24, 0.28, 1.0) end
+			else
+				-- Preserve hand-painted forged iron & antique gold with only a delicate 10% ambient tint
+				self._arrow:SetVertexColor(0.90 + 0.10 * r, 0.90 + 0.10 * g, 0.90 + 0.10 * b, 1.0)
+				if self._gem then self._gem:SetVertexColor(r, g, b, 1.0) end
+			end
+		end
+
+		if pMap == target.mapID and px and py then
+			local ww, wh = Core.getMapWorldSize(target.mapID)
+			local rel = Explore.relativeAngle(px, py, target.nx, target.ny, facing, ww, wh)
+			applyArrowOrientation(rel, target.isCorpse)
+
+			local yd = Explore.estimateYards(px, py, target.nx, target.ny, ww, wh)
+			local distStr = yd and Explore.formatDistance(yd, isTr) or Explore.formatCoords(target.nx, target.ny)
+			local etaStr = yd and Explore.formatETA(yd, effSpeed, isTr) or nil
+
+			if yd and yd <= 40 then
+				self._sub:SetTextColor(GREEN_RGB[1], GREEN_RGB[2], GREEN_RGB[3])
+				local closeLabel = target.isCorpse
+					and L("Canlanabilirsin!", "In rez range!")
+					or (target.overlayKey and L("Bölge çevresi (içine gir)", "Near area (step inside)"))
+					or L("Çok yakın!", "Almost there!")
+				self._sub:SetText(T(distStr .. "  (" .. closeLabel .. ")"))
+			else
+				self._sub:SetTextColor(0.96, 0.97, 1.0)
+				local line2 = etaStr and (distStr .. "  (" .. etaStr .. ")") or distStr
+				self._sub:SetText(T(line2))
+			end
+
+			if not target.isCorpse and target.overlayKey then
+				local analysis = Core.getZoneAnalysis(target.mapID)
+				if analysis and analysis.remaining > 0 then
+					self._detail:SetText(T(string.format(
+						L("%d keşif noktası kaldı", "%d discovery points left"),
+						analysis.remaining
+					)))
+					self._detail:Show()
+				else
+					self._detail:Hide()
+				end
+			else
+				self._detail:Hide()
+			end
+		else
+			-- Cross-zone corpse fallback: use shared parent continent so the 3D arrow STILL points to your corpse!
+			local routedCrossZone = false
+			if target.isCorpse and pMap then
+				local parentA = Core.getParentMapID(pMap)
+				local parentB = Core.getParentMapID(target.mapID)
+				if parentA and parentA == parentB then
+					local cpx, cpy = Core.getPlayerPosOnMap(parentA)
+					local ccx, ccy = Core.getCorpsePosOnMap(parentA)
+					if cpx and cpy and ccx and ccy then
+						local ww, wh = Core.getMapWorldSize(parentA)
+						local rel = Explore.relativeAngle(cpx, cpy, ccx, ccy, facing, ww, wh)
+						applyArrowOrientation(rel, true)
+						local yd = Explore.estimateYards(cpx, cpy, ccx, ccy, ww, wh)
+						local distStr = yd and Explore.formatDistance(yd, isTr) or Core.getMapName(target.mapID)
+						local etaStr = yd and Explore.formatETA(yd, effSpeed, isTr) or nil
+						self._sub:SetTextColor(1.0, 0.86, 0.65)
+						self._sub:SetText(T(etaStr and (distStr .. "  (" .. etaStr .. ")") or distStr))
+						self._detail:SetText(T(Core.getMapName(target.mapID) .. " (" .. Explore.formatCoords(target.nx, target.ny) .. ")"))
+						self._detail:Show()
+						routedCrossZone = true
+					end
+				end
+			end
+			if not routedCrossZone then
+				if self._arrow.SetRotation then self._arrow:SetRotation(0) end
+				if self._gem and self._gem.SetRotation then self._gem:SetRotation(0) end
+				self._arrow:SetVertexColor(1.0, 0.96, 0.88, 0.98)
+				if self._gem then self._gem:SetVertexColor(1.0, 0.82, 0.32, 0.96) end
+				self._sub:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
+				self._sub:SetText(T(Core.getMapName(target.mapID) .. " (" .. Explore.formatCoords(target.nx, target.ny) .. ")"))
+				self._detail:Hide()
+			end
+		end
+	end
+	hud:SetScript("OnUpdate", function(self, elapsed)
+		tick = tick + (elapsed or 0)
+		if tick < 0.03 then return end
+		tick = 0
+		pcall(updateCompassTick, self)
+	end)
+
+	W.hud = hud
+	UI.resetHudPosition(true)
+	return hud
+end
+
+function UI.resetHudPosition(useSaved)
+	if not W.hud then return end
+	W.hud:ClearAllPoints()
+	local pt = useSaved and ns.db and ns.db.hudPoint
+	if pt and pt[1] then
+		W.hud:SetPoint(pt[1], UIParent, pt[2] or pt[1], pt[3] or 0, pt[4] or 0)
+	else
+		W.hud:SetPoint("TOP", UIParent, "TOP", 0, -90)
+	end
+end
+
+local function updateTrackerHUDVisibility()
+	if not W.hud then return end
+	local hideForCombat = isPlayerInCombat() and ns.db and ns.db.hideHudInCombat ~= false
+	local show = ns.activeTarget ~= nil and ns.db and ns.db.showTrackerHUD == true and not hideForCombat
+	W.hud:SetShown(show)
+end
+
+function UI.setCombatState(inCombat)
+	S.inCombat = inCombat == true
+	updateTrackerHUDVisibility()
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- WorldMap scale & Classic-only fade-while-moving
+
+function UI.applyMapScale()
+	if not WorldMapFrame or not ns.db then return end
+	if InCombatLockdown and InCombatLockdown() then return end
+	local isMax = WorldMapFrame.IsMaximized and WorldMapFrame:IsMaximized()
+	if isMax then
+		WorldMapFrame:SetScale(1.0)
+	else
+		WorldMapFrame:SetScale(ns.db.mapScale or 1.0)
+	end
+end
+
+local function buildFadeWatcher()
+	if W.fadeWatcher or not ns.isClassicEra then return end
+	local f = CreateFrame("Frame")
+	local acc = 0
+	f:SetScript("OnUpdate", function(_, elapsed)
+		acc = acc + (elapsed or 0)
+		if acc < 0.08 then return end
+		acc = 0
+		if not WorldMapFrame or not WorldMapFrame.IsShown or not WorldMapFrame:IsShown() then return end
+		if not ns.db or not ns.db.fadeWhileMoving then
+			if S.fadeApplied then
+				WorldMapFrame:SetAlpha(1.0)
+				S.fadeApplied = false
+			end
+			return
+		end
+		local moving = IsPlayerMoving and IsPlayerMoving()
+		local over = WorldMapFrame.IsMouseOver and WorldMapFrame:IsMouseOver()
+		if moving and not over then
+			WorldMapFrame:SetAlpha(ns.db.fadeAlpha or 0.45)
+			S.fadeApplied = true
+		elseif S.fadeApplied then
+			WorldMapFrame:SetAlpha(1.0)
+			S.fadeApplied = false
+		end
+	end)
+	W.fadeWatcher = f
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Minimap button (works on BOTH WoW Forever and Classic Era)
+
+local function positionMinimapButton()
+	if not W.miniBtn or not Minimap then return end
+	local angle = math.rad((ns.db and ns.db.minimapAngle) or 215)
+	local radius = 80
+	W.miniBtn:ClearAllPoints()
+	W.miniBtn:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius)
+end
+
+local function buildMinimapButton()
+	if W.miniBtn or not Minimap then return end
+	local btn = CreateFrame("Button", "MapForeverMinimapButton", Minimap)
+	btn:SetSize(31, 31)
+	btn:SetFrameStrata("MEDIUM")
+	btn:SetFrameLevel(8)
+	btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	btn:RegisterForDrag("LeftButton")
+	btn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+	local icon = btn:CreateTexture(nil, "BACKGROUND")
+	icon:SetSize(20, 20)
+	icon:SetPoint("CENTER", 0, 0)
+	icon:SetTexture(ns.LOGO)
+
+	local border = btn:CreateTexture(nil, "OVERLAY")
+	border:SetSize(52, 52)
+	border:SetPoint("TOPLEFT")
+	border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+
+	btn:SetScript("OnDragStart", function(self) self._dragging = true end)
+	btn:SetScript("OnDragStop", function(self) self._dragging = false end)
+	btn:SetScript("OnUpdate", function(self)
+		if not self._dragging or not GetCursorPosition or not Minimap.GetCenter then return end
+		local mx, my = GetCursorPosition()
+		local sc = Minimap.GetEffectiveScale and Minimap:GetEffectiveScale() or 1
+		local cx, cy = Minimap:GetCenter()
+		if not cx or not cy or sc == 0 then return end
+		local ang = math.deg(atan2((my / sc) - cy, (mx / sc) - cx))
+		if ns.db then ns.db.minimapAngle = ang end
+		positionMinimapButton()
+	end)
+	btn:SetScript("OnClick", function(_, button)
+		if button == "RightButton" then Core.guideNearest() else UI.openMenu() end
+	end)
+	btn:SetScript("OnEnter", function(self)
+		if not GameTooltip then return end
+		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		GameTooltip:ClearLines()
+		GameTooltip:AddLine("Map Forever " .. ns.VERSION, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		GameTooltip:AddLine(T(L("Sol tık: Harita & Menü", "Left-click: Map & Menu")), 0.9, 0.9, 0.9)
+		GameTooltip:AddLine(T(L("Sağ tık: En yakın keşif noktasına yönlendir", "Right-click: Guide to nearest discovery point")), 0.78, 0.92, 1.0)
+		GameTooltip:Show()
+	end)
+	btn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
+	W.miniBtn = btn
+	positionMinimapButton()
+	btn:SetShown(ns.db and ns.db.showMinimapButton ~= false)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Minimap Pin Layer (mirrors ALL Map Forever world-map pins onto Minimap: Professions, Discovery, Dungeons, Flights)
+
+local MINI_OUTDOOR_RADII = { [0] = 233.33333, [1] = 200, [2] = 166.66667, [3] = 133.33333, [4] = 100, [5] = 66.66667 }
+local MINI_INDOOR_RADII  = { [0] = 150, [1] = 120, [2] = 90, [3] = 60, [4] = 40, [5] = 25 }
+
+function H.getMinimapViewRadius()
+	if C_Minimap and type(C_Minimap.GetViewRadius) == "function" then
+		local ok, r = pcall(C_Minimap.GetViewRadius)
+		r = ok and num(r) or nil
+		if r and r > 0 then return r end
+	end
+	local zoom = (Minimap and Minimap.GetZoom) and num(Minimap:GetZoom()) or 0
+	local indoors = false
+	if type(IsIndoors) == "function" then
+		local ok, ind = pcall(IsIndoors)
+		if ok and not ns.isSecret(ind) and ind then indoors = true end
+	end
+	local tbl = indoors and MINI_INDOOR_RADII or MINI_OUTDOOR_RADII
+	return tbl[zoom] or tbl[0] or 233.33333
+end
+
+function H.isRotateMinimap()
+	if type(GetCVarBool) == "function" then
+		local ok, v = pcall(GetCVarBool, "rotateMinimap")
+		if ok and not ns.isSecret(v) then return v == true end
+	end
+	if type(GetCVar) == "function" then
+		local ok, v = pcall(GetCVar, "rotateMinimap")
+		if ok and not ns.isSecret(v) then return v == "1" end
+	end
+	return false
+end
+
+function H.isMinimapSquare()
+	local fn = _G and _G.GetMinimapShape
+	if type(fn) == "function" then
+		local ok, sh = pcall(fn)
+		if ok and type(sh) == "string" then
+			return sh == "SQUARE"
+		end
+	end
+	return false
+end
+
+function H.acquireMinimapPin(idx)
+	local pin = Pools.miniPins[idx]
+	if pin then return pin end
+
+	pin = CreateFrame("Button", nil, W.miniOverlay)
+	pin:SetSize(18, 18)
+	pin:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+	local glow = pin:CreateTexture(nil, "BACKGROUND", nil, -1)
+	glow:SetPoint("CENTER")
+	glow:SetSize(24, 24)
+	glow:SetTexture("Interface\\Minimap\\Ping\\ping2")
+	glow:SetBlendMode("ADD")
+	glow:Hide()
+	pin._glow = glow
+
+	-- Plain icon for Discovery / Dungeon / Flight / Waypoint pins (unmasked)
+	local plain = pin:CreateTexture(nil, "ARTWORK")
+	plain:SetPoint("CENTER")
+	plain:SetSize(16, 16)
+	plain:Hide()
+	pin._plain = plain
+
+	-- Medallion layers for Profession pins (exact match to World Map profession pin design)
+	local bg = pin:CreateTexture(nil, "BACKGROUND")
+	bg:SetSize(14, 14)
+	bg:SetPoint("TOPLEFT", 2, -2)
+	bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+	bg:Hide()
+	pin._bg = bg
+
+	local pIcon = pin:CreateTexture(nil, "ARTWORK")
+	pIcon:SetSize(12, 12)
+	pIcon:SetPoint("TOPLEFT", 3, -3)
+	if pIcon.SetTexCoord then pIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+	if pin.CreateMaskTexture then
+		local mask = pin:CreateMaskTexture()
+		if mask and mask.SetTexture then
+			mask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+			mask:SetAllPoints(pIcon)
+			if pIcon.AddMaskTexture then pIcon:AddMaskTexture(mask) end
+		end
+	end
+	pIcon:Hide()
+	pin._profIcon = pIcon
+
+	local border = pin:CreateTexture(nil, "OVERLAY", nil, 1)
+	border:SetSize(31, 31)
+	border:SetPoint("TOPLEFT", 0, 0)
+	border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+	border:Hide()
+	pin._border = border
+
+	local badge = pin:CreateTexture(nil, "OVERLAY", nil, 2)
+	badge:SetSize(10, 10)
+	badge:SetPoint("BOTTOMRIGHT", pin, "BOTTOMRIGHT", 2, -2)
+	badge:Hide()
+	pin._badge = badge
+
+	pin:SetScript("OnEnter", function(self)
+		local e = self._entry
+		if not e then return end
+		if e.kind == "profession" then
+			H.populateProfessionTooltip(self, "ANCHOR_LEFT", e.data, e.mapID)
+		elseif e.kind == "discovery" then
+			H.populateDiscoveryTooltip(self, "ANCHOR_LEFT", e.data, e.mapID, false)
+		elseif e.kind == "dungeon" then
+			H.populateDungeonTooltip(self, "ANCHOR_LEFT", e.data, e.mapID)
+		elseif e.kind == "flight" then
+			H.populateFlightTooltip(self, "ANCHOR_LEFT", e.data, e.mapID)
+		elseif e.kind == "waypoint" and GameTooltip then
+			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+			GameTooltip:ClearLines()
+			GameTooltip:AddLine(T(e.data.label or L("Hedef", "Waypoint")), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+			GameTooltip:AddLine(T(L("Koordinat: ", "Coords: ")) .. Explore.formatCoords(e.nx, e.ny), 0.78, 0.88, 0.98)
+			GameTooltip:AddLine(T(L("Sağ tık: Temizle", "Right-click: Clear")), 0.65, 0.75, 0.85)
+			GameTooltip:Show()
+		end
+	end)
+	pin:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	pin:SetScript("OnClick", function(self, btn)
+		local e = self._entry
+		if not e then return end
+		if e.kind == "profession" then
+			Core.setWaypoint(e.mapID, e.data[1], e.data[2], e.data[3], nil)
+		elseif e.kind == "discovery" then
+			local pt = e.data
+			if btn == "RightButton" then
+				if ns.activeTarget and ns.activeTarget.overlayKey == pt.key and ns.activeTarget.mapID == e.mapID then
+					Core.clearWaypoint()
+				else
+					Core.guideNearest(e.mapID)
+				end
+			else
+				Core.setWaypoint(e.mapID, pt.nx, pt.ny, pt.areaName, pt.key)
+			end
+		elseif e.kind == "dungeon" then
+			Core.setWaypoint(e.mapID, e.data[1], e.data[2], e.data[3], nil)
+		elseif e.kind == "flight" then
+			Core.setWaypoint(e.mapID, e.data[1], e.data[2], e.data[4], nil)
+		elseif e.kind == "waypoint" and btn == "RightButton" then
+			Core.clearWaypoint()
+		end
+	end)
+
+	Pools.miniPins[idx] = pin
+	return pin
+end
+
+function H.rebuildMinimapEntries(mapID)
+	S.miniMapID = mapID
+	S.miniDirty = false
+	local entries = {}
+	S.miniEntries = entries
+	if not mapID or not ns.db or ns.db.showMinimapPins == false then
+		return entries
+	end
+
+	-- 1. Profession Trainers (225-300), Spec Quests & Expert Book/Trainers (125-225)
+	if ns.db.showProfessions and ns.PROFESSION_NPCS and ns.PROFESSION_NPCS[mapID] then
+		local profs = ns.PROFESSION_NPCS[mapID]
+		local myFac = Core.getPlayerFactionBit()
+		local myProfs = ns.db.onlyMyProfessions and Core.getPlayerProfessions() or nil
+		for i = 1, #profs do
+			local pr = profs[i]
+			if H.isProfessionNpcVisible(pr, myFac, myProfs, false) then
+				entries[#entries + 1] = {
+					kind = "profession",
+					mapID = mapID,
+					nx = pr[1],
+					ny = pr[2],
+					data = pr,
+				}
+			end
+		end
+	end
+
+	-- 2. Discovery Points ("Harita Açma Noktaları")
+	if ns.db.showDiscovery then
+		local analysis = Core.getZoneAnalysis(mapID)
+		if analysis then
+			for i = 1, #analysis.unexplored do
+				local up = analysis.unexplored[i]
+				entries[#entries + 1] = {
+					kind = "discovery",
+					mapID = mapID,
+					nx = up.nx,
+					ny = up.ny,
+					data = up,
+					explored = false,
+				}
+			end
+			if ns.db.showExploredPins then
+				for i = 1, #analysis.exploredList do
+					local ep = analysis.exploredList[i]
+					entries[#entries + 1] = {
+						kind = "discovery",
+						mapID = mapID,
+						nx = ep.nx,
+						ny = ep.ny,
+						data = ep,
+						explored = true,
+					}
+				end
+			end
+		end
+	end
+
+	-- 3. Dungeon & Raid Entrances
+	if ns.db.showDungeons then
+		local dgs = H.getVisibleDungeonsForMap(mapID, false)
+		if dgs then
+			for i = 1, #dgs do
+				local dg = dgs[i]
+				entries[#entries + 1] = {
+					kind = "dungeon",
+					mapID = mapID,
+					nx = dg[1],
+					ny = dg[2],
+					data = dg,
+				}
+			end
+		end
+	end
+
+	-- 4. Flight Masters (Classic Era)
+	if ns.isClassicEra and ns.db.showFlights then
+		local flights = Explore.getFlightsForMap(mapID, false)
+		if flights then
+			local myFac = Core.getPlayerFactionBit()
+			for i = 1, #flights do
+				local fl = flights[i]
+				if ns.db.showOtherFactionFlights or (fl[3] == 3) or (fl[3] == myFac) then
+					entries[#entries + 1] = {
+						kind = "flight",
+						mapID = mapID,
+						nx = fl[1],
+						ny = fl[2],
+						data = fl,
+					}
+				end
+			end
+		end
+	end
+
+	-- 5. Active custom/quest waypoint on Classic Era (Forever displays Blizzard's native SuperTracked user waypoint)
+	if ns.isClassicEra and ns.activeTarget and ns.activeTarget.mapID == mapID
+		and not ns.activeTarget.isCorpse and not ns.activeTarget.overlayKey then
+		entries[#entries + 1] = {
+			kind = "waypoint",
+			mapID = mapID,
+			nx = ns.activeTarget.nx,
+			ny = ns.activeTarget.ny,
+			data = ns.activeTarget,
+		}
+	end
+
+	return entries
+end
+
+function H.styleMinimapPin(pin, e, baseLvl)
+	pin._entry = e
+	pin._glow:Hide()
+	if e.kind == "profession" then
+		local pr = e.data
+		pin._plain:Hide()
+		pin._bg:Show()
+		pin._profIcon:SetTexture((ns.PROF_ICONS and ns.PROF_ICONS[pr[4]]) or "Interface\\Icons\\INV_Misc_Book_09")
+		pin._profIcon:Show()
+		pin._border:Show()
+		H.applyProfessionBadge(pin._badge, pr[5])
+		local isActive = ns.activeTarget and ns.activeTarget.mapID == e.mapID
+			and math.abs((ns.activeTarget.nx or -9) - e.nx) < 0.005
+			and math.abs((ns.activeTarget.ny or -9) - e.ny) < 0.005
+		if isActive then
+			pin._glow:SetVertexColor(ACTIVE_RGB[1], ACTIVE_RGB[2], ACTIVE_RGB[3], 0.85)
+			pin._glow:Show()
+		end
+		pin:SetFrameLevel(baseLvl + (isActive and 8 or 5))
+		return
+	end
+
+	pin._bg:Hide()
+	pin._profIcon:Hide()
+	pin._border:Hide()
+	pin._badge:Hide()
+	pin._plain:Show()
+	if pin._plain.SetTexCoord then pin._plain:SetTexCoord(0, 1, 0, 1) end
+
+	if e.kind == "discovery" then
+		local pt = e.data
+		local isActive = ns.activeTarget and ns.activeTarget.mapID == e.mapID and ns.activeTarget.overlayKey == pt.key
+		if e.explored then
+			pin._plain:SetSize(12, 12)
+			pin._plain:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+			pin._plain:SetVertexColor(GREEN_RGB[1], GREEN_RGB[2], GREEN_RGB[3], 0.78)
+			pin:SetFrameLevel(baseLvl + 1)
+		else
+			local ic = H.getDiscoveryIcon()
+			pin._plain:SetSize(isActive and 17 or 15, isActive and 17 or 15)
+			pin._plain:SetTexture(ic.tex)
+			if isActive then
+				pin._plain:SetVertexColor(ic.ar, ic.ag, ic.ab, 1)
+				pin._glow:SetVertexColor(ACTIVE_RGB[1], ACTIVE_RGB[2], ACTIVE_RGB[3], 0.88)
+				pin._glow:Show()
+			else
+				pin._plain:SetVertexColor(ic.r, ic.g, ic.b, 1)
+			end
+			pin:SetFrameLevel(baseLvl + (isActive and 9 or 4))
+		end
+	elseif e.kind == "dungeon" then
+		pin._plain:SetSize(16, 16)
+		pin._plain:SetVertexColor(1, 1, 1, 1)
+		if e.data[6] then
+			setTextureOrAtlas(pin._plain, "Raid", "Interface\\Minimap\\Raid_Icon")
+		else
+			setTextureOrAtlas(pin._plain, "Dungeon", "Interface\\Minimap\\Dungeon_Icon")
+		end
+		pin:SetFrameLevel(baseLvl + 3)
+	elseif e.kind == "flight" then
+		pin._plain:SetSize(15, 15)
+		pin._plain:SetVertexColor(1, 1, 1, 1)
+		local fac = e.data[3]
+		if fac == 1 then
+			setTextureOrAtlas(pin._plain, "TaxiNode_Alliance", "Interface\\TaxiFrame\\UI-Taxi-Icon-Blue")
+		elseif fac == 2 then
+			setTextureOrAtlas(pin._plain, "TaxiNode_Horde", "Interface\\TaxiFrame\\UI-Taxi-Icon-Red")
+		else
+			setTextureOrAtlas(pin._plain, "TaxiNode_Neutral", "Interface\\TaxiFrame\\UI-Taxi-Icon-Yellow")
+		end
+		pin:SetFrameLevel(baseLvl + 2)
+	else
+		local ic = H.getDiscoveryIcon()
+		pin._plain:SetSize(15, 15)
+		pin._plain:SetTexture(ic.tex)
+		pin._plain:SetVertexColor(ic.ar, ic.ag, ic.ab, 1)
+		pin._glow:SetVertexColor(ACTIVE_RGB[1], ACTIVE_RGB[2], ACTIVE_RGB[3], 0.85)
+		pin._glow:Show()
+		pin:SetFrameLevel(baseLvl + 7)
+	end
+end
+
+function H.updateMinimapPins(forceRebuild)
+	if not W.miniOverlay or not Minimap then return end
+	local showPins = ns.db and ns.db.showMinimapPins ~= false
+	local needArrival = ns.activeTarget ~= nil and ns.db and ns.db.autoClearOnArrival ~= false
+	if not showPins and not needArrival then
+		hidePool(Pools.miniPins)
+		return
+	end
+
+	local pMap, px, py = Core.getPlayerMapAndPos()
+	if needArrival and pMap and px and py then
+		if Core.checkWaypointArrival(pMap, px, py) then
+			forceRebuild = true
+		end
+	end
+
+	if not showPins then
+		hidePool(Pools.miniPins)
+		return
+	end
+	if Minimap.IsShown and not Minimap:IsShown() then
+		return
+	end
+	if not pMap or not px or not py then
+		hidePool(Pools.miniPins)
+		return
+	end
+
+	local ww, wh = Core.getMapWorldSize(pMap)
+	if not ww or not wh or ww <= 0 or wh <= 0 then
+		hidePool(Pools.miniPins)
+		return
+	end
+
+	local mw = (Minimap.GetWidth and num(Minimap:GetWidth())) or 140
+	local mh = (Minimap.GetHeight and num(Minimap:GetHeight())) or 140
+	if mw <= 0 or mh <= 0 then return end
+
+	if forceRebuild or S.miniDirty or S.miniMapID ~= pMap or not S.miniEntries then
+		H.rebuildMinimapEntries(pMap)
+	end
+
+	local entries = S.miniEntries
+	if not entries or #entries == 0 then
+		hidePool(Pools.miniPins)
+		return
+	end
+
+	local radius = H.getMinimapViewRadius()
+	if not radius or radius <= 0 then return end
+
+	local rotate = H.isRotateMinimap()
+	local cosF, sinF = 1, 0
+	if rotate and GetPlayerFacing then
+		local okF, f = pcall(GetPlayerFacing)
+		local fn = okF and num(f) or nil
+		if fn then S.miniLastFacing = fn end
+		local ang = S.miniLastFacing or 0
+		cosF = math.cos(ang)
+		sinF = math.sin(ang)
+	end
+
+	local isSquare = H.isMinimapSquare()
+	local maxEdge = 0.94
+	local halfW = mw * 0.5
+	local halfH = mh * 0.5
+	local pxPerYd = math.min(halfW, halfH) / radius
+	local limX = halfW * maxEdge
+	local limY = halfH * maxEdge
+	local limR = math.min(halfW, halfH) * maxEdge
+	local limRSq = limR * limR
+	local baseLvl = ((Minimap.GetFrameLevel and num(Minimap:GetFrameLevel())) or 5) + 6
+	W.miniOverlay:SetFrameLevel(baseLvl)
+
+	local shownCount = 0
+	for i = 1, #entries do
+		local e = entries[i]
+		local dx = (e.nx - px) * ww
+		local dy = (py - e.ny) * wh
+		local rx, ry = dx, dy
+		if rotate then
+			rx = dx * cosF + dy * sinF
+			ry = -dx * sinF + dy * cosF
+		end
+		local ox = rx * pxPerYd
+		local oy = ry * pxPerYd
+		local inside
+		if isSquare then
+			inside = (math.abs(ox) <= limX) and (math.abs(oy) <= limY)
+		else
+			inside = (ox * ox + oy * oy) <= limRSq
+		end
+		if inside then
+			shownCount = shownCount + 1
+			local pin = H.acquireMinimapPin(shownCount)
+			H.styleMinimapPin(pin, e, baseLvl)
+			if not pin:IsShown()
+				or math.abs(ox - (pin._lastOx or -9999)) > 0.25
+				or math.abs(oy - (pin._lastOy or -9999)) > 0.25 then
+				pin:ClearAllPoints()
+				pin:SetPoint("CENTER", W.miniOverlay, "CENTER", ox, oy)
+				pin._lastOx = ox
+				pin._lastOy = oy
+			end
+			pin:Show()
+		end
+	end
+
+	for i = shownCount + 1, #Pools.miniPins do
+		if Pools.miniPins[i] then Pools.miniPins[i]:Hide() end
+	end
+end
+
+function H.buildMinimapPins()
+	if W.miniOverlay or not Minimap then return end
+	local overlay = CreateFrame("Frame", "MapForeverMinimapOverlay", Minimap)
+	overlay:SetAllPoints(Minimap)
+	overlay:SetFrameLevel(((Minimap.GetFrameLevel and num(Minimap:GetFrameLevel())) or 5) + 6)
+	if overlay.EnableMouse then overlay:EnableMouse(false) end
+
+	local acc = 0
+	overlay:SetScript("OnUpdate", function(_, elapsed)
+		acc = acc + (elapsed or 0)
+		if acc < 0.05 then return end
+		acc = 0
+		pcall(H.updateMinimapPins, false)
+	end)
+
+	W.miniOverlay = overlay
+	S.miniDirty = true
+	pcall(H.updateMinimapPins, true)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Native 32x32 Circular Bronze Map Button (slots cleanly under Blizzard TrackingPin & Questie!)
+
+local function positionMapButton()
+	if not W.mapBtn or not WorldMapFrame then return end
+	local parent = getCanvasContainer()
+	W.mapBtn:ClearAllPoints()
+	if ns.isClassicEra then
+		W.mapBtn:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -6, -6)
+		return
+	end
+
+	-- Dynamically find the lowest circular button along the TOPLEFT stack (Blizzard TrackingPin,
+	-- Questie/Krowi buttons, etc.) using actual screen geometry so chained anchors are caught too!
+	local pLeft = parent.GetLeft and num(parent:GetLeft())
+	local pTop = parent.GetTop and num(parent:GetTop())
+	local lowestOffset = nil
+
+	local function inspectFrame(f)
+		local tf = type(f)
+		if (tf ~= "table" and tf ~= "userdata") or f == W.mapBtn or (f.IsShown and not f:IsShown()) then return end
+		local w = f.GetWidth and num(f:GetWidth())
+		local h = f.GetHeight and num(f:GetHeight())
+		if not w or not h or w < 22 or w > 48 or h < 22 or h > 48 then return end
+
+		if pLeft and pTop and f.GetLeft and f.GetTop and f.GetBottom then
+			local fl = num(f:GetLeft())
+			local ft = num(f:GetTop())
+			local fb = num(f:GetBottom())
+			if fl and ft and fb and fl >= (pLeft - 8) and fl <= (pLeft + 36) and ft <= (pTop + 10) and ft >= (pTop - 260) then
+				local off = fb - pTop
+				if not lowestOffset or off < lowestOffset then lowestOffset = off end
+				return
+			end
+		end
+
+		if f.GetPoint then
+			local ok, pt, rel, relPt, x, y = pcall(f.GetPoint, f, 1)
+			if ok and pt == "TOPLEFT" and relPt == "TOPLEFT" and (rel == parent or rel == WorldMapFrame) then
+				x = tonumber(x) or 0
+				y = tonumber(y) or 0
+				if x >= -4 and x <= 20 and y <= 4 and y > -260 then
+					local off = y - h
+					if not lowestOffset or off < lowestOffset then lowestOffset = off end
+				end
+			end
+		end
+	end
+
+	if WorldMapFrame.WorldMapTrackingPinButton then
+		inspectFrame(WorldMapFrame.WorldMapTrackingPinButton)
+	end
+	if WorldMapFrame.overlayFrames then
+		for i = 1, #WorldMapFrame.overlayFrames do
+			inspectFrame(WorldMapFrame.overlayFrames[i])
+		end
+	end
+	if WorldMapFrame.GetChildren then
+		local ok, kids = pcall(function() return { WorldMapFrame:GetChildren() } end)
+		if ok and kids then
+			for i = 1, #kids do inspectFrame(kids[i]) end
+		end
+	end
+	if parent and parent ~= WorldMapFrame and parent.GetChildren then
+		local ok, kids = pcall(function() return { parent:GetChildren() } end)
+		if ok and kids then
+			for i = 1, #kids do inspectFrame(kids[i]) end
+		end
+	end
+
+	local nextY = lowestOffset and (lowestOffset - 2) or -32
+	W.mapBtn:SetPoint("TOPLEFT", parent, "TOPLEFT", 3, nextY)
+end
+
+local function buildMapButton()
+	if W.mapBtn or not WorldMapFrame then return end
+	local parent = getCanvasContainer()
+	local btn = CreateFrame("Button", "MapForeverMapButton", parent)
+	btn:SetSize(32, 32)
+	btn:SetFrameStrata("HIGH")
+	btn:SetFrameLevel(3015)
+	btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	btn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight", "ADD")
+
+	local bg = btn:CreateTexture(nil, "BACKGROUND")
+	bg:SetSize(25, 25)
+	bg:SetPoint("TOPLEFT", 3, -4)
+	bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+
+	local ico = btn:CreateTexture(nil, "ARTWORK")
+	ico:SetSize(20, 20)
+	ico:SetPoint("TOPLEFT", 6, -6)
+	ico:SetTexture(ns.LOGO)
+	if btn.CreateMaskTexture then
+		local mask = btn:CreateMaskTexture()
+		if mask and mask.SetTexture then
+			mask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+			mask:SetAllPoints(ico)
+			if ico.AddMaskTexture then ico:AddMaskTexture(mask) end
+		end
+	end
+
+	local border = btn:CreateTexture(nil, "OVERLAY", nil, 1)
+	border:SetSize(54, 54)
+	border:SetPoint("TOPLEFT", 0, 0)
+	border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+
+	local glow = btn:CreateTexture(nil, "OVERLAY", nil, 2)
+	glow:SetSize(37, 37)
+	glow:SetPoint("TOPLEFT", border, "TOPLEFT", -2, 1)
+	glow:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Toggle")
+	glow:SetBlendMode("ADD")
+	glow:Hide()
+	btn._activeGlow = glow
+
+	btn:SetScript("OnEnter", function(self)
+		if GameTooltip then
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:ClearLines()
+			GameTooltip:AddLine("Map Forever " .. ns.VERSION, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+			GameTooltip:AddLine(T(L("Sol tık: Keşif Paneli & Ayarlar", "Left-click: Explorer Panel & Settings")), 0.92, 0.92, 0.92)
+			GameTooltip:AddLine(T(L("Sağ tık: En yakın keşif noktasına yönlendir", "Right-click: Guide to nearest discovery point")), 0.78, 0.92, 1.0)
+			GameTooltip:Show()
+		end
+	end)
+	btn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	btn:SetScript("OnClick", function(_, b)
+		if b == "RightButton" then Core.guideNearest() else UI.openMenu() end
+	end)
+
+	W.mapBtn = btn
+	positionMapButton()
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Taint-free World Map Right-Click Navigation (Quest turn-ins ?, objectives ..., blue blobs, Questie icons & POIs)
+-- Uses Blizzard's official AddCanvasClickHandler / AddGlobalPinMouseActionHandler:
+-- returns true ONLY when cursor is over a quest/objective/POI target (preventing zoom-out),
+-- and returns false on empty map terrain so Blizzard's normal Right-Click = Zoom Out works untouched!
+
+local BLIZZ_QUEST_PIN_TEMPLATES = {
+	"QuestPinTemplate",
+	"QuestOfferPinTemplate",
+	"StorylineQuestPinTemplate",
+	"BonusObjectivePinTemplate",
+	"WorldQuestPinTemplate",
+}
+
+local BLIZZ_POI_PIN_TEMPLATES = {
+	"DungeonEntrancePinTemplate",
+	"FlightPointPinTemplate",
+	"AreaPOIPinTemplate",
+}
+
+local function getBlizzPinPos(pin, fallbackX, fallbackY)
+	local px, py = nil, nil
+	if pin.GetGlobalPosition then
+		local ok, gx, gy = pcall(pin.GetGlobalPosition, pin)
+		if ok then px, py = num(gx), num(gy) end
+	end
+	if (not px or not py) and pin.GetPosition then
+		local ok, gx, gy = pcall(pin.GetPosition, pin)
+		if ok then px, py = num(gx), num(gy) end
+	end
+	if not px or not py then
+		px, py = num(pin.normalizedX), num(pin.normalizedY)
+	end
+	if px and py and px >= 0 and px <= 1 and py >= 0 and py <= 1 then
+		return px, py
+	end
+	return fallbackX, fallbackY
+end
+
+local function isPinUnderCursor(pin)
+	if not pin then return false end
+	if pin.IsShown and not pin:IsShown() then return false end
+	if pin.IsVisible and not pin:IsVisible() then return false end
+	if pin.IsMouseOver then
+		local ok, over = pcall(pin.IsMouseOver, pin)
+		if ok and over then return true end
+	end
+	return false
+end
+
+local function extractQuestieIconTarget(f, mapID)
+	local tf = type(f)
+	if tf ~= "table" and tf ~= "userdata" then return nil end
+	if f.miniMapIcon or f.hidden or type(f.data) ~= "table" then return nil end
+	if f.IsShown and not f:IsShown() then return nil end
+	if f.IsVisible and not f:IsVisible() then return nil end
+	local fx, fy = num(f.x), num(f.y)
+	if not fx or not fy then return nil end
+	if not f.IsMouseOver then return nil end
+	local okO, over = pcall(f.IsMouseOver, f)
+	if not okO or not over then return nil end
+
+	local targetMap = num(f.UiMapID) or mapID
+	local tx, ty = fx / 100, fy / 100
+	if not targetMap or tx < 0 or tx > 1 or ty < 0 or ty > 1 then return nil end
+
+	local d = f.data
+	local qid = num(d.Id)
+	local qName = (type(d.QuestData) == "table" and type(d.QuestData.name) == "string" and d.QuestData.name ~= "" and d.QuestData.name)
+		or (qid and Core.getQuestTitle(qid))
+		or nil
+	local dName = (type(d.Name) == "string" and d.Name ~= "") and d.Name or nil
+	local typ = d.Type
+	local label
+	if typ == "complete" then
+		label = L("Teslim: ", "Turn in: ") .. (qName or dName or L("Görev Teslimi", "Quest Turn-in"))
+	elseif typ == "available" then
+		label = L("Görev: ", "Quest: ") .. (qName or dName or L("Yeni Görev", "Available Quest"))
+	elseif typ == "manual" then
+		local mTitle = type(d.ManualTooltipData) == "table" and type(d.ManualTooltipData.Title) == "string" and d.ManualTooltipData.Title
+		label = mTitle or dName or L("Harita Noktası", "Map Point")
+	else
+		if qName and dName and dName ~= qName then
+			label = qName .. " (" .. dName .. ")"
+		else
+			label = qName or dName or L("Görev Hedefi", "Quest Objective")
+		end
+	end
+	return targetMap, tx, ty, label
+end
+
+local function findHoveredQuestieTarget(mapID)
+	-- Fast O(1) check via WoW's mouse focus stack first
+	if GetMouseFoci then
+		local okF, foci = pcall(GetMouseFoci)
+		if okF and type(foci) == "table" then
+			for i = 1, #foci do
+				local tm, tx, ty, lbl = extractQuestieIconTarget(foci[i], mapID)
+				if tm then return tm, tx, ty, lbl end
+			end
+		end
+	elseif GetMouseFocus then
+		local okF, focus = pcall(GetMouseFocus)
+		if okF and focus then
+			local tm, tx, ty, lbl = extractQuestieIconTarget(focus, mapID)
+			if tm then return tm, tx, ty, lbl end
+		end
+	end
+
+	-- Fallback scan over QuestieMap's active world-map icon tables
+	if not QuestieLoader or not QuestieLoader.ImportModule then return nil end
+	local okM, QMap = pcall(QuestieLoader.ImportModule, QuestieLoader, "QuestieMap")
+	if not okM or type(QMap) ~= "table" then return nil end
+
+	local function checkFrameRef(ref)
+		local f = (type(ref) == "string") and _G[ref] or ref
+		return extractQuestieIconTarget(f, mapID)
+	end
+
+	if type(QMap.questIdFrames) == "table" then
+		for _, frameMap in pairs(QMap.questIdFrames) do
+			if type(frameMap) == "table" then
+				for _, ref in pairs(frameMap) do
+					local tm, tx, ty, lbl = checkFrameRef(ref)
+					if tm then return tm, tx, ty, lbl end
+				end
+			end
+		end
+	end
+	if type(QMap.manualFrames) == "table" then
+		for _, byId in pairs(QMap.manualFrames) do
+			if type(byId) == "table" then
+				for _, frameMap in pairs(byId) do
+					if type(frameMap) == "table" then
+						for _, ref in pairs(frameMap) do
+							local tm, tx, ty, lbl = checkFrameRef(ref)
+							if tm then return tm, tx, ty, lbl end
+						end
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function tryRightClickMapTarget(mapCanvas, cursorX, cursorY)
+	if not ns.db or ns.db.rightClickQuestNav == false then return false end
+	if IsModifierKeyDown and IsModifierKeyDown() then return false end
+	local wm = mapCanvas or WorldMapFrame
+	if not wm then return false end
+	local mapID = wm.GetMapID and wm:GetMapID()
+	if not mapID then return false end
+
+	local nx, ny = num(cursorX), num(cursorY)
+	if (not nx or not ny) and wm.GetNormalizedCursorPosition then
+		local okC, cx, cy = pcall(wm.GetNormalizedCursorPosition, wm)
+		if okC then nx, ny = num(cx), num(cy) end
+	end
+
+	-- 1. Blizzard Native Quest Pins (? turn-ins, ... active objectives, ! available offers)
+	if wm.EnumeratePinsByTemplate then
+		local bestPin, bestTpl, bestX, bestY, bestD2 = nil, nil, nil, nil, 99
+		for i = 1, #BLIZZ_QUEST_PIN_TEMPLATES do
+			local tpl = BLIZZ_QUEST_PIN_TEMPLATES[i]
+			local okE, iter = pcall(wm.EnumeratePinsByTemplate, wm, tpl)
+			if okE and iter then
+				for pin in iter do
+					if isPinUnderCursor(pin) then
+						local px, py = getBlizzPinPos(pin, nx, ny)
+						if px and py then
+							local d2 = (nx and ny) and ((px - nx) * (px - nx) + (py - ny) * (py - ny)) or 0
+							if d2 < bestD2 then
+								bestPin, bestTpl, bestX, bestY, bestD2 = pin, tpl, px, py, d2
+							end
+						end
+					end
+				end
+			end
+		end
+		if bestPin and bestX and bestY then
+			local qid = nil
+			if bestPin.GetQuestID then
+				local okQ, id = pcall(bestPin.GetQuestID, bestPin)
+				if okQ then qid = num(id) end
+			end
+			qid = qid or num(bestPin.questID) or (type(bestPin.info) == "table" and num(bestPin.info.questID))
+			local title = (qid and Core.getQuestTitle(qid))
+				or (type(bestPin.name) == "string" and bestPin.name ~= "" and bestPin.name)
+				or (type(bestPin.info) == "table" and type(bestPin.info.questName) == "string" and bestPin.info.questName)
+				or nil
+
+			local isTurnIn = false
+			if POIButtonUtil and POIButtonUtil.Style and bestPin.GetStyle then
+				local okS, st = pcall(bestPin.GetStyle, bestPin)
+				if okS and st == POIButtonUtil.Style.QuestComplete then isTurnIn = true end
+			end
+			if not isTurnIn and qid and C_QuestLog and C_QuestLog.IsComplete then
+				local okC, comp = pcall(C_QuestLog.IsComplete, qid)
+				if okC and comp then isTurnIn = true end
+			end
+
+			local label
+			if isTurnIn then
+				label = L("Teslim: ", "Turn in: ") .. (title or L("Görev Teslimi", "Quest Turn-in"))
+			elseif bestTpl == "QuestOfferPinTemplate" then
+				label = L("Görev: ", "Quest: ") .. (title or L("Yeni Görev", "Available Quest"))
+			else
+				label = title or L("Görev Hedefi", "Quest Objective")
+			end
+			return Core.setWaypoint(mapID, bestX, bestY, label, nil)
+		end
+	end
+
+	-- 2. Questie World Map Icons (available !, turn-in ?, mob/item/object/event objectives, manual)
+	local qMap, qx, qy, qLabel = findHoveredQuestieTarget(mapID)
+	if qMap and qx and qy then
+		return Core.setWaypoint(qMap, qx, qy, qLabel, nil)
+	end
+
+	-- 3. Blizzard Blue Quest Objective Area Blobs (QuestBlobPinTemplate)
+	if wm.EnumeratePinsByTemplate and nx and ny and nx >= 0 and nx <= 1 and ny >= 0 and ny <= 1 then
+		local okB, iterB = pcall(wm.EnumeratePinsByTemplate, wm, "QuestBlobPinTemplate")
+		if okB and iterB then
+			for blob in iterB do
+				if blob and (not blob.IsShown or blob:IsShown()) and blob.UpdateMouseOverTooltip then
+					local okT, qid = pcall(blob.UpdateMouseOverTooltip, blob, nx, ny)
+					if okT and type(qid) == "number" and qid > 0 then
+						local title = Core.getQuestTitle(qid) or L("Görev Alanı", "Quest Area")
+						return Core.setWaypoint(mapID, nx, ny, title, nil)
+					end
+				end
+			end
+		end
+	end
+
+	-- 4. Blizzard Native Map POIs (Dungeon entrances, Flight points, Area POIs)
+	if wm.EnumeratePinsByTemplate then
+		for i = 1, #BLIZZ_POI_PIN_TEMPLATES do
+			local okE, iter = pcall(wm.EnumeratePinsByTemplate, wm, BLIZZ_POI_PIN_TEMPLATES[i])
+			if okE and iter then
+				for pin in iter do
+					if isPinUnderCursor(pin) then
+						local px, py = getBlizzPinPos(pin, nx, ny)
+						local name = (type(pin.name) == "string" and pin.name ~= "" and pin.name)
+							or (type(pin.poiInfo) == "table" and type(pin.poiInfo.name) == "string" and pin.poiInfo.name)
+							or (type(pin.taxiNodeData) == "table" and type(pin.taxiNodeData.name) == "string" and pin.taxiNodeData.name)
+							or nil
+						if not name and pin.GetDisplayName then
+							local okN, dn = pcall(pin.GetDisplayName, pin)
+							if okN and type(dn) == "string" and dn ~= "" then name = dn end
+						end
+						if px and py and name then
+							return Core.setWaypoint(mapID, px, py, name, nil)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return false
+end
+
+local function hookWorldMapRightClickNav()
+	if not WorldMapFrame then return end
+
+	-- Primary path: catches Right-Click passthrough from Blizzard Quest/POI pins, Quest Blobs, and Questie icons
+	if WorldMapFrame.AddCanvasClickHandler then
+		WorldMapFrame:AddCanvasClickHandler(function(mapCanvas, button, cursorX, cursorY)
+			if button ~= "RightButton" then return false end
+			local ok, handled = pcall(tryRightClickMapTarget, mapCanvas, cursorX, cursorY)
+			return ok and handled == true
+		end, 100)
+	end
+
+	-- Secondary path: catches any Blizzard pin template that intercepts RightButton instead of passing it through
+	if WorldMapFrame.AddGlobalPinMouseActionHandler then
+		WorldMapFrame:AddGlobalPinMouseActionHandler(function(mapCanvas, mouseAction, button)
+			if button ~= "RightButton" then return false end
+			local upAct = (MapCanvasMixin and MapCanvasMixin.MouseAction and MapCanvasMixin.MouseAction.Up) or 1
+			local clickAct = (MapCanvasMixin and MapCanvasMixin.MouseAction and MapCanvasMixin.MouseAction.Click) or 3
+			if mouseAction ~= upAct and mouseAction ~= clickAct then return false end
+			local now = GetTime and GetTime() or 0
+			if mouseAction == clickAct and S.lastPinUpTime and now > 0 and (now - S.lastPinUpTime) < 0.02 then
+				S.lastPinUpTime = nil
+				return true
+			end
+			local ok, handled = pcall(tryRightClickMapTarget, mapCanvas, nil, nil)
+			if ok and handled then
+				if mouseAction == upAct and now > 0 then S.lastPinUpTime = now end
+				return true
+			end
+			return false
+		end, 100)
+	end
+
+	-- Subtle hint line inside Blizzard's native QuestPin tooltip on WoW Forever
+	if EventRegistry and EventRegistry.RegisterCallback then
+		pcall(EventRegistry.RegisterCallback, EventRegistry, "MapCanvas.QuestPin.OnEnter", function()
+			if not ns.db or ns.db.rightClickQuestNav == false then return end
+			if GameTooltip and GameTooltip.IsShown and GameTooltip:IsShown() then
+				GameTooltip:AddLine(" ")
+				GameTooltip:AddLine(T(L("Sağ tık: Map Forever navigasyon", "Right-click: Map Forever navigation")), 0.55, 0.85, 1.0)
+				GameTooltip:Show()
+			end
+		end, "MapForeverQuestPinTip")
+	end
+end
+
+function UI.refreshAll()
+	if W.coordsBar and ns.db then
+		W.coordsBar:SetShown(ns.isClassicEra and ns.db.showCoords == true)
+	end
+	if W.miniBtn and ns.db then
+		W.miniBtn:SetShown(ns.db.showMinimapButton ~= false)
+	end
+	S.miniDirty = true
+	positionMapButton()
+	positionZoneInfoBar()
+	refreshCanvasPins()
+	pcall(H.updateMinimapPins, true)
+	updateMenuContent()
+	updateTrackerHUDVisibility()
+end
+
+function UI.scheduleRefresh()
+	if S.refreshPending then return end
+	S.refreshPending = true
+	local run = function()
+		S.refreshPending = false
+		local ok, err = pcall(UI.refreshAll)
+		if not ok then
+			Core.print("Error (UI): " .. tostring(err))
+		end
+	end
+	if C_Timer and C_Timer.After then
+		C_Timer.After(0, run)
+	else
+		run()
+	end
+end
+
+local function hookBlizzQuestDetailsBack()
+	local function restoreFromQuestDetails()
+		local ret = S.returnToMenu
+		if not ret then return end
+		S.returnToMenu = nil
+		local run = function()
+			if not WorldMapFrame or not WorldMapFrame.IsShown or not WorldMapFrame:IsShown() then return end
+			local qmf = QuestMapFrame or (WorldMapFrame and WorldMapFrame.QuestLog)
+			if qmf and qmf.DetailsFrame and qmf.DetailsFrame.IsShown and qmf.DetailsFrame:IsShown() then return end
+			if qmf and qmf.QuestsFrame and qmf.QuestsFrame.IsShown and not qmf.QuestsFrame:IsShown() then return end
+			local m = buildMenu()
+			if not m:IsShown() then
+				positionMenu()
+				m:Show()
+				setActiveTab(ret.tab or "quests")
+				if ret.scroll and ret.scroll > 0 and m._scroll and m._scroll.SetVerticalScroll then
+					m._scroll:SetVerticalScroll(ret.scroll)
+				end
+			end
+		end
+		if C_Timer and C_Timer.After then
+			C_Timer.After(0, run)
+		else
+			run()
+		end
+	end
+
+	local hookedBack = false
+	if hooksecurefunc and type(QuestMapFrame_ReturnFromQuestDetails) == "function" then
+		hooksecurefunc("QuestMapFrame_ReturnFromQuestDetails", restoreFromQuestDetails)
+		hookedBack = true
+	end
+	if hooksecurefunc then
+		local function hideMenuForBlizzDetails()
+			if W.menu and W.menu:IsShown() then
+				W.menu:Hide()
+			end
+		end
+		if type(QuestMapFrame_OpenToQuestDetails) == "function" then
+			hooksecurefunc("QuestMapFrame_OpenToQuestDetails", hideMenuForBlizzDetails)
+		end
+		if type(QuestMapFrame_ShowQuestDetails) == "function" then
+			hooksecurefunc("QuestMapFrame_ShowQuestDetails", hideMenuForBlizzDetails)
+		end
+	end
+
+	local qmf = QuestMapFrame or (WorldMapFrame and WorldMapFrame.QuestLog)
+	local details = qmf and (type(qmf.DetailsFrame) == "table" or type(qmf.DetailsFrame) == "userdata") and qmf.DetailsFrame or nil
+	if details then
+		local bf = (type(details.BackFrame) == "table" or type(details.BackFrame) == "userdata") and details.BackFrame or nil
+		local backBtn = (bf and (type(bf.BackButton) == "table" or type(bf.BackButton) == "userdata") and bf.BackButton)
+			or ((type(details.BackButton) == "table" or type(details.BackButton) == "userdata") and details.BackButton)
+			or nil
+		if backBtn and backBtn.HookScript then
+			backBtn:HookScript("OnClick", restoreFromQuestDetails)
+			hookedBack = true
+		end
+		if not hookedBack and details.HookScript then
+			details:HookScript("OnHide", restoreFromQuestDetails)
+		end
+	end
+end
+
+-- Native Map Forever navigation button on Blizzard's Quest Details page (zero taint, zero overlap!)
+function H.buildQuestPageButtons()
+	local qmf = QuestMapFrame or (WorldMapFrame and WorldMapFrame.QuestLog)
+
+	-- 1. Native Camelot "3D Navigasyon" button on Blizzard's Quest Details page (next to < Back, clear of TranslateForever)
+	local details = qmf and (type(qmf.DetailsFrame) == "table" or type(qmf.DetailsFrame) == "userdata") and qmf.DetailsFrame or nil
+	if details and not W.questDetailsNavBtn then
+		local bf = (type(details.BackFrame) == "table" or type(details.BackFrame) == "userdata") and details.BackFrame or nil
+		local backBtn = (bf and (type(bf.BackButton) == "table" or type(bf.BackButton) == "userdata") and bf.BackButton)
+			or ((type(details.BackButton) == "table" or type(details.BackButton) == "userdata") and details.BackButton)
+			or nil
+		local host = bf or details
+
+		local navBtn = makeCamelotButton(host, 112, 20, L("3D Navigasyon", "3D Navigate"), function(_, button)
+			if button == "RightButton" then
+				UI.openMenu("quests")
+				return
+			end
+			local qid = num(details.questID)
+			if (not qid or qid <= 0) and C_QuestLog and C_QuestLog.GetSelectedQuest then
+				local okQ, sel = pcall(C_QuestLog.GetSelectedQuest)
+				if okQ then qid = num(sel) end
+			end
+			if not qid or qid <= 0 then
+				Core.print(L("Seçili görev bulunamadı.", "No selected quest found."))
+				return
+			end
+			local wmID = WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+			local res = Core.resolveActiveQuestNavTarget(qid, wmID)
+			if res then
+				Core.setWaypoint(res.mapID, res.nx, res.ny, res.label, nil)
+				if WorldMapFrame and WorldMapFrame.SetMapID and res.mapID ~= wmID then
+					WorldMapFrame:SetMapID(res.mapID)
+				end
+			else
+				Core.print(L("Bu görev için harita koordinatı bulunamadı.", "No map coordinates found for this quest."))
+			end
+		end)
+		navBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		navBtn:SetFrameLevel(((host.GetFrameLevel and num(host:GetFrameLevel())) or 20) + 12)
+		if navBtn._label then
+			navBtn._labelOffX = 7
+			navBtn._label:ClearAllPoints()
+			navBtn._label:SetPoint("CENTER", navBtn, "CENTER", 7, 0)
+		end
+		local ico = navBtn:CreateTexture(nil, "OVERLAY")
+		ico:SetSize(13, 13)
+		ico:SetPoint("LEFT", navBtn, "LEFT", 6, 0)
+		ico:SetTexture(ns.LOGO)
+
+		if backBtn then
+			navBtn:SetPoint("LEFT", backBtn, "RIGHT", 6, 0)
+		elseif bf then
+			navBtn:SetPoint("LEFT", bf, "LEFT", 96, 4)
+		else
+			navBtn:SetPoint("TOPLEFT", details, "TOPLEFT", 96, -8)
+		end
+
+		navBtn:HookScript("OnEnter", function(self)
+			if not GameTooltip then return end
+			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+			GameTooltip:ClearLines()
+			GameTooltip:AddLine(T(L("Map Forever 3D Navigasyon", "Map Forever 3D Navigation")), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+			GameTooltip:AddLine(T(L("Sol tık: Bu görevin hedefine veya teslimine 3D ok koy", "Left-click: Point 3D arrow to this quest's objective or turn-in")), 0.92, 0.92, 0.92)
+			GameTooltip:AddLine(T(L("Sağ tık: Map Forever panelini aç", "Right-click: Open Map Forever panel")), 0.78, 0.92, 1.0)
+			GameTooltip:Show()
+		end)
+		navBtn:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		W.questDetailsNavBtn = navBtn
+	end
+
+	-- 3. Classic Era standalone QuestLogFrame ("L" window) navigation button
+	if ns.isClassicEra and QuestLogFrame and not W.classicQuestNavBtn then
+		local cBtn = makeCamelotButton(QuestLogFrame, 96, 20, L("3D Navigasyon", "3D Navigate"), function(_, button)
+			if button == "RightButton" then
+				UI.openMenu("quests")
+				return
+			end
+			local qid = nil
+			if GetQuestLogSelection and GetQuestLogTitle then
+				local okS, idx = pcall(GetQuestLogSelection)
+				if okS and type(idx) == "number" and idx > 0 then
+					local okT, _, _, _, _, _, _, _, id = pcall(GetQuestLogTitle, idx)
+					if okT then qid = num(id) end
+				end
+			end
+			if not qid or qid <= 0 then
+				Core.print(L("Seçili görev bulunamadı.", "No selected quest found."))
+				return
+			end
+			local res = Core.resolveActiveQuestNavTarget(qid, select(1, Core.getPlayerMapAndPos()))
+			if res then
+				Core.setWaypoint(res.mapID, res.nx, res.ny, res.label, nil)
+			else
+				Core.print(L("Bu görev için harita koordinatı bulunamadı.", "No map coordinates found for this quest."))
+			end
+		end)
+		cBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		cBtn:SetPoint("TOPRIGHT", QuestLogFrame, "TOPRIGHT", -86, -12)
+		W.classicQuestNavBtn = cBtn
+	end
+end
+
+function H.autoOpenPanelWithMap()
+	if not ns.db or not ns.db.openPanelWithMap then return end
+	if not WorldMapFrame or not WorldMapFrame.IsShown or not WorldMapFrame:IsShown() then return end
+	if W.menu and W.menu:IsShown() then return end
+	if WorldMapFrame.IsMaximized and WorldMapFrame:IsMaximized() then return end
+	if not ns.isClassicEra then
+		local qmf = QuestMapFrame or WorldMapFrame.QuestLog
+		if not qmf or (qmf.IsShown and not qmf:IsShown()) then return end
+		if qmf.DetailsFrame and qmf.DetailsFrame.IsShown and qmf.DetailsFrame:IsShown() then return end
+	end
+	local m = buildMenu()
+	positionMenu()
+	m:Show()
+	setActiveTab(S.activeTab or (Core.hasQuestTracker() and "quests" or "explore"))
+end
+
+function UI.init()
+	if S.worldMapHooked then return end
+	S.worldMapHooked = true
+
+	buildTrackerHUD()
+	buildMinimapButton()
+	H.buildMinimapPins()
+	buildFadeWatcher()
+
+	if not WorldMapFrame then return end
+
+	local canvas = getCanvas()
+	W.hoverOverlay = CreateFrame("Frame", "MapForeverHoverOverlay", canvas)
+	W.hoverOverlay:SetAllPoints(canvas)
+	W.hoverOverlay:SetFrameLevel(getHoverFrameLevel())
+
+	W.overlay = CreateFrame("Frame", "MapForeverCanvasOverlay", canvas)
+	W.overlay:SetAllPoints(canvas)
+	W.overlay:SetFrameLevel(getOverlayFrameLevel())
+
+	buildMapButton()
+	buildZoneInfoBar()
+	buildCoordsBar()
+	hookWorldMapRightClickNav()
+	hookBlizzQuestDetailsBack()
+	H.buildQuestPageButtons()
+
+	WorldMapFrame:HookScript("OnShow", function()
+		H.refreshFonts()
+		Core.hookFogOfWar()
+		UI.applyMapScale()
+		UI.scheduleRefresh()
+		if C_Timer and C_Timer.After then
+			C_Timer.After(0, function() pcall(H.autoOpenPanelWithMap) end)
+		else
+			pcall(H.autoOpenPanelWithMap)
+		end
+	end)
+	WorldMapFrame:HookScript("OnHide", function()
+		S.returnToMenu = nil
+		S.reopenWithQuestLog = nil
+		if W.menu then W.menu:Hide() end
+		if S.fadeApplied then
+			WorldMapFrame:SetAlpha(1.0)
+			S.fadeApplied = false
+		end
+	end)
+
+	if WorldMapFrame.QuestLog and WorldMapFrame.QuestLog.HookScript then
+		-- Stay strictly locked inside Blizzard's right Quest Log pane: hide when [<?] collapses it, re-dock flush when [>?] expands it!
+		WorldMapFrame.QuestLog:HookScript("OnHide", function()
+			if not ns.isClassicEra and W.menu and W.menu:IsShown() then
+				if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() then
+					S.reopenWithQuestLog = true
+				end
+				W.menu:Hide()
+			end
+		end)
+		WorldMapFrame.QuestLog:HookScript("OnShow", function()
+			local function syncOnQuestLogShow()
+				if ns.isClassicEra then return end
+				if not WorldMapFrame or not WorldMapFrame.IsShown or not WorldMapFrame:IsShown() then return end
+				if not WorldMapFrame.QuestLog or not WorldMapFrame.QuestLog:IsShown() then return end
+				if WorldMapFrame.IsMaximized and WorldMapFrame:IsMaximized() then return end
+				local qmf = QuestMapFrame or WorldMapFrame.QuestLog
+				if qmf and qmf.DetailsFrame and qmf.DetailsFrame.IsShown and qmf.DetailsFrame:IsShown() then return end
+				if W.menu and W.menu:IsShown() then
+					positionMenu()
+					updateMenuContent()
+				elseif S.reopenWithQuestLog or (ns.db and ns.db.openPanelWithMap) then
+					S.reopenWithQuestLog = nil
+					local m = buildMenu()
+					positionMenu()
+					m:Show()
+					setActiveTab(S.activeTab or (Core.hasQuestTracker() and "quests" or "explore"))
+				end
+			end
+			syncOnQuestLogShow()
+			if C_Timer and C_Timer.After then
+				C_Timer.After(0, function() pcall(syncOnQuestLogShow) end)
+			end
+		end)
+	end
+
+	if hooksecurefunc then
+		if WorldMapFrame.OnMapChanged then
+			hooksecurefunc(WorldMapFrame, "OnMapChanged", function()
+				if W.menu and W.menu._scroll and W.menu._scroll.SetVerticalScroll then
+					W.menu._scroll:SetVerticalScroll(0)
+				end
+				S.hoverZoneID = nil
+				UI.scheduleRefresh()
+			end)
+		end
+		if WorldMapFrame.OnCanvasScaleChanged then
+			hooksecurefunc(WorldMapFrame, "OnCanvasScaleChanged", function()
+				UI.scheduleRefresh()
+			end)
+		end
+		if WorldMapFrame.Maximize then
+			hooksecurefunc(WorldMapFrame, "Maximize", function()
+				UI.applyMapScale()
+				if not ns.isClassicEra and W.menu and W.menu:IsShown() then
+					S.reopenWithQuestLog = true
+					W.menu:Hide()
+				elseif W.menu and W.menu:IsShown() then
+					positionMenu()
+				end
+				UI.scheduleRefresh()
+			end)
+		end
+		if WorldMapFrame.Minimize then
+			hooksecurefunc(WorldMapFrame, "Minimize", function()
+				UI.applyMapScale()
+				local function syncAfterMin()
+					if not WorldMapFrame or not WorldMapFrame.IsShown or not WorldMapFrame:IsShown() then return end
+					if not ns.isClassicEra and S.reopenWithQuestLog and WorldMapFrame.QuestLog and WorldMapFrame.QuestLog:IsShown() then
+						S.reopenWithQuestLog = nil
+						local m = buildMenu()
+						positionMenu()
+						m:Show()
+						setActiveTab(S.activeTab or (Core.hasQuestTracker() and "quests" or "explore"))
+					elseif W.menu and W.menu:IsShown() then
+						positionMenu()
+					end
+				end
+				if C_Timer and C_Timer.After then
+					C_Timer.After(0, function() pcall(syncAfterMin) end)
+				else
+					syncAfterMin()
+				end
+				UI.scheduleRefresh()
+			end)
+		end
+	end
+end

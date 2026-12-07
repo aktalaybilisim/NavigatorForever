@@ -1,0 +1,8 @@
+node_modules/
+.release/
+*.zip
+.claude/
+graphify-out/
+
+.cache/
+__pycache__/

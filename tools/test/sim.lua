@@ -1,0 +1,1098 @@
+-- Fake-game simulator for MapForever: loads all TOC files in order, tests WoW Forever (16001)
+-- and Classic Era (11509) code paths, fog reveal hook, discovery pins, auto-next explorer tour,
+-- continent badges, tracker HUD and slash commands.
+local dir, files, ADDON = "%DIR%", %FILES%, "%ADDON%"
+local clock = 1000
+local frames, chatLog, timers = {}, {}, {}
+
+local function expect(ok, what)
+	if not ok then error("FAILED: " .. what, 2) end
+	print("  ok  " .. what)
+end
+
+local FIELDS = { Text = true, TabSystem = true, NineSlice = true, Bg = true, TitleText = true, CloseButton = true, WorldMapTrackingPinButton = true, Instructions = true }
+local function frameStub(name)
+	local f = { _name = name, _alpha = 1, _scale = 1, _shown = false, _children = {}, _textures = {} }
+	frames[#frames + 1] = f
+	return setmetatable(f, { __index = function(_, k)
+		if k == "SetScript" then return function(self, ev, fn) self["_" .. ev] = fn end end
+		if k == "GetScript" then return function(self, ev) return self["_" .. ev] end end
+		if k == "HookScript" then return function(self, ev, fn)
+			local old = self["_" .. ev]
+			self["_" .. ev] = function(...) if old then old(...) end fn(...) end
+		end end
+local VALID_EVENTS = {
+	PLAYER_LOGIN = true, PLAYER_ENTERING_WORLD = true,
+	PLAYER_DEAD = true, PLAYER_ALIVE = true, PLAYER_UNGHOST = true,
+	CORPSE_IN_RANGE = true, CORPSE_OUT_OF_RANGE = true,
+	MAP_EXPLORATION_UPDATED = true, ZONE_CHANGED = true, ZONE_CHANGED_NEW_AREA = true,
+	SKILL_LINES_CHANGED = true,
+	QUEST_TURNED_IN = true, QUEST_ACCEPTED = true, QUEST_REMOVED = true, QUEST_LOG_UPDATE = true,
+	PLAYER_LEVEL_UP = true,
+	PLAYER_REGEN_DISABLED = true, PLAYER_REGEN_ENABLED = true,
+	USER_WAYPOINT_UPDATED = true,
+}
+		if k == "RegisterEvent" then return function(self, ev)
+			if not VALID_EVENTS[ev] then error("Attempt to register unknown event: " .. tostring(ev), 2) end
+			self._events = self._events or {}
+			self._events[ev] = true
+		end end
+		if k == "UnregisterEvent" then return function(self, ev) if self._events then self._events[ev] = nil end end end
+		if k == "CreateTexture" then return function(self)
+			local t = frameStub()
+			self._textures[#self._textures + 1] = t
+			return t
+		end end
+		if k == "CreateMaskTexture" then return function(self)
+			local m = frameStub()
+			self._masks = self._masks or {}
+			self._masks[#self._masks + 1] = m
+			return m
+		end end
+		if k == "SetTexture" then return function(self, tex) self._tex = tex end end
+		if k == "AddMaskTexture" then return function(self, m) self._appliedMask = m end end
+		if k == "CreateFontString" or k == "CreateAnimationGroup" then return function() return frameStub() end end
+		if k == "SetFont" then return function(self, f, sz, fl) self._font, self._fontSize, self._fontFlags = f, sz, fl end end
+		if k == "GetFont" then return function(self) return self._font, self._fontSize, self._fontFlags end end
+		if k == "SetText" then return function(self, s) self._text = s end end
+		if k == "GetText" then return function(self) return self._text end end
+		if k == "SetChecked" then return function(self, v) self._checked = v and true or false end end
+		if k == "GetChecked" then return function(self) return self._checked end end
+		if k == "SetAlpha" then return function(self, a) self._alpha = a end end
+		if k == "GetAlpha" then return function(self) return self._alpha end end
+		if k == "SetScale" then return function(self, s) self._scale = s end end
+		if k == "GetScale" or k == "GetEffectiveScale" then return function(self) return self._scale or 1 end end
+		if k == "SetWidth" then return function(self, w) self._w = w end end
+		if k == "SetHeight" then return function(self, h) self._h = h end end
+		if k == "SetSize" then return function(self, w, h) self._w, self._h = w, h end end
+		if k == "GetWidth" then return function(self) return self._w or 1002 end end
+		if k == "GetHeight" then return function(self) return self._h or 668 end end
+		if k == "GetLeft" then return function() return 100 end end
+		if k == "GetTop" then return function() return 800 end end
+		if k == "GetCenter" then return function() return 500, 400 end end
+		if k == "GetPoint" then return function() return "TOP", nil, "TOP", 0, -110 end end
+		if k == "GetFrameLevel" then return function(self) return self._level or 10 end end
+		if k == "SetFrameLevel" then return function(self, l) self._level = l end end
+		if k == "SetScrollChild" then return function(self, c) self._scrollChild = c end end
+		if k == "SetVerticalScroll" then return function(self, v) self._vScroll = v or 0 end end
+		if k == "GetVerticalScroll" then return function(self) return self._vScroll or 0 end end
+		if k == "GetVerticalScrollRange" then return function(self)
+			local ch = self._scrollChild and self._scrollChild._h or 0
+			local vh = self._h or 340
+			return math.max(0, ch - vh)
+		end end
+		if k == "IsShown" or k == "IsVisible" then return function(self) return self._shown == true end end
+		if k == "IsMouseOver" then return function(self) return self._over == true end end
+		if k == "Show" then return function(self)
+			if not self._shown then self._shown = true; if self._OnShow then self._OnShow(self) end end
+		end end
+		if k == "Hide" then return function(self)
+			if self._shown then self._shown = false; if self._OnHide then self._OnHide(self) end end
+		end end
+		if k == "SetShown" then return function(self, v)
+			if v then self:Show() else self:Hide() end
+		end end
+		if k == "GetName" then return function(self) return self._name end end
+		if k == "GetChildren" or k == "GetRegions" then return function() end end
+		if FIELDS[k] or not k:match("^%u") then return nil end
+		return function() end
+	end })
+end
+
+local function fire(event, ...)
+	for _, f in ipairs(frames) do
+		if f._events and f._events[event] and f._OnEvent then f._OnEvent(f, event, ...) end
+	end
+end
+
+local function runTimers(rounds)
+	for _ = 1, rounds or 5 do
+		local now = timers
+		timers = {}
+		if #now == 0 then return end
+		for _, fn in ipairs(now) do
+			local ok, err = pcall(fn)
+			if not ok then error("timer error: " .. tostring(err)) end
+		end
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Simulated WoW Forever 1.60.1 Game Environment
+
+GetBuildInfo = function() return "1.60.1", "71309", "Dec 06 2026", 16001 end
+GetLocale = function() return "enUS" end
+GetTime = function() return clock end
+time, date = os.time, os.date
+CreateFrame = function(_, name, parent)
+	local f = frameStub(name)
+	if parent and parent._children then parent._children[#parent._children + 1] = f end
+	if name then _G[name] = f end
+	return f
+end
+UIParent = frameStub("UIParent")
+GameFontNormal = { GetFont = function() return "Fonts\\FlareCustom.ttf", 12, "" end }
+GameTooltip = frameStub("GameTooltip")
+Minimap = frameStub("Minimap")
+Minimap:SetSize(180, 180)
+Minimap:Show()
+Minimap.GetZoom = function() return 2 end
+local mockMiniRadius = 180
+local mockMiniRotate = false
+local mockMiniShape = "SQUARE"
+C_Minimap = {
+	GetViewRadius = function() return mockMiniRadius end,
+}
+GetMinimapShape = function() return mockMiniShape end
+GetCVarBool = function(name)
+	if name == "rotateMinimap" then return mockMiniRotate end
+	return false
+end
+IsIndoors = function() return false end
+UISpecialFrames, StaticPopupDialogs = {}, {}
+StaticPopup_Show = function(which) print("  [popup] " .. tostring(which)) end
+tinsert, unpack = table.insert, unpack or table.unpack
+InCombatLockdown = function() return false end
+IsPlayerMoving = function() return false end
+IsAltKeyDown = function() return false end
+IsShiftKeyDown = function() return false end
+GetPlayerFacing = function() return 0 end
+GetCursorPosition = function() return 600, 450 end
+BackdropTemplateMixin = {}
+C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) chatLog[#chatLog + 1] = m; print("  [chat] " .. m) end }
+UnitFactionGroup = function() return "Alliance" end
+UnitLevel = function() return 10 end
+local mockDead = false
+local mockCorpsePos = nil
+UnitIsDeadOrGhost = function() return mockDead end
+UnitIsGhost = function() return mockDead end
+GetUnitSpeed = function() return mockDead and 8.75 or 7.0 end
+C_DeathInfo = {
+	GetCorpseMapPosition = function(mapID)
+		if mockCorpsePos and mockCorpsePos.mapID == mapID then
+			return { GetXY = function() return mockCorpsePos.nx, mockCorpsePos.ny end }
+		end
+		return nil
+	end,
+}
+SlashCmdList = {}
+
+function hooksecurefunc(a, b, c)
+	if type(a) == "string" then
+		local name, hookFn = a, b
+		local orig = _G[name]
+		_G[name] = function(...)
+			local r1, r2, r3 = orig(...)
+			hookFn(...)
+			return r1, r2, r3
+		end
+		return
+	end
+	local tbl, name, hookFn = a, b, c
+	local orig = tbl[name]
+	tbl[name] = function(...)
+		local r1, r2, r3 = orig(...)
+		hookFn(...)
+		return r1, r2, r3
+	end
+end
+
+C_Texture = {
+	GetAtlasInfo = function(name)
+		if name == "heavybronze-frame-basic" or name == "heavybronze-horz-cornerbracket-TL" or name == "heavybronze-horz-cornerbracket-BR"
+			or name == "common-dropdown-c-button" or name == "checkbox-minimal" or name == "checkmark-minimal"
+			or name == "QuestLog-main-background" or name == "questlog-frame" or name == "questlog-frame-filigree"
+			or name == "questlog-frame-gradient-bottom" or name == "QuestLog-frame-devider"
+			or name == "questlog-quest-glow-yellow" or name == "questlog-header-glow-yellow"
+			or name == "questlog-icon-ticksquare" or name == "questlog-icon-checkmark-yellow"
+			or name == "questlog-icon-setting" or name == "StoryHeader-BG"
+			or name == "common-search-border-left" or name == "common-search-border-middle" or name == "common-search-border-right"
+			or name == "TaxiNode_Alliance" or name == "Dungeon" or name == "Raid" then
+			return { width = 32, height = 32 }
+		end
+		return nil
+	end,
+}
+
+-- Mock WoW Forever 1.60+ GetProfessions (6 slots with nil gap at slot 3 = no Archaeology) + C_SkillInfo
+local mockProfData = {
+	[1] = { "Tailoring", nil, 210, 225, 0, 0, 197, 0 },
+	[2] = { "Alchemy",   nil, 140, 150, 0, 0, 171, 0 },
+	[4] = { "Fishing",   nil, 150, 225, 0, 0, 356, 25 },
+	[6] = { "First Aid", nil, 150, 225, 0, 0, 129, 0 },
+}
+GetProfessions = function() return 1, 2, nil, 4, nil, 6 end
+GetProfessionInfo = function(idx)
+	local p = mockProfData[idx]
+	if not p then return nil end
+	return p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8]
+end
+C_SkillInfo = {
+	GetSkillLineInfoByID = function(id)
+		if id == 356 then return { skillRank = 150, maxSkillRank = 225, skillModifier = 25 } end
+		return nil
+	end,
+}
+
+-- Mocked Questie runtime modules for per-zone quest completion & quest-giver routing tests
+local mockCompletedQuests = { [1001] = true }
+local mockReadyTurnIn = { [1008] = true }
+local mockQuestTitles = {
+	[1001] = "A Threat Within",
+	[1002] = "Kobold Camp Cleanup",
+	[1003] = "Gold Dust Exchange",
+	[1004] = "Bounty on Garrick Padfoot",
+	[1008] = "Return to Marshal Dughan",
+}
+C_QuestLog = {
+	IsQuestFlaggedCompleted = function(id) return mockCompletedQuests[id] == true end,
+	IsOnQuest = function(id) return id == 1003 or id == 1008 end,
+	GetTitleForQuestID = function(id) return mockQuestTitles[id] end,
+	IsComplete = function(id) return mockReadyTurnIn[id] == true end,
+	GetNumQuestLogEntries = function() return 45, 40 end,
+	GetMaxNumQuestsCanAccept = function() return 40 end,
+	GetNextWaypoint = function(id)
+		if id == 1003 then return 1429, 0.56, 0.48 end
+		return nil
+	end,
+	GetSelectedQuest = function() return 1003 end,
+}
+
+local mockOpenedBlizzQuest = nil
+QuestMapFrame_OpenToQuestDetails = function(qid)
+	mockOpenedBlizzQuest = qid
+	if QuestMapFrame and QuestMapFrame.DetailsFrame then QuestMapFrame.DetailsFrame:Show() end
+end
+QuestMapFrame_ReturnFromQuestDetails = function()
+	if QuestMapFrame and QuestMapFrame.DetailsFrame then QuestMapFrame.DetailsFrame:Hide() end
+	if QuestMapFrame and QuestMapFrame.QuestsFrame then QuestMapFrame.QuestsFrame:Show() end
+end
+local mockOpenedQuestieDetail = nil
+local mockQuestieMods = {
+	QuestieSearchResults = {
+		GetDetailFrame = function(_, kind, id) mockOpenedQuestieDetail = kind .. ":" .. tostring(id) end,
+	},
+	ZoneDB = {
+		GetAreaIdByUiMapId = function(_, mid) if mid == 1429 then return 12 end return nil end,
+		GetUiMapIdByAreaId = function(_, aid) if aid == 12 then return 1429 end return nil end,
+	},
+	QuestieJourney = {
+		zoneMap = {
+			[12] = { [1001] = true, [1002] = true, [1003] = true, [1004] = true, [1005] = true, [1006] = true },
+		},
+	},
+	QuestieDB = {
+		DoableStates = {
+			AVAILABLE = 0, COMPLETED = 1, QUEST_LOG = 2, BLACKLISTED = 3, WRONG_RACE = 6,
+			NO_PREQUESTSINGLE = 7, WRONG_CLASS = 8, NO_PREQUESTGROUP = 11, PARENT_INACTIVE = 12,
+			NEXTQUESTINCHAIN_ACTIVE_OR_COMPLETED = 13, EXCLUSIVE_COMPLETED = 14, EXCLUSIVE_IN_QUEST_LOG = 15,
+			PARENT_ACTIVE = 5,
+		},
+		QuestPointers = { [1001] = 1, [1002] = 1, [1003] = 1, [1004] = 1, [1005] = 1, [1006] = 1 },
+		IsRepeatable = function(id) return id == 1005 end,
+		IsDailyQuest = function() return false end,
+		IsWeeklyQuest = function() return false end,
+		IsDoableVerbose = function(id)
+			if mockCompletedQuests[id] then return false, nil, 1 end
+			if id == 1002 then return true, nil, 0 end -- available
+			if id == 1003 then return false, nil, 2 end -- active in log
+			if id == 1004 then return false, nil, 7 end -- prequest missing
+			if id == 1006 then return false, nil, 6 end -- wrong race (excluded)
+			return false, nil, 0
+		end,
+		QueryQuestSingle = function(id, field)
+			local names = { [1001] = "A Threat Within", [1002] = "Kobold Camp Cleanup", [1003] = "Gold Dust Exchange", [1004] = "Bounty on Garrick Padfoot" }
+			local lvls = { [1001] = 1, [1002] = 3, [1003] = 7, [1004] = 5 }
+			if field == "name" then return names[id] end
+			if field == "questLevel" then return lvls[id] end
+			if field == "requiredLevel" then return id == 1004 and 4 or 1 end
+			if field == "objectivesText" and id == 1004 then return { "Kill Garrick Padfoot and bring his head to Deputy Willem." } end
+			if field == "startedBy" and id == 1002 then return { { 823 }, nil, nil } end
+			if field == "finishedBy" and id == 1002 then return { { 823 }, nil } end
+			if field == "nextQuestInChain" and id == 1002 then return 1004 end
+			if field == "preQuestSingle" and id == 1004 then return { 1002 } end
+			return nil
+		end,
+		QueryNPCSingle = function(id, field)
+			if id == 823 and field == "name" then return "Deputy Willem" end
+			if id == 823 and field == "spawns" then return { [12] = { { 48.2, 42.6 } } } end
+			return nil
+		end,
+		QueryObjectSingle = function() return nil end,
+	},
+	QuestieCorrections = { hiddenQuests = {} },
+	QuestieEvent = { IsEventQuest = function() return false end },
+	QuestieQuestBlacklist = { HIDE_ON_MAP = 1 },
+	QuestXP = {
+		GetQuestLogRewardXP = function(_, id) return id == 1002 and 1250 or 650 end,
+		GetQuestRewardMoney = function(id) return id == 1002 and 3500 or 1200 end,
+	},
+	QuestieReputation = {
+		GetReputationReward = function(id) return id == 1002 and { { 72, 250 } } or {} end,
+		GetReputationRewardString = function() return "+250 Stormwind" end,
+	},
+	QuestieMap = {
+		questIdFrames = {},
+		manualFrames = {},
+	},
+}
+QuestieLoader = {
+	ImportModule = function(_, name) return mockQuestieMods[name] end,
+}
+
+-- Simulated WorldMapFrame, Canvas and MapExplorationPinTemplate
+local activeMapID = 1429 -- Elwynn Forest
+local playerMapID = 1429
+local playerX, playerY = 0.42, 0.65
+local exploredState = {} -- [mapID] = array of explored overlay infos
+local blizzWaypoint = nil
+local superTracked = false
+
+local canvasFrame = frameStub("WorldMapCanvas")
+canvasFrame:SetSize(1002, 668)
+
+local scrollContainer = frameStub("WorldMapScrollContainer")
+scrollContainer.Child = canvasFrame
+scrollContainer.GetCurrentLayerIndex = function() return 1 end
+
+local questLogFrame = frameStub("QuestMapFrame")
+questLogFrame:SetSize(333, 506)
+questLogFrame:SetFrameLevel(20)
+questLogFrame.QuestsFrame = frameStub("QuestMapQuestsFrame")
+questLogFrame.QuestsFrame:Show()
+questLogFrame.DetailsFrame = frameStub("QuestMapDetailsFrame")
+questLogFrame.DetailsFrame:Hide()
+questLogFrame:Show()
+QuestMapFrame = questLogFrame
+
+WorldMapFrame = frameStub("WorldMapFrame")
+WorldMapFrame.BorderFrame = frameStub("WorldMapBorderFrame")
+WorldMapFrame.ScrollContainer = scrollContainer
+WorldMapFrame.QuestLog = questLogFrame
+WorldMapFrame.GetCanvas = function() return canvasFrame end
+WorldMapFrame.GetCanvasContainer = function() return scrollContainer end
+WorldMapFrame.GetCanvasScale = function() return 1.0 end
+WorldMapFrame.GetMapID = function() return activeMapID end
+WorldMapFrame.IsMaximized = function() return false end
+WorldMapFrame.OnMapChanged = function() end
+WorldMapFrame.OnCanvasScaleChanged = function() end
+WorldMapFrame.Maximize = function() end
+WorldMapFrame.Minimize = function() end
+WorldMapFrame.AddMaskableTexture = function() end
+WorldMapFrame.GetPinFrameLevelsManager = function()
+	return {
+		GetValidFrameLevel = function(_, kind)
+			if kind == "PIN_FRAME_LEVEL_MAP_EXPLORATION" then return 2002 end
+			if kind == "PIN_FRAME_LEVEL_GROUP_MEMBER" then return 2600 end
+			return 2650
+		end,
+	}
+end
+WorldMapFrame.SetMapID = function(self, id)
+	activeMapID = id
+	self:OnMapChanged()
+end
+WorldMapFrame._canvasClickHandlers = {}
+WorldMapFrame.AddCanvasClickHandler = function(self, fn, prio)
+	self._canvasClickHandlers[#self._canvasClickHandlers + 1] = { fn = fn, prio = prio or 0 }
+end
+WorldMapFrame.ProcessCanvasClickHandlers = function(self, button, nx, ny)
+	for _, h in ipairs(self._canvasClickHandlers) do
+		if h.fn(self, button, nx, ny) then return true end
+	end
+	return false
+end
+ToggleWorldMap = function()
+	WorldMapFrame:SetShown(not WorldMapFrame:IsShown())
+end
+
+local mapExplPin = frameStub("MapExplorationPin")
+mapExplPin.GetMap = function() return WorldMapFrame end
+mapExplPin.RefreshOverlays = function() end
+mapExplPin.RemoveAllData = function() end
+
+local blizzWetlandsPin = frameStub("BlizzDungeonPin")
+blizzWetlandsPin:Show()
+blizzWetlandsPin.GetPosition = function() return 0.478, 0.562 end
+
+local blizzQuestObjPin = frameStub("BlizzQuestObjPin")
+blizzQuestObjPin:Show()
+blizzQuestObjPin.questID = 1003
+blizzQuestObjPin._hovered = false
+blizzQuestObjPin.IsMouseOver = function(self) return self._hovered end
+blizzQuestObjPin.GetGlobalPosition = function() return 0.440, 0.580 end
+
+local blizzQuestTurnInPin = frameStub("BlizzQuestTurnInPin")
+blizzQuestTurnInPin:Show()
+blizzQuestTurnInPin.questID = 1008
+blizzQuestTurnInPin._hovered = false
+blizzQuestTurnInPin.IsMouseOver = function(self) return self._hovered end
+blizzQuestTurnInPin.GetGlobalPosition = function() return 0.421, 0.659 end
+
+local blizzQuestBlobPin = frameStub("BlizzQuestBlobPin")
+blizzQuestBlobPin:Show()
+blizzQuestBlobPin.UpdateMouseOverTooltip = function(_, nx, ny)
+	if activeMapID == 1429 and nx >= 0.35 and nx <= 0.48 and ny >= 0.50 and ny <= 0.62 then
+		return 1003, 1
+	end
+	return nil, 0
+end
+
+local mockMouseFoci = {}
+GetMouseFoci = function() return mockMouseFoci end
+
+WorldMapFrame.EnumeratePinsByTemplate = function(_, tpl)
+	local list = {}
+	if tpl == "MapExplorationPinTemplate" then
+		list = { mapExplPin }
+	elseif tpl == "DungeonEntrancePinTemplate" and activeMapID == 1437 then
+		list = { blizzWetlandsPin }
+	elseif tpl == "QuestPinTemplate" and activeMapID == 1429 then
+		list = { blizzQuestObjPin, blizzQuestTurnInPin }
+	elseif tpl == "QuestBlobPinTemplate" and activeMapID == 1429 then
+		list = { blizzQuestBlobPin }
+	end
+	local idx = 0
+	return function()
+		idx = idx + 1
+		return list[idx]
+	end
+end
+
+UiMapPoint = {
+	CreateFromCoordinates = function(mapID, x, y)
+		return { uiMapID = mapID, x = x, y = y, position = { GetXY = function() return x, y end } }
+	end,
+}
+C_SuperTrack = {
+	SetSuperTrackedUserWaypoint = function(v) superTracked = v and true or false end,
+}
+C_Map = {
+	GetBestMapForUnit = function() return playerMapID end,
+	GetPlayerMapPosition = function(mapID)
+		if mapID ~= playerMapID then return nil end
+		return { GetXY = function() return playerX, playerY end }
+	end,
+	GetMapWorldSize = function() return 3470, 2314 end,
+	GetMapInfo = function(id)
+		local names = { [1429] = "Elwynn Forest", [2521] = "Zephras Isle", [1415] = "Eastern Kingdoms", [1414] = "Kalimdor" }
+		return { name = names[id] or ("Zone " .. tostring(id)) }
+	end,
+	GetMapArtID = function(id)
+		local arts = { [1429] = 2153, [2521] = 2031, [1412] = 1200 }
+		return arts[id]
+	end,
+	GetMapArtLayers = function() return { { tileWidth = 256, tileHeight = 256, layerWidth = 1002, layerHeight = 668 } } end,
+	GetAreaInfo = function(aid) return nil end, -- lets fallback ns.AREA_NAMES test too
+	CanSetUserWaypointOnMap = function() return true end,
+	SetUserWaypoint = function(pt) blizzWaypoint = pt end,
+	GetUserWaypoint = function() return blizzWaypoint end,
+	HasUserWaypoint = function() return blizzWaypoint ~= nil end,
+	ClearUserWaypoint = function() blizzWaypoint = nil end,
+}
+C_MapExplorationInfo = {
+	GetExploredMapTextures = function(mapID) return exploredState[mapID] or {} end,
+}
+
+-- ---------------------------------------------------------------------------------------------
+-- Load addon in TOC order
+
+local ns = {}
+for _, f in ipairs(files) do
+	local chunk, err = loadfile(dir .. "/" .. f)
+	if not chunk then error("load " .. f .. ": " .. tostring(err)) end
+	chunk(ADDON, ns)
+end
+
+-- An existing install that already chose Turkish (the rest of the sim checks Turkish texts)
+MapForeverDB = { lang = "tr" }
+fire("ADDON_LOADED", ADDON)
+fire("PLAYER_LOGIN")
+fire("PLAYER_ENTERING_WORLD", true, false)
+runTimers()
+
+-- Scenario 1: Boot & SavedVariables defaults
+expect(ns.db ~= nil and ns.db.showDiscovery == true and ns.db.revealFog == false, "SavedVariables defaults keep Fog of War intact and enable discovery pins")
+expect(ns.isForever == true, "Detected WoW Forever 1.60.1 client")
+expect(ns.DEFAULTS.lang == "en", "New installs on an English (enUS) client default to English")
+expect(ns.lang == "tr" and ns.db.lang == "tr", "A saved Turkish language choice is kept over the client default")
+local sawLangHint = false
+for _, line in ipairs(chatLog) do if tostring(line):find("/mf dil tr", 1, true) then sawLangHint = true end end
+expect(not sawLangHint, "First-run language hint is not printed for an existing install")
+expect(MapForeverMapButton ~= nil and MapForeverMinimapButton ~= nil, "Map button and Minimap button created")
+
+-- Scenario 2: Open WorldMap on Elwynn Forest -> fog stays intact by default, Map Forever panel auto-opens docked & discovery pins appear
+WorldMapFrame:Show()
+mapExplPin:RefreshOverlays(true)
+runTimers()
+expect(ns.db.openPanelWithMap == true and MapForeverMenuFrame ~= nil and MapForeverMenuFrame:IsShown() == true and MapForeverMenuFrame._isDocked == true, "Opening World Map automatically opens Map Forever panel docked by default on WoW Forever")
+
+-- Closing Map Forever via [X] reveals Blizzard Quest Log and stays closed while browsing zones; re-opening World Map brings it back
+MapForeverMenuFrame:Hide()
+WorldMapFrame:SetMapID(2521)
+runTimers()
+expect(MapForeverMenuFrame:IsShown() == false, "Closing Map Forever panel stays on Blizzard Quest Log while switching zones")
+WorldMapFrame:Hide()
+QuestMapFrame.DetailsFrame:Show()
+WorldMapFrame:Show()
+runTimers()
+expect(MapForeverMenuFrame:IsShown() == false, "Opening World Map directly into Blizzard Quest Details does not cover DetailsFrame")
+QuestMapFrame.DetailsFrame:Hide()
+WorldMapFrame:Hide()
+WorldMapFrame:SetMapID(1429)
+WorldMapFrame:Show()
+mapExplPin:RefreshOverlays(true)
+runTimers()
+expect(MapForeverMenuFrame:IsShown() == true, "Re-opening World Map brings Map Forever panel up by default again")
+
+local elwynnAnalysis = ns.Core.getZoneAnalysis(1429)
+expect(elwynnAnalysis ~= nil and elwynnAnalysis.total > 5 and elwynnAnalysis.explored == 0, "Elwynn Forest analysis reports unexplored areas")
+
+local fogChild = mapExplPin._children[1]
+expect(fogChild == nil or fogChild:IsShown() == false, "Fog of War stays intact (not removed) by default")
+-- Hover first discovery pin to verify non-spoiler solid flat blue silhouette masked by region alpha
+local firstPin = nil
+for _, ch in ipairs(MapForeverCanvasOverlay._children) do
+	if ch._point and ch:IsShown() then firstPin = ch; break end
+end
+expect(firstPin ~= nil, "Discovery pin exists on Elwynn Forest")
+firstPin._OnEnter(firstPin)
+local shownHoverTex = 0
+local allFlatMasked = true
+for _, t in ipairs(MapForeverHoverOverlay._textures) do
+	if t:IsShown() then
+		shownHoverTex = shownHoverTex + 1
+		if t._tex ~= "Interface\\Buttons\\WHITE8X8" or not t._appliedMask then
+			allFlatMasked = false
+		end
+	end
+end
+expect(shownHoverTex >= 2 and allFlatMasked, "Hovering discovery pin renders pure flat masked silhouette (zero terrain art revealed)")
+firstPin._OnLeave(firstPin)
+local leftHoverTex = 0
+for _, t in ipairs(MapForeverHoverOverlay._textures) do
+	if t:IsShown() then leftHoverTex = leftHoverTex + 1 end
+end
+expect(leftHoverTex == 0, "Leaving discovery pin hides organic hover overlay tiles cleanly")
+expect(MapForeverCanvasOverlay:GetFrameLevel() >= 2035 and MapForeverCanvasOverlay:GetFrameLevel() < 2600, "Pin overlay sits in exact sweet spot above Map/Questie and below Player/Party")
+expect(MapForeverZoneInfoBar ~= nil and MapForeverZoneInfoBar:IsShown() == true, "Zone Info Bar is visible at BOTTOMRIGHT")
+expect(MapForeverZoneInfoBar._text:GetText():find("0%%") ~= nil and MapForeverZoneInfoBar._text:GetText():find("Lv 1%-10") ~= nil and MapForeverZoneInfoBar._text:GetText():find("1 %(25%)") ~= nil and MapForeverZoneInfoBar._text:GetText():find("1/4") ~= nil, "Zone Info Bar displays Quest Level, Fishing Skill, Quest Count (1/4), and Exploration %")
+expect(ns.Core.getPlayerFishingSkill() == 175, "getPlayerFishingSkill reads Forever C_SkillInfo rank+mod (175)")
+expect(ns.db.showCoords == false and ns.db.showFlights == false and ns.db.fadeWhileMoving == false and ns.db.showDungeons == false, "Forever defaults disable features Blizzard already ships natively (including dungeon entrances)")
+
+-- Scenario 2b: Per-zone Quest Completion & Quest-Giver Routing
+local qSum = ns.Core.getZoneQuestSummary(1429)
+expect(qSum ~= nil and qSum.completed == 1 and qSum.available == 1 and qSum.active == 1 and qSum.locked == 1 and qSum.total == 4, "Zone quest summary excludes repeatable/wrong-race and counts 1/4")
+local qLoc = ns.Core.resolveQuestStartLocation(1002, 1429)
+expect(qLoc ~= nil and qLoc.mapID == 1429 and qLoc.giverName == "Deputy Willem" and math.abs(qLoc.nx - 0.482) < 0.001, "resolveQuestStartLocation finds Deputy Willem at (48.2, 42.6)")
+local qDet = ns.Core.getQuestDetails(1004, 1429)
+expect(qDet ~= nil and #qDet.preQuests == 1 and qDet.preQuests[1].id == 1002 and qDet.chainRoot ~= nil and qDet.chainRoot.id == 1002, "getQuestDetails resolves prerequisite chain & chain starter for locked quest")
+local qDet2 = ns.Core.getQuestDetails(1002, 1429)
+expect(qDet2 ~= nil and qDet2.xp == 1250 and qDet2.money == 3500 and qDet2.repText == "+250 Stormwind" and #qDet2.nextChain == 1, "getQuestDetails resolves XP, coin, reputation rewards & next-in-chain")
+
+mockCompletedQuests[1002] = true
+fire("QUEST_TURNED_IN", 1002)
+runTimers()
+local qSum2 = ns.Core.getZoneQuestSummary(1429)
+expect(qSum2 ~= nil and qSum2.completed == 2 and qSum2.total == 4 and qSum2.percent == 50, "QUEST_TURNED_IN invalidates cache and updates zone quest progress to 2/4 (50%)")
+-- Restore 1002 as uncompleted so Scenario 6 can verify locked-chain starter routing on 1004 -> 1002
+mockCompletedQuests[1002] = nil
+fire("QUEST_REMOVED", 1002)
+runTimers()
+
+-- Scenario 3: Guide to nearest unexplored point sets activeTarget + Blizzard UserWaypoint + shows Tracker HUD
+SlashCmdList["MAPFOREVER"]("siradaki")
+runTimers()
+expect(ns.activeTarget ~= nil and ns.activeTarget.mapID == 1429, "Guide nearest set activeTarget on Elwynn Forest")
+expect(blizzWaypoint ~= nil and superTracked == true, "Blizzard native UserWaypoint and SuperTrack set on Forever")
+expect(MapForeverTrackerHUD:IsShown() == true, "Explorer Tracker HUD became visible")
+
+-- Scenario 4: Auto-Next Explorer Tour discovers active target -> announces & auto-guides to NEXT nearest point
+ns.db.autoNextWaypoint = true
+local firstKey = ns.activeTarget.overlayKey
+local targetPt
+for _, p in ipairs(elwynnAnalysis.unexplored) do
+	if p.key == firstKey then targetPt = p; break end
+end
+expect(targetPt ~= nil, "Found target overlay for active waypoint")
+
+-- Mark that overlay as explored and fire MAP_EXPLORATION_UPDATED
+exploredState[1429] = {
+	{ textureWidth = targetPt.w, textureHeight = targetPt.h, offsetX = targetPt.x, offsetY = targetPt.y },
+}
+local prevChatCount = #chatLog
+fire("MAP_EXPLORATION_UPDATED")
+runTimers()
+
+expect(#chatLog > prevChatCount, "Discovery announced in chat")
+expect(ns.activeTarget ~= nil and ns.activeTarget.overlayKey ~= firstKey, "Auto-Next Tour advanced waypoint to next nearest discovery point")
+expect(ns.Core.getZoneAnalysis(1429).explored == 1, "Elwynn Forest explored count updated to 1")
+
+-- Scenario 5: Switch map to WoW Forever's new Zephras Isle (2521) and Continent Eastern Kingdoms (1415)
+WorldMapFrame:SetMapID(2521)
+mapExplPin:RefreshOverlays(true)
+runTimers()
+expect(ns.Core.getZoneAnalysis(2521).total > 10, "Zephras Isle (Forever new zone) analyzed and rendered cleanly")
+
+WorldMapFrame:SetMapID(1415)
+runTimers()
+expect(true, "Eastern Kingdoms continent map rendered zone progress badges without error")
+
+-- Scenario 6: Custom /way command, right-docked 3-tab panel, quest search/filters, fog toggle, clear waypoint
+SlashCmdList["MAPFOREVERWAY"]("55.5 44.2 Deneme Noktasi")
+runTimers()
+expect(ns.activeTarget ~= nil and ns.activeTarget.label == "Deneme Noktasi", "/way command sets custom waypoint")
+
+local function countShownListRows()
+	local n = 0
+	for _, ch in ipairs(MapForeverMenuFrame._listHolder._children) do
+		if ch._item and ch:IsShown() then n = n + 1 end
+	end
+	return n
+end
+
+WorldMapFrame:SetMapID(1429)
+runTimers()
+if not (MapForeverMenuFrame and MapForeverMenuFrame:IsShown()) then
+	ns.UI.openMenu()
+end
+expect(MapForeverMenuFrame ~= nil and MapForeverMenuFrame:IsShown() == true, "Native QuestLog side panel opened")
+expect(MapForeverMenuFrame._isDocked == true, "Panel docks flush over WorldMapFrame.QuestLog on WoW Forever")
+expect(MapForeverMenuFrame._subBars.quests:IsShown() == true and MapForeverMenuFrame._subBars.explore:IsShown() == false, "Opens on Quests tab when Questie is active")
+expect(countShownListRows() == 3, "Lists remaining Elwynn quests cleanly in ScrollFrame")
+
+-- Hide low-level (gray) quests checkbox: player is Lv 10 -> greenRange=6 -> quest 1002 (Lv 3) is low-level, 1004 (Lv 5) & 1003 (Lv 7, active) stay visible!
+local lowCb = MapForeverMenuFrame._subBars.quests._hideLowCheck
+expect(lowCb ~= nil and lowCb:GetChecked() == false, "Hide low-level quests checkbox starts unchecked")
+lowCb:SetChecked(true)
+lowCb._OnClick(lowCb)
+expect(ns.db.hideLowLevelQuests == true and countShownListRows() == 2, "Ticking Hide low-level quests hides Lv 3 gray quest while keeping Lv 5 & active Lv 7 quests")
+expect(MapForeverMenuFrame._subBars.quests._lowCountText:GetText():find("1") ~= nil, "Hidden low-level quest counter displays (1 gizli)")
+lowCb:SetChecked(false)
+lowCb._OnClick(lowCb)
+expect(ns.db.hideLowLevelQuests == false and countShownListRows() == 3, "Unticking Hide low-level quests restores all 3 quests immediately")
+
+-- Verify inline quest filter links, Left-click Quest Log open, Right-click Waypoint & top SearchBoxTemplate
+MapForeverMenuFrame._subBars.quests._fltActive._OnClick(MapForeverMenuFrame._subBars.quests._fltActive)
+expect(countShownListRows() == 1, "Active filter narrows quest list to the 1 active quest")
+-- Left-click active quest -> closes our overlay & opens Blizzard QuestMapFrame_OpenToQuestDetails(1003)
+local activeRow = nil
+for _, ch in ipairs(MapForeverMenuFrame._listHolder._children) do
+	if ch._item and ch:IsShown() then activeRow = ch; break end
+end
+activeRow._OnClick(activeRow, "LeftButton")
+expect(mockOpenedBlizzQuest == 1003 and MapForeverMenuFrame:IsShown() == false, "Left-clicking active quest opens Blizzard QuestMapFrame details")
+
+-- Clicking Blizzard's Back button returns straight back to OUR Map Forever quest list (with Active filter preserved!)
+QuestMapFrame_ReturnFromQuestDetails()
+runTimers()
+expect(MapForeverMenuFrame:IsShown() == true and countShownListRows() == 1, "Blizzard Quest Details Back button returns straight to Map Forever quest list")
+
+-- When user closes Map Forever and clicks Back from Blizzard's own list, Map Forever does NOT reopen uninvited
+MapForeverMenuFrame:Hide()
+QuestMapFrame_ReturnFromQuestDetails()
+runTimers()
+expect(MapForeverMenuFrame:IsShown() == false, "Blizzard Back button stays in Blizzard Quest Log when opened outside Map Forever")
+
+-- Re-open & test Right-click waypoint on locked quest 1004 (routes to chain starter 1002 = Deputy Willem)
+ns.UI.openMenu("quests")
+MapForeverMenuFrame._subBars.quests._fltAll._OnClick(MapForeverMenuFrame._subBars.quests._fltAll)
+MapForeverMenuFrame._searchBox:SetText("Garrick")
+if MapForeverMenuFrame._searchBox._OnTextChanged then
+	MapForeverMenuFrame._searchBox._OnTextChanged(MapForeverMenuFrame._searchBox)
+end
+expect(countShownListRows() == 1, "Top SearchBox filters quests live")
+local lockedRow = nil
+for _, ch in ipairs(MapForeverMenuFrame._listHolder._children) do
+	if ch._item and ch:IsShown() then lockedRow = ch; break end
+end
+lockedRow._OnClick(lockedRow, "LeftButton")
+expect(mockOpenedQuestieDetail == nil and MapForeverMenuFrame._detailHolder:IsShown() == true and MapForeverMenuFrame._subBars.detail:IsShown() == true, "Left-clicking unaccepted quest opens native in-panel Quest Detail view (no AceGUI popup)")
+expect(MapForeverMenuFrame._detailHolder._title:GetText() == "Bounty on Garrick Padfoot", "In-panel Quest Detail displays quest title cleanly")
+-- Click prerequisite chain row (1002 -> Kobold Camp Cleanup) inside detail view
+local preRow = MapForeverMenuFrame._detailHolder._chainRows[1]
+expect(preRow ~= nil and preRow:IsShown() == true and preRow._qid == 1002, "In-panel Quest Detail renders clickable prerequisite chain row")
+preRow._OnClick(preRow)
+expect(MapForeverMenuFrame._detailHolder._title:GetText() == "Kobold Camp Cleanup", "Clicking prerequisite row drills into prerequisite details inside our panel")
+-- Click Start Navigation button inside detail view -> sets 3D arrow to Deputy Willem
+MapForeverMenuFrame._subBars.detail._navBtn._OnClick(MapForeverMenuFrame._subBars.detail._navBtn)
+expect(ns.activeTarget ~= nil and ns.activeTarget.label:find("Deputy Willem") ~= nil, "In-panel Start Navigation button routes 3D arrow to quest giver")
+-- Click < Back twice: 1002 -> 1004 -> back to Quest List
+MapForeverMenuFrame._subBars.detail._backBtn._OnClick(MapForeverMenuFrame._subBars.detail._backBtn)
+expect(MapForeverMenuFrame._detailHolder._title:GetText() == "Bounty on Garrick Padfoot", "< Back steps cleanly back through chain history")
+MapForeverMenuFrame._subBars.detail._backBtn._OnClick(MapForeverMenuFrame._subBars.detail._backBtn)
+expect(MapForeverMenuFrame._detailHolder:IsShown() == false and MapForeverMenuFrame._listHolder:IsShown() == true, "< Back returns cleanly to Quest List")
+expect(MapForeverTrackerHUD._OnEnter == nil, "3D Navigation Compass HUD stays minimal without hover tooltip box")
+
+lockedRow._OnClick(lockedRow, "RightButton")
+expect(ns.activeTarget ~= nil and ns.activeTarget.label:find("Deputy Willem") ~= nil, "Right-clicking locked chain quest routes 3D arrow to chain starter")
+MapForeverMenuFrame._searchBox:SetText("")
+if MapForeverMenuFrame._searchBox._OnTextChanged then
+	MapForeverMenuFrame._searchBox._OnTextChanged(MapForeverMenuFrame._searchBox)
+end
+
+-- Switch to Explore & Settings tabs via slash commands and verify floating fallback when QuestLog hides
+ns.UI.openMenu("explore")
+expect(MapForeverMenuFrame._subBars.explore:IsShown() == true and MapForeverMenuFrame._subBars.quests:IsShown() == false, "Switches cleanly to Explore tab")
+SlashCmdList["MAPFOREVER"]("ayar")
+expect(MapForeverMenuFrame._settingsHolder:IsShown() == true and MapForeverMenuFrame._listHolder:IsShown() == false, "/mf ayar opens scrollable Settings tab directly")
+MapForeverMenuFrame._settingsHolder._infoScalePlus._OnClick(MapForeverMenuFrame._settingsHolder._infoScalePlus)
+expect(math.abs((ns.db.infoBarScale or 1) - 1.05) < 0.001 and math.abs(MapForeverZoneInfoBar:GetScale() - 1.05) < 0.001, "Settings + button enlarges Zone Info Bar scale to 105%")
+MapForeverMenuFrame._settingsHolder._infoScaleMinus._OnClick(MapForeverMenuFrame._settingsHolder._infoScaleMinus)
+MapForeverMenuFrame._settingsHolder._infoScaleMinus._OnClick(MapForeverMenuFrame._settingsHolder._infoScaleMinus)
+expect(math.abs((ns.db.infoBarScale or 1) - 0.95) < 0.001 and math.abs(MapForeverZoneInfoBar:GetScale() - 0.95) < 0.001, "Settings - button shrinks Zone Info Bar scale to 95%")
+SlashCmdList["MAPFOREVER"]("reset")
+expect(math.abs((ns.db.infoBarScale or 1) - 1.0) < 0.001 and ns.db.infoBarOffset == nil, "/mf reset restores Zone Info Bar scale and position")
+
+questLogFrame:Hide()
+runTimers()
+expect(MapForeverMenuFrame:IsShown() == false, "Collapsing Blizzard QuestLog ([<?]) hides Map Forever panel cleanly instead of floating outside")
+questLogFrame:Show()
+runTimers()
+expect(MapForeverMenuFrame:IsShown() == true and MapForeverMenuFrame._isDocked == true, "Expanding Blizzard QuestLog ([>?]) re-docks Map Forever flush inside WorldMapFrame")
+
+-- Scenario 6b: Learned Professions ("Bende Olanlar") filter, Meslek tab & Blizzard dungeon dedupe
+local detectedProfs = ns.Core.getPlayerProfessions()
+expect(detectedProfs.tailoring ~= nil and detectedProfs.alchemy ~= nil and detectedProfs.fishing ~= nil and detectedProfs.firstaid ~= nil
+	and detectedProfs.blacksmithing == nil and detectedProfs.engineering == nil,
+	"getPlayerProfessions detects Tailoring/Alchemy/Fishing/First Aid across nil Archaeology slot gap")
+
+-- Stranglethorn Vale with onlyMyProfessions=true: shows ONLY Old Man Heming (Fishing book), hides Brikk/Oglethorpe/Galvan!
+WorldMapFrame:SetMapID(1434)
+runTimers()
+local stvMine = 0
+for _, ch in ipairs(MapForeverCanvasOverlay._children) do
+	if ch._prof and ch:IsShown() then stvMine = stvMine + 1 end
+end
+expect(stvMine == 1, "Stranglethorn Vale shows ONLY learned profession pin (Old Man Heming) when onlyMyProfessions=true")
+
+-- Dustwallow Marsh: Alliance player has Fishing + First Aid + Tailoring = all 3 Alliance/Neutral NPCs match!
+WorldMapFrame:SetMapID(1445)
+runTimers()
+local profShownA = 0
+for _, ch in ipairs(MapForeverCanvasOverlay._children) do
+	if ch._prof and ch:IsShown() then profShownA = profShownA + 1 end
+end
+expect(profShownA == 3, "Dustwallow Marsh shows 3 matching Alliance/Neutral learned profession NPCs")
+
+-- Meslek tab (/mf meslek): Bende Olanlar (6), 150 Kitap (2), 225+ Gorev (4), Tumu (>10 & reveals all STV pins!)
+SlashCmdList["MAPFOREVER"]("meslek")
+runTimers()
+expect(MapForeverMenuFrame._subBars.professions:IsShown() == true, "/mf meslek opens Professions tab directly")
+expect(countShownListRows() == 6, "Meslek 'Bende Olanlar' lists exactly the 6 Alliance/Neutral NPCs for player's learned professions")
+
+MapForeverMenuFrame._subBars.professions._flt150._OnClick(MapForeverMenuFrame._subBars.professions._flt150)
+expect(countShownListRows() == 2, "Meslek '150 Kitap' narrows to player's 2 Expert books (First Aid + Fishing)")
+
+MapForeverMenuFrame._subBars.professions._flt225._OnClick(MapForeverMenuFrame._subBars.professions._flt225)
+expect(countShownListRows() == 4, "Meslek '225+ Gorev' narrows to player's 4 Artisan trainers/quests")
+
+MapForeverMenuFrame._subBars.professions._fltAll._OnClick(MapForeverMenuFrame._subBars.professions._fltAll)
+local allProfCount = countShownListRows()
+expect(ns.db.onlyMyProfessions == false and allProfCount > 10, "Meslek 'Tumu' sets onlyMyProfessions=false and lists all faction profession NPCs (" .. tostring(allProfCount) .. ")")
+
+-- Click a profession row -> sets 3D Navigation Compass Arrow & switches map
+local firstProfRow = nil
+for _, ch in ipairs(MapForeverMenuFrame._listHolder._children) do
+	if ch._item and ch._item.kind == "profession" and ch:IsShown() then firstProfRow = ch; break end
+end
+expect(firstProfRow ~= nil, "Found visible profession list row")
+firstProfRow._OnClick(firstProfRow, "LeftButton")
+expect(ns.activeTarget ~= nil and ns.activeTarget.label == firstProfRow._item.plainName, "Clicking profession row sets 3D Navigation Arrow to NPC")
+
+-- With onlyMyProfessions=false on Stranglethorn Vale, all 4 Alliance/Neutral pins show (Heming, Brikk, Oglethorpe, Galvan)
+WorldMapFrame:SetMapID(1434)
+runTimers()
+local stvAll = 0
+for _, ch in ipairs(MapForeverCanvasOverlay._children) do
+	if ch._prof and ch:IsShown() then stvAll = stvAll + 1 end
+end
+expect(stvAll == 4, "Stranglethorn Vale shows all 4 Alliance/Neutral profession NPCs when 'Tumu' is active")
+
+ns.db.showOtherFactionProfessions = true
+WorldMapFrame:SetMapID(1445)
+runTimers()
+local profShownAll = 0
+for _, ch in ipairs(MapForeverCanvasOverlay._children) do
+	if ch._prof and ch:IsShown() then profShownAll = profShownAll + 1 end
+end
+expect(profShownAll == 4, "Enabling showOtherFactionProfessions reveals Horde vendor Balai Lok'Wein too (4 total)")
+ns.db.showOtherFactionProfessions = false
+
+-- Snap back to Bende Olanlar
+MapForeverMenuFrame._subBars.professions._fltMine._OnClick(MapForeverMenuFrame._subBars.professions._fltMine)
+expect(ns.db.onlyMyProfessions == true, "Clicking 'Bende Olanlar' re-enables onlyMyProfessions filter")
+
+-- Scenario 6b-mini: Minimap Pin Layer mirrors Profession, Discovery, Dungeon & Flight pins!
+expect(MapForeverMinimapOverlay ~= nil, "MapForeverMinimapOverlay created on Minimap")
+local origPMap, origPX, origPY = playerMapID, playerX, playerY
+playerMapID, playerX, playerY = 1434, 0.274, 0.770 -- Standing right in Booty Bay!
+ns.UI.refreshAll()
+local function countShownMiniPins(kind)
+	local n = 0
+	for _, ch in ipairs(MapForeverMinimapOverlay._children) do
+		if ch._entry and ch:IsShown() and (not kind or ch._entry.kind == kind) then
+			n = n + 1
+		end
+	end
+	return n
+end
+expect(countShownMiniPins("profession") == 1, "Minimap in Booty Bay shows ONLY learned profession NPC (Old Man Heming) when onlyMyProfessions=true")
+
+-- Turn off onlyMyProfessions -> Booty Bay minimap immediately shows all 3 nearby NPCs (Heming, Brikk, Oglethorpe)
+ns.db.onlyMyProfessions = false
+ns.UI.refreshAll()
+expect(countShownMiniPins("profession") == 3, "Minimap in Booty Bay shows all 3 nearby profession NPCs (Heming, Brikk, Oglethorpe) when onlyMyProfessions=false")
+
+-- Click & hover a Minimap profession pin
+local miniProfPin = nil
+for _, ch in ipairs(MapForeverMinimapOverlay._children) do
+	if ch._entry and ch._entry.kind == "profession" and ch:IsShown() then miniProfPin = ch; break end
+end
+expect(miniProfPin ~= nil, "Found visible Minimap profession pin")
+miniProfPin._OnEnter(miniProfPin)
+miniProfPin._OnLeave(miniProfPin)
+miniProfPin._OnClick(miniProfPin, "LeftButton")
+expect(ns.activeTarget ~= nil and ns.activeTarget.mapID == 1434 and ns.activeTarget.label == miniProfPin._entry.data[3], "Clicking Minimap profession pin points 3D Navigation Arrow to NPC")
+
+-- Rotating & Round minimap modes work cleanly
+mockMiniRotate = true
+mockMiniShape = "ROUND"
+MapForeverMinimapOverlay._OnUpdate(MapForeverMinimapOverlay, 0.06)
+expect(countShownMiniPins("profession") >= 1, "Minimap pins update cleanly with rotating round minimap")
+mockMiniRotate = false
+mockMiniShape = "SQUARE"
+
+-- Disabling showMinimapPins hides all minimap pins immediately
+ns.db.showMinimapPins = false
+ns.UI.refreshAll()
+expect(countShownMiniPins() == 0, "Disabling showMinimapPins hides all Minimap pins immediately")
+ns.db.showMinimapPins = true
+ns.db.onlyMyProfessions = true
+playerMapID, playerX, playerY = origPMap, origPX, origPY
+ns.UI.refreshAll()
+
+-- When showDungeons is manually enabled on Forever, skip Blizzard duplicates cleanly
+ns.db.showDungeons = true
+WorldMapFrame:SetMapID(1434) -- Stranglethorn Vale: The Drowned City (Forever) + Zul'Gurub
+runTimers()
+expect(ns.DUNGEONS[1434] and #ns.DUNGEONS[1434] == 2, "Stranglethorn Vale has both The Drowned City and Zul'Gurub")
+WorldMapFrame:SetMapID(1437) -- Wetlands: Excavation Site overlaps mocked Blizzard DungeonEntrancePinTemplate -> skipped cleanly
+runTimers()
+local wetShown = 0
+for _, ch in ipairs(MapForeverCanvasOverlay._children) do
+	if ch._dungeon and ch:IsShown() then wetShown = wetShown + 1 end
+end
+expect(wetShown == 0, "Blizzard DungeonEntrancePinTemplate duplicate on Wetlands is cleanly skipped")
+ns.db.showDungeons = false
+
+-- Scenario 6c: World Map Right-Click Navigation on Quest Turn-in (?), Objective (...), Blue Area Blob, Questie Icon & Empty Terrain
+WorldMapFrame:SetMapID(1429)
+runTimers()
+
+-- 1. Right-click Blizzard Quest Turn-in (?) pin
+blizzQuestTurnInPin._hovered = true
+local handledTurnIn = WorldMapFrame:ProcessCanvasClickHandlers("RightButton", 0.421, 0.659)
+blizzQuestTurnInPin._hovered = false
+expect(handledTurnIn == true and ns.activeTarget ~= nil and ns.activeTarget.label:find("Teslim:") ~= nil and ns.activeTarget.label:find("Marshal Dughan") ~= nil, "Right-clicking Blizzard turn-in (?) pin opens 3D navigation without zooming out")
+
+-- 2. Right-click Blizzard Quest Objective (...) pin
+blizzQuestObjPin._hovered = true
+local handledObj = WorldMapFrame:ProcessCanvasClickHandlers("RightButton", 0.440, 0.580)
+blizzQuestObjPin._hovered = false
+expect(handledObj == true and ns.activeTarget ~= nil and ns.activeTarget.label == "Gold Dust Exchange" and math.abs(ns.activeTarget.nx - 0.440) < 0.001, "Right-clicking Blizzard objective (...) pin routes 3D arrow cleanly")
+
+-- 3. Right-click inside Blizzard blue Quest Objective Area Blob (away from pin icon)
+local handledBlob = WorldMapFrame:ProcessCanvasClickHandlers("RightButton", 0.380, 0.540)
+expect(handledBlob == true and ns.activeTarget ~= nil and ns.activeTarget.label == "Gold Dust Exchange" and math.abs(ns.activeTarget.nx - 0.380) < 0.001, "Right-clicking inside blue QuestBlob area routes 3D arrow to clicked objective spot")
+
+-- 4. Right-click Questie World Map objective mob icon (Mok'thardin's Enchantment -> Jungle Stalker)
+local mockQuestieIcon = frameStub("QuestieFrame42")
+mockQuestieIcon:Show()
+mockQuestieIcon.miniMapIcon = false
+mockQuestieIcon.UiMapID = 1434
+mockQuestieIcon.x = 32.4
+mockQuestieIcon.y = 64.8
+mockQuestieIcon.IsMouseOver = function() return true end
+mockQuestieIcon.data = {
+	Id = 570,
+	Type = "monster",
+	Name = "Jungle Stalker",
+	QuestData = { name = "Mok'thardin's Enchantment" },
+}
+mockMouseFoci = { mockQuestieIcon }
+local handledQuestie = WorldMapFrame:ProcessCanvasClickHandlers("RightButton", 0.324, 0.648)
+mockMouseFoci = {}
+expect(handledQuestie == true and ns.activeTarget ~= nil and ns.activeTarget.mapID == 1434 and ns.activeTarget.label == "Mok'thardin's Enchantment (Jungle Stalker)", "Right-clicking Questie map icon routes 3D arrow to exact objective coordinates")
+
+-- 5. Right-click empty map terrain returns false so Blizzard zooms out normally
+local handledEmpty = WorldMapFrame:ProcessCanvasClickHandlers("RightButton", 0.900, 0.900)
+expect(handledEmpty == false, "Right-clicking empty map terrain passes through for Blizzard zoom-out")
+
+-- 6. External Blizzard native map pin (USER_WAYPOINT_UPDATED) syncs 3D Compass Arrow
+blizzWaypoint = UiMapPoint.CreateFromCoordinates(1429, 0.77, 0.22)
+fire("USER_WAYPOINT_UPDATED")
+runTimers()
+expect(ns.activeTarget ~= nil and ns.activeTarget.mapID == 1429 and math.abs(ns.activeTarget.nx - 0.77) < 0.001, "User-placed Blizzard map pin syncs 3D navigation arrow automatically")
+
+-- Scenario 6e: Exact Blizzard Quest Log top bar (Quests: 40/40 + live font + no overlapping button), Quest Details nav button & Auto-Clear on Arrival
+expect(MapForeverQuestLogButton == nil, "No overlapping MapForever button inside Blizzard's Search Quest Log bar")
+local qCur, qMax = ns.Core.getQuestLogCounts()
+expect(qCur == 40 and qMax == 40, "getQuestLogCounts returns live Quest Log count 40/40")
+expect(MapForeverMenuFrame._countText:GetText():find("40/40") ~= nil, "Top bar count capsule displays live Quest Log total (40/40)")
+expect(MapForeverMenuFrame._zoneTitle:GetFont() == "Fonts\\FlareCustom.ttf", "Map Forever typography inherits live GameFontNormal font")
+if not MapForeverMenuFrame:IsShown() then ns.UI.openMenu("quests") end
+MapForeverMenuFrame._countBtn._OnClick(MapForeverMenuFrame._countBtn, "LeftButton")
+expect(MapForeverMenuFrame:IsShown() == false, "Clicking Quest Log count capsule cleanly switches back to Blizzard Quest Log")
+
+local detailsNavBtn = QuestMapFrame.DetailsFrame._children[1]
+expect(detailsNavBtn ~= nil, "3D Navigation button added to Blizzard QuestMapFrame.DetailsFrame")
+QuestMapFrame.DetailsFrame.questID = 1003
+detailsNavBtn._OnClick(detailsNavBtn, "LeftButton")
+expect(ns.activeTarget ~= nil and ns.activeTarget.mapID == 1429 and ns.activeTarget.label == "Gold Dust Exchange" and math.abs(ns.activeTarget.nx - 0.56) < 0.001, "Clicking Quest Details 3D Navigation button points arrow to quest objective via GetNextWaypoint")
+expect(blizzWaypoint ~= nil and superTracked == true, "Quest Details 3D Navigation button also places native Blizzard map pin")
+
+-- Arrive at destination (<= 18 yards) -> BOTH 3D navigation arrow AND Blizzard map pin auto-clear cleanly!
+local arrOrigX, arrOrigY = playerX, playerY
+playerX, playerY = 0.561, 0.481
+if MapForeverTrackerHUD._OnUpdate then
+	MapForeverTrackerHUD._OnUpdate(MapForeverTrackerHUD, 0.05)
+end
+expect(ns.activeTarget == nil and blizzWaypoint == nil and superTracked == false and MapForeverTrackerHUD:IsShown() == false, "Arriving within 18 yd automatically clears 3D navigation arrow and Blizzard map pin")
+
+-- Setting a waypoint while ALREADY standing right next to it (<= 25 yd) does NOT insta-vanish; arms after walking away!
+ns.Core.setWaypoint(1429, 0.560, 0.480, "Yakin NPC")
+if MapForeverTrackerHUD._OnUpdate then
+	MapForeverTrackerHUD._OnUpdate(MapForeverTrackerHUD, 0.05)
+end
+expect(ns.activeTarget ~= nil and ns.activeTarget.startedNear == true, "Waypoint set while standing right next to NPC stays visible instead of insta-clearing")
+playerX, playerY = 0.42, 0.65 -- walk far away (> 30 yd) -> arms auto-clear
+if MapForeverTrackerHUD._OnUpdate then
+	MapForeverTrackerHUD._OnUpdate(MapForeverTrackerHUD, 0.05)
+end
+expect(ns.activeTarget ~= nil and ns.activeTarget.startedNear == false, "Walking >30 yd away arms arrival auto-clear")
+playerX, playerY = 0.561, 0.481 -- return to destination -> clears automatically!
+if MapForeverMinimapOverlay and MapForeverMinimapOverlay._OnUpdate then
+	MapForeverMinimapOverlay._OnUpdate(MapForeverMinimapOverlay, 0.06)
+end
+expect(ns.activeTarget == nil and blizzWaypoint == nil, "Returning to armed waypoint auto-clears cleanly even via Minimap OnUpdate")
+playerX, playerY = arrOrigX, arrOrigY
+
+WorldMapFrame:SetMapID(1429)
+runTimers()
+SlashCmdList["MAPFOREVER"]("sis")
+local fogChildOn = mapExplPin._children[1]
+expect(ns.db.revealFog == true and fogChildOn ~= nil and fogChildOn._used > 0 and fogChildOn:IsShown() == true, "/mf sis enables optional fog reveal cleanly")
+SlashCmdList["MAPFOREVER"]("sis")
+expect(ns.db.revealFog == false and fogChildOn:IsShown() == false, "/mf sis disables fog reveal and restores authentic Fog of War")
+SlashCmdList["MAPFOREVER"]("temizle")
+expect(ns.activeTarget == nil and blizzWaypoint == nil and MapForeverTrackerHUD:IsShown() == false, "/mf temizle clears target and hides HUD")
+
+-- Scenario 7: Classic Era graceful fallback (no SetUserWaypoint / no SuperTrack)
+C_Map.SetUserWaypoint = nil
+C_SuperTrack = nil
+ns.isForever = false
+ns.isClassicEra = true
+WorldMapFrame:SetMapID(1429)
+runTimers()
+expect(ns.Core.guideNearest(1429) == true and ns.activeTarget ~= nil, "Classic Era guideNearest works without SetUserWaypoint")
+expect(MapForeverTrackerHUD:IsShown() == true, "Classic Era uses Explorer Compass HUD seamlessly")
+
+-- Scenario 8: Death -> Automatic Corpse Arrow -> Resurrect restores previous target
+local preDeathLabel = ns.activeTarget.label
+mockDead = true
+mockCorpsePos = { mapID = 1429, nx = 0.62, ny = 0.55 }
+fire("PLAYER_DEAD")
+runTimers()
+expect(ns.activeTarget ~= nil and ns.activeTarget.isCorpse == true and ns.activeTarget.mapID == 1429, "PLAYER_DEAD switches 3D arrow automatically to corpse")
+expect(MapForeverTrackerHUD:IsShown() == true, "Tracker HUD stays visible for corpse run")
+
+-- Tick HUD OnUpdate once to verify clear metric distance + ETA text
+if MapForeverTrackerHUD._OnUpdate then
+	MapForeverTrackerHUD._OnUpdate(MapForeverTrackerHUD, 0.05)
+end
+expect(MapForeverTrackerHUD._title:GetText() == "Cesedin", "HUD title displays Cesedin when dead")
+expect(MapForeverTrackerHUD._sub:GetText():find("m") ~= nil or MapForeverTrackerHUD._sub:GetText():find("km") ~= nil, "HUD subtitle displays clear metric distance & ETA")
+
+mockDead = false
+mockCorpsePos = nil
+fire("PLAYER_UNGHOST")
+runTimers()
+expect(ns.activeTarget ~= nil and not ns.activeTarget.isCorpse and ns.activeTarget.label == preDeathLabel, "Resurrecting clears corpse arrow and restores previous discovery target")
+
+-- Scenario 9: Auto-hide 3D Navigation HUD in combat + Combat Secret Values (WoW Forever 1.60.1 / 12.x engine)
+expect(MapForeverTrackerHUD:IsShown() == true, "Tracker HUD is visible before entering combat")
+InCombatLockdown = function() return true end
+fire("PLAYER_REGEN_DISABLED")
+expect(MapForeverTrackerHUD:IsShown() == false and ns.activeTarget ~= nil, "PLAYER_REGEN_DISABLED hides 3D Navigation HUD during combat without clearing waypoint")
+InCombatLockdown = function() return false end
+fire("PLAYER_REGEN_ENABLED")
+expect(MapForeverTrackerHUD:IsShown() == true, "PLAYER_REGEN_ENABLED restores 3D Navigation HUD automatically when leaving combat")
+
+-- Even if user turns off hideHudInCombat, secret values from GetUnitSpeed/GetPlayerFacing never throw in OnUpdate
+ns.db.hideHudInCombat = false
+local secretSentinel = setmetatable({}, {
+	__lt = function() error("attempt to compare a secret number value") end,
+	__le = function() error("attempt to compare a secret number value") end,
+	__sub = function() error("attempt to perform arithmetic on a secret number value") end,
+	__add = function() error("attempt to perform arithmetic on a secret number value") end,
+})
+issecretvalue = function(v) return v == secretSentinel end
+InCombatLockdown = function() return true end
+local origSpeed, origFacing, origRadius = GetUnitSpeed, GetPlayerFacing, mockMiniRadius
+GetUnitSpeed = function() return secretSentinel end
+GetPlayerFacing = function() return secretSentinel end
+mockMiniRadius = secretSentinel
+mockMiniRotate = true
+local combatOk, combatErr = pcall(function()
+	for _ = 1, 5 do
+		if MapForeverTrackerHUD._OnUpdate then
+			MapForeverTrackerHUD._OnUpdate(MapForeverTrackerHUD, 0.05)
+		end
+		if MapForeverMinimapOverlay and MapForeverMinimapOverlay._OnUpdate then
+			MapForeverMinimapOverlay._OnUpdate(MapForeverMinimapOverlay, 0.06)
+		end
+	end
+end)
+GetUnitSpeed, GetPlayerFacing, mockMiniRadius, mockMiniRotate = origSpeed, origFacing, origRadius, false
+InCombatLockdown = function() return false end
+issecretvalue = function() return false end
+ns.db.hideHudInCombat = true
+expect(combatOk == true, "Combat secret values from GetUnitSpeed/GetPlayerFacing/GetViewRadius cause zero Lua errors in HUD & Minimap OnUpdate: " .. tostring(combatErr))
+
+-- Scenario 10: Selectable Discovery Icon styles (4 assets live-switchable in Settings & via /mf ikon)
+WorldMapFrame:Show()
+WorldMapFrame:SetMapID(1429)
+runTimers()
+ns.UI.openMenu("settings")
+local iconBtns = MapForeverMenuFrame._settingsHolder._iconBtns
+expect(iconBtns ~= nil and #iconBtns == 4, "Settings displays all 4 discovery icon asset buttons")
+expect(ns.db.discoveryIcon == "logo", "Default discovery icon style is logo (Compass)")
+
+local function firstVisibleDiscoveryPinTex()
+	for _, ch in ipairs(MapForeverCanvasOverlay._children) do
+		if ch:IsShown() and ch._point and not ch._explored and ch._icon then
+			return ch._icon._tex
+		end
+	end
+	return nil
+end
+
+expect(firstVisibleDiscoveryPinTex() == ns.DISCOVERY_PIN_TEX, "Default discovery pin renders Logo Compass Rose texture")
+iconBtns[2]._OnClick(iconBtns[2]) -- spyglass
+expect(ns.db.discoveryIcon == "spyglass" and firstVisibleDiscoveryPinTex() == ns.DISCOVERY_SPYGLASS_TEX, "Clicking Spyglass icon switches World Map pin to DiscoverySpyglass.tga immediately")
+expect(MapForeverZoneInfoBar._text:GetText():find("DiscoverySpyglass") ~= nil, "Zone Info Plaque updates inline icon immediately to DiscoverySpyglass")
+iconBtns[3]._OnClick(iconBtns[3]) -- cyan star
+expect(ns.db.discoveryIcon == "cyan" and firstVisibleDiscoveryPinTex() == ns.DISCOVERY_STAR_TEX, "Clicking Cyan icon switches World Map pin to DiscoveryStar.tga immediately")
+expect(MapForeverZoneInfoBar._text:GetText():find("DiscoveryStar") ~= nil and MapForeverZoneInfoBar._text:GetText():find(":56:232:255|t") ~= nil, "Zone Info Plaque applies cyan RGB tint to DiscoveryStar inline icon")
+iconBtns[4]._OnClick(iconBtns[4]) -- gold star
+expect(ns.db.discoveryIcon == "gold" and firstVisibleDiscoveryPinTex() == ns.DISCOVERY_STAR_TEX, "Clicking Gold icon switches World Map pin to Gold-tinted DiscoveryStar.tga immediately")
+SlashCmdList["MAPFOREVER"]("ikon pusula")
+expect(ns.db.discoveryIcon == "logo" and firstVisibleDiscoveryPinTex() == ns.DISCOVERY_PIN_TEX, "/mf ikon pusula switches back to Logo Compass Rose medallion")
+SlashCmdList["MAPFOREVER"]("ikon")
+expect(ns.db.discoveryIcon == "spyglass", "/mf ikon with no args cycles cleanly to next discovery icon style")
+iconBtns[1]._OnClick(iconBtns[1]) -- restore default logo
+expect(ns.db.discoveryIcon == "logo" and iconBtns[1]._glow:IsShown() == true and iconBtns[2]._glow:IsShown() == false, "Active icon highlight glow tracks selected discovery icon cleanly")
+
+print("SIM DONE")

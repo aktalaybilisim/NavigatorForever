@@ -1,0 +1,13 @@
+﻿{
+  "name": "MapForever-tests",
+  "private": true,
+  "description": "Lua 5.1 syntax check of the MapForever, unit tests and a fake-game run (fengari = Lua 5.3 in JS)",
+  "scripts": {
+    "test": "node check.js ../../MapForever && node sim.js ../../MapForever",
+    "globals": "node globals.js ../../MapForever"
+  },
+  "dependencies": {
+    "fengari": "^0.1.5",
+    "luaparse": "^0.3.1"
+  }
+}

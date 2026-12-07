@@ -1,0 +1,163 @@
+<p align="center"><img src="media/MapForever_logo-400.png" width="220" alt="Map Forever"></p>
+
+# Map Forever
+
+Version 0.2.3 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
+
+**Map Forever** is an all-in-one World Map, Minimap, Quest, Exploration, and Profession companion styled in WoW Forever's native Camelot bronze aesthetic. It runs on both **WoW Forever (1.60.1, Interface `16001`)** and **WoW Classic Era (1.15.9, Interface `11509`)** from a single `.toc`, automatically adapting defaults so it never duplicates features Blizzard already includes on WoW Forever.
+
+<p align="center"><img src="media/shot_navigation.png" alt="Quest detail with Guide to Starter, the 3D compass and Blizzard's map pin"></p>
+
+---
+
+## Key Features
+
+### 1. Native 4-Tab Right-Docked Panel (`Quests` / `Explore` / `Profs` / `Settings`)
+- Built directly with Blizzard's QuestLog atlases (`QuestLog-main-background`, `questlog-frame`, `SearchBoxTemplate`, `MinimalScrollBar`, `questlog-icon-ticksquare`, `questlog-icon-setting`) and dynamically inherits the client's live `GameFontNormal` / FlareUI font.
+- **Auto-Opens with World Map (`M`)** on WoW Forever (`openPanelWithMap = true`, toggleable in Settings), docking flush over `WorldMapFrame.QuestLog` with 0% map obstruction.
+- **Locked to Blizzard's Collapse/Expand (`[<?]` / `[>?]`) & Maximize/Minimize:** Collapsing the right pane or maximizing the map cleanly hides Map Forever in lockstep; expanding restores it flush inside `WorldMapFrame`.
+- **Map Forever button** (round compass button on the map's left edge): switches between Map Forever's panel and Blizzard's original Quest Log.
+- **Pixel-Matched Top Bar:** Full-width live search box, clickable **`Quests: 40/40`** Quest Log total capsule (click or press `Esc` anytime to switch to Blizzard's native Quest Log), and the native Settings gear button.
+
+<p align="center"><img src="media/shot_blizzard_questlog.png" alt="The Map Forever button switches back to Blizzard's original Quest Log"></p>
+
+### 2. Quests Tab: What Is Left in This Zone
+- **Needs [Questie](https://www.curseforge.com/wow/addons/questie)** (read at runtime; no Questie code or data is bundled). Everything else in Map Forever works without it.
+- **The current zone's quests you haven't done yet, the ones in your Quest Log, and quest chains** (where each chain starts, and locked quests with the quest they require), each row with level, XP, money and reputation rewards. The filters show what is left at a glance: `All`, `Avail (21)`, `Active (1)`, `Chain (16)`.
+- **Zone header:** level range, fishing skill (yours against the zone's requirement), quest progress (`1/39 (3%)`) and exploration progress (`3/20 (15%)`).
+- **Search & `Hide low-level quests`:** search by name, prerequisite or level; the tick box hides gray quests using WoW's own cutoff (`GetQuestGreenRange()`), never hides quests in your Quest Log, and shows how many it hid.
+- **In-panel Quest Details** for quests you haven't picked up: level and minimum level, prerequisite status, a short quest summary, rewards (XP, money, reputation), quest giver and turn-in NPC with coordinates, and the quest chain (`Pre:` / `Next:` lines marked `Done`, `Active` or `Missing`; click one to open it, `< Back` to return).
+- **One-click navigation:** `Start Navigation`, `Guide to Starter` (when the chain's first quest is still missing) and `Guide to Turn-in` point the 3D compass at the NPC and place Blizzard's own map pin there.
+- **Smart clicks:**
+  - **Left-click an active quest** → Blizzard's own Quest Details (`< Back` returns to Map Forever's list with filter and scroll kept).
+  - **Left-click any other quest** → Map Forever's in-panel Quest Details.
+  - **Right-click any quest row** → points the 3D compass at the quest giver (or the chain starter if the quest is locked).
+- **`3D Navigate` button** next to `< Back` on Blizzard's Quest Details page (and on Classic Era's `QuestLogFrame`) that points the compass at the selected quest's objective or turn-in NPC.
+
+<p align="center"><img src="media/shot_quests.png" alt="Quests tab: zone header, filters with counts and the Zone Info Plaque"></p>
+
+<p align="center"><img src="media/shot_quest_detail.png" width="49%" alt="In-panel quest detail with summary, rewards and chain"> <img src="media/shot_chains.png" width="49%" alt="Chain filter: locked quests and what they require"></p>
+
+### 3. Taint-Free World Map Right-Click Navigation
+- Uses Blizzard's official `AddCanvasClickHandler` and `AddGlobalPinMouseActionHandler`:
+  - **Right-click** any Blizzard Quest Turn-in (`?`), Active Objective (`...`), Blue Quest Objective Area Blob (`QuestBlobPinTemplate`), Questie World Map icon (`!`, `?`, mob/loot/object), or native Blizzard POI to point the 3D Navigation Arrow without zooming out.
+  - **Right-click empty map terrain** still zooms out normally.
+  - Automatically syncs user-placed Blizzard map pins (`USER_WAYPOINT_UPDATED`) across `/reload`.
+
+### 4. Exploration Discovery Points & Authentic Fog of War
+- Official DB2-verified subzone discovery coordinates for **all 45 WoW Forever zones** (including **Zephras Isle**, **Riverglades**, **Shen'dralas**, and **Mount Hyjal**) and **all 41 Classic Era zones**.
+- **4 Selectable Custom Discovery Icon Styles** (switchable live in Settings or via `/mf icon`, zero `/reload` needed): **Compass** (blue-gold Logo Medallion, default — `DiscoveryPin.tga`), **Spyglass** (antique bronze — `DiscoverySpyglass.tga`), **Cyan** star, and **Gold** star (`DiscoveryStar.tga`), layered in the exact frame-level sweet spot (above map art & Questie, below player arrow & party dots).
+- **Authentic Fog of War Preserved by Default:** Keeps Blizzard's Fog of War intact (`revealFog = false`); hovering any discovery pin (and persistently for the active discovery target) draws a **pure flat alpha-masked translucent blue/emerald silhouette** (`WHITE8X8` + `MaskTexture`) so zero hidden terrain is spoiled. Optional full Fog of War reveal + 5 tint presets (`Blue`, `Sepia`, `Dark`, `Gold`, `None`) remain available in Settings.
+- **Auto-Next Explorer Tour:** Automatically guides you to the nearest remaining unexplored subzone each time you uncover an area.
+
+### 5. Profs Tab: Where to Train Past 150 and 225
+- **35 verified NPCs for all 9 professions** (Alchemy, Blacksmithing, Enchanting, Engineering, Leatherworking, Tailoring, Cooking, Fishing, First Aid), Alliance, Horde and neutral, with coordinates:
+  - **Expert (125–225):** book vendors and Expert trainers (e.g. *Kitta Firewind* and *Hgarth* for Enchanting)
+  - **Artisan (225–300):** Artisan trainers and Artisan quests
+  - **Specializations:** quest givers and trainers for Armorsmith, Weaponsmith, Gnomish and Goblin Engineering, and Dragonscale, Elemental and Tribal Leatherworking
+- **Your professions or all of them:** `My Profs` (the default, `onlyMyProfessions = true`) lists only the professions your character has, with your live rank (`Cooking 225/225`); `150 Book`, `225+ Quest` and `All` cover every profession, so you can also plan one you haven't learned yet. Switching between `My Profs` and `All` updates the World Map and Minimap pins right away.
+- **Learned-profession detection** on both clients (`GetProfessions` / `C_SkillInfo` on WoW Forever, `GetSkillLineInfo` on Classic Era).
+- **`/mf prof`** opens the tab; search by NPC, profession or zone, and click a row to open that map and point the 3D compass at the NPC.
+
+<p align="center"><img src="media/shot_profs_all.png" width="49%" alt="Profs tab, All: every profession's trainers, quests and book vendors"> <img src="media/shot_profs_225.png" width="49%" alt="Profs tab, 225+ Quest for your own professions"></p>
+
+### 6. Minimap Pin Mirroring
+- Renders all enabled Map Forever World Map pins directly onto the **Minimap** (`MapForeverMinimapOverlay`): Profession Trainers / Book Vendors / Spec Quest NPCs (with matching circular icon + `!`/Book corner badge), Discovery Points, Dungeons (when enabled), and Classic Era Flight Masters / custom waypoints.
+- Supports live `C_Minimap.GetViewRadius()` scaling (plus Classic Era indoor/outdoor zoom fallback), both **Square (FlareUI)** and **Round** minimap shapes (`GetMinimapShape()`), rotating minimaps, hover tooltips, click-to-navigate, and a Settings toggle (`showMinimapPins = true`).
+
+### 7. 3D Navigation Compass HUD, Arrival Auto-Clear & Corpse Tracking
+- Hand-painted carved-bronze **Compass Ring** (`CompassRing.tga`) + forged iron **Spearhead** (`Arrow.tga`) + inlaid **Crystal Core** (`ArrowGem.tga`) shifting dynamically from Emerald (ahead) → Amber Gold (angled) → Ruby Red (behind), with crisp metric/yard distance and live speed-based ETA.
+- **Auto-Clear on Arrival (`autoClearOnArrival = true`):** Reaching within ~18 yards of a normal destination automatically clears both the 3D Navigation Arrow and Blizzard's User Waypoint + SuperTrack pin (includes a near-start guard so clicking a nearby NPC never insta-clears, while preserving discovery & corpse behavior).
+- **Combat Auto-Hide & Secret-Value Safety (`hideHudInCombat = true`):** Hides the 3D Navigation HUD cleanly during combat and restores it immediately afterward without clearing your target; all `OnUpdate` and unit/map reads guard WoW Forever 12.x engine secret values (`issecretvalue`).
+- **Automatic Corpse Tracking (`trackCorpse = true`):** Automatically points a crimson arrow to your corpse on death (with cross-zone continent bearing fallback) and restores your previous waypoint upon resurrection.
+
+### 8. Draggable & Resizable Zone Info Plaque & World Data
+- Hand-painted 3-slice antique-bronze **Zone Info Plaque** (`InfoBar.tga`) at the bottom-right of the map showing:
+  - Level-colored **Quest Level Range** (with Alliance/Horde skews)
+  - Live-colored **Fishing Skill Requirement** (minimum & 100% no-getaway + subzone caveats)
+  - Per-zone **Quest Progress** (`completed/total`)
+  - Per-zone **Exploration Progress** (`explored/total (%)`)
+  - Live **Continent Hover** readout when moving the cursor across Kalimdor / Eastern Kingdoms / Azeroth.
+- **Drag** to reposition anywhere on the map (saved map-relative) and **resize (`70%–140%`)** in Settings or reset via `/mf reset`.
+- Includes all **9 new WoW Forever 1.60.1 dungeons** (auto-deduplicated against Blizzard's native `DungeonEntrancePinTemplate` and `C_EncounterJournal`) plus full Classic Era Flight Masters, Coordinates bar, and Fade-While-Moving support.
+
+### 9. Settings Tab: Turn Every Feature On or Off
+Everything above can be switched on or off in the **Settings** tab (gear button or `/mf settings`), which has its own search box:
+- **Exploration & Fog of War:** discovery pins, 4 discovery icon styles (`Compass`, `Spyglass`, `Cyan`, `Gold`), also show explored points, highlight area on hover, Auto-Next Explorer Tour, reveal unexplored fog, tint unexplored areas (`Blue`, `Sepia`, `Dark`, `Gold`, `None`).
+- **Map & Compass:** open the panel with the World Map, hide low-level quests, Zone Info Plaque, profession NPCs, only my learned professions, opposite-faction profession NPCs, Minimap pins, dungeon & raid entrances, 3D Navigation HUD, hide it in combat, auto-clear on arrival, right-click map navigation, corpse tracking.
+- **Appearance & Tools:** map scale and Zone Info Plaque size (`70%–140%`) with reset, language (`EN / TR`), real Turkish letters or ASCII, and a status report in chat.
+
+<p align="center"><img src="media/shot_settings.png" width="74%" alt="Settings tab"> <img src="media/shot_settings_2.png" width="22%" alt="Settings tab, compass and appearance options"></p>
+
+---
+
+## Quick Usage Guide
+
+### Mouse Controls
+| Where | Action | Result |
+|---|---|---|
+| **World Map (`M`)** | Open map | Map Forever panel opens automatically docked on the right (WoW Forever) |
+| **Top `Quests: 40/40` box** | Left-click (or `Esc`) | Switch cleanly to Blizzard's native Quest Log |
+| **Blizzard `[<?]` / `[>?]`** | Click | Collapses / expands both Quest Log & Map Forever in lockstep |
+| **Map Forever map button** | Left-click / Right-click | Switch between Map Forever and Blizzard's original Quest Log / Guide to nearest discovery point |
+| **Quest row (Active)** | Left-click / Right-click | Open Blizzard Quest Details (`< Back` returns here) / Set 3D Arrow |
+| **Quest row (Available/Locked)** | Left-click / Right-click | Open native in-panel Quest Details / Set 3D Arrow to Giver or Chain Starter |
+| **World Map quest/blob/POI** | Right-click | Point 3D Navigation Arrow without zooming out (empty terrain still zooms out) |
+| **Discovery pin (Map/Minimap)** | Left-click / Right-click | Set waypoint / Nearest or clear active waypoint |
+| **Profession / Dungeon / Flight pin** | Left-click or Right-click | Point 3D Navigation Arrow & Blizzard waypoint |
+| **3D Compass HUD** | Left-click / Shift+Click / Right-click / Alt+Drag | Open target map / Nearest discovery / Clear waypoint / Move HUD |
+| **Zone Info Plaque** | Left-click / Right-click / Drag | Toggle panel / Nearest discovery / Move plaque |
+
+### Slash Commands
+| Command | Alias (TR) | Action |
+|---|---|---|
+| `/mf` or `/mapforever` | — | Open World Map and toggle the Map Forever panel |
+| `/mf quests` | `/mf gorev` | Open the **Quests** tab directly |
+| `/mf prof` | `/mf meslek` | Open the **Professions (150/225+)** tab directly |
+| `/mf settings` | `/mf ayar` | Open the **Settings** tab directly |
+| `/mf next` | `/mf siradaki` | Guide to the nearest unexplored discovery point |
+| `/mf tour` | `/mf tur` | Toggle Auto-Next Explorer Tour mode |
+| `/mf status` | `/mf durum` | Print current zone exploration % and quest progress in chat |
+| `/mf fog` | `/mf sis` | Toggle optional Fog of War reveal |
+| `/mf pins` | `/mf nokta` | Toggle discovery pins |
+| `/mf icon [name]` | `/mf ikon` | Cycle or pick discovery icon (`compass`, `spyglass`, `cyan`, `gold`) |
+| `/mf way X Y [label]` | `/mf yol` | Set a custom waypoint (`/way` also works if TomTom is not installed) |
+| `/mf clear` | `/mf temizle` | Clear the active waypoint and Blizzard map pin |
+| `/mf lang tr\|en` | `/mf dil` | Switch between Turkish and English |
+| `/mf letters` | `/mf harf` | Toggle real Turkish letters (`ş ğ ı`) vs font-safe ASCII fallback (`s g i`) |
+| `/mf reset` | `/mf sifirla` | Reset map scale, Zone Info Plaque scale/offset, and HUD position |
+
+---
+
+## Installation
+
+1. Download the latest `MapForever-0.2.3.zip` release (or install via CurseForge).
+2. Extract the `MapForever` folder into your client's `Interface\AddOns\` directory:
+   - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\MapForever`
+   - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\MapForever`
+3. Restart the game or run `/reload`.
+4. Optional: install [Questie](https://www.curseforge.com/wow/addons/questie) for the **Quests** tab.
+
+The interface starts in English (Turkish on a Turkish client). Type `/mf dil tr` for Turkish; the choice is saved.
+
+---
+
+## Development, Testing & Packaging
+
+```powershell
+# Regenerate MapForever/MapData.lua from official wago.tools DB2 CSVs
+python tools\fetch_map_data.py
+
+# Run Lua 5.1 syntax check, unit tests, fake-game simulator, and global leak check
+cd tools\test
+npm install   # first time only
+npm test
+npm run globals
+
+# Package CurseForge / GitHub release zip (.release/MapForever-0.2.3.zip)
+powershell -NoProfile -File tools\package.ps1
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).

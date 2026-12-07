@@ -1,0 +1,46 @@
+# Changelog
+
+## 0.2.3
+
+- **Language follows the game client:** new installs start in English (Turkish on a `trTR` client) and print a one-time hint; `/mf dil tr` switches to Turkish and the choice is saved. Existing installs keep their saved language.
+- **4-tab right-docked panel** (`Quests` / `Explore` / `Profs` / `Settings`) built from Blizzard's own Quest Log art. On WoW Forever it opens with the World Map (`M`) in the Quest Log slot (`openPanelWithMap`), follows Blizzard's collapse/expand and maximize buttons, uses the game's live font, and has a search box, a clickable Quest Log counter (`Quests: 39/40`, click or `Esc` for Blizzard's Quest Log) and a gear button.
+- **Quests tab:** lists the current zone's quests you have not done yet, the ones in your Quest Log and the starters of quest chains, with counts on the `All` / `Avail` / `Active` / `Chain` filters, a zone header (level range, fishing skill, quest and exploration progress) and a **Hide low-level quests** box (`GetQuestGreenRange()`; active quests always stay). Rows show XP, money and reputation rewards. Left-click an active quest for Blizzard's Quest Details (`< Back` returns to the list), any other quest for Map Forever's own detail view (rewards, giver and turn-in coordinates, prerequisite and next-in-chain links, `Start Navigation` / `Guide to Starter` / `Guide to Turn-in`); right-click points the 3D arrow at the quest giver or chain starter. The Quests tab needs Questie installed (read at runtime; nothing from Questie is bundled).
+- **`3D Navigate` button** on Blizzard's Quest Details page (and Classic Era's `QuestLogFrame`) that points the arrow at the selected quest's objective or turn-in.
+- **Profs tab and profession pins:** 35 verified NPCs for 9 professions with coordinates: Expert (125–225) book vendors and trainers, Artisan (225–300) trainers and quests, and specialization quest givers. `My Profs` (default, `onlyMyProfessions`) shows only your learned professions with your live rank; `150 Book`, `225+ Quest` and `All` cover every profession. Clicking a row opens its map and sets the 3D arrow.
+- **Minimap pins:** Map Forever's map pins (professions, discovery points, dungeons, Classic Era flight masters and waypoints) also appear on the Minimap, square or round, rotating or not, with tooltips and click-to-navigate (`showMinimapPins`).
+- **World Map right-click navigation** through Blizzard's own handlers: right-click a quest turn-in, objective, blue quest area, Questie icon or POI to point the 3D arrow there; right-clicking empty terrain still zooms out. Blizzard map pins you place are followed by the arrow and survive `/reload`.
+- **3D Navigation HUD:** hand-painted bronze compass ring, iron spearhead and color-changing crystal core; metric/yard distance and live ETA; clears itself and Blizzard's map pin within ~18 yards of the target (`autoClearOnArrival`); hides in combat and comes back afterwards (`hideHudInCombat`); no more hover tooltip.
+- **Exploration:** Blizzard's Fog of War stays intact by default (`revealFog = false`); hovering a discovery pin draws a flat translucent outline of the area instead of revealing terrain. Discovery pin style can be switched live in Settings (or via `/mf icon`) between 4 custom styles: **Compass** (blue-gold logo medallion, default), **Spyglass** (antique bronze), **Cyan** star, and **Gold** star.
+- **Zone Info Plaque:** bronze bar at the bottom right (level range, fishing skill, quest progress, exploration %), draggable and resizable from 70% to 140% (`/mf reset` puts it back).
+- **Dungeons:** added the 9 new WoW Forever 1.60.1 dungeons. Dungeon pins are off by default on Forever, which draws its own entrances, and an entrance Blizzard already shows is never drawn twice.
+- **Fixed** Lua errors in combat on WoW Forever 1.60.1 caused by hidden ("secret") speed, facing and map values, and replaced the invalid `CORPSE_POSITION_UPDATE` event with `CORPSE_IN_RANGE` / `CORPSE_OUT_OF_RANGE`.
+- New slash commands `/mf quests` (`gorev`), `/mf prof` (`meslek`), `/mf settings` (`ayar`) and `/mf icon` (`ikon`).
+
+## 0.2.2
+
+- Redesigned 3D Navigation Arrow HUD readouts for clarity: crisp `FRIZQT` outlined typography, metric distance (`m` / `km` in Turkish, `yd` in English), live travel ETA based on actual movement speed (`GetUnitSpeed`), and an explicit separate discovery-points-remaining line (`13 keşif noktası kaldı`).
+- Added automatic Corpse Tracking on death (`C_DeathInfo.GetCorpseMapPosition` + cross-zone continent bearing fallback): automatically points the 3D Navigation Arrow to your corpse when you die/release spirit, shows `"Canlanabilirsin!"` / `"In rez range!"` within 40 yards, and automatically restores your previous waypoint upon resurrection.
+
+## 0.2.1
+
+- Added per-zone completed/total quest progress (`Quests: X/Y`) in the Zone Info Bar, Continent Hover readout, Camelot panel header, and `/mf status` via optional live Questie runtime interop (excludes repeatable, event, and wrong-faction/class quests).
+- Added a `Keşif` / `Görev` (`Explore` / `Quests`) tab switcher inside the Camelot panel so players can inspect missing quests (Available, Active, Chain) and click any missing quest to route the 3D Navigation Arrow straight to its quest giver.
+- Moved the Zone Info Bar to `BOTTOMRIGHT` (left of the QuestLog toggle) so long top-center subzone names never overlap it, and compacted the Camelot panel so it fits cleanly inside the WorldMap frame.
+
+## 0.2.0
+
+- Replaced navigation arrow HUD with custom 3D-beveled `Arrow.tga` + `CompassRing.tga`, zero-clutter floating layout, and dynamic Emerald → Gold → Crimson heading colors.
+- Fixed Discovery Pin frame level (`PIN_FRAME_LEVEL_GROUP_MEMBER - 40`, above map art and Questie, below player arrow & party dots) and switched pins to custom Electric Cyan `DiscoveryPin.tga` with pulsing Gold active target highlight.
+- Added verified Quest Level Ranges (with Alliance/Horde skews) and Fishing Skill requirements (min + 100% no-getaway + subzone caveats, live-colored against your effective Fishing skill) for all 45 WoW Forever zones, 41 Classic Era zones, and 6 capitals.
+- Added sleek `TOPRIGHT` Zone Info Pill (`Lv · Fishing · Exploration %`) that also serves as a zero-collision Continent Hover readout (replacing the cluttered continent boxes).
+- Upgraded Map Forever toggle button to a native `32x32` circular bronze button stacking cleanly below Blizzard's Tracking Pin & Questie at `TOPLEFT`, and styled the popover panel with WoW Forever / FlareUI unified Camelot art (`UI-Background-Rock`, `heavybronze-frame-basic`, `common-dropdown-c-button`, `checkbox-minimal`) plus a clickable Remaining Discovery Points list.
+- Removed redundant Forever defaults (coordinates bar, flight masters, fade-while-moving) that WoW Forever 1.60.1 already includes natively; kept them enabled on Classic Era.
+
+## 0.1.0
+
+- Initial release supporting WoW Forever (1.60.1) and Classic Era (1.15.9) in one TOC.
+- Generated full official DB2 map overlay, HitRect discovery regions, and Flight Master coordinates for all 45 WoW Forever zones (including Zephras Isle, Riverglades, Shen'dralas, and Mount Hyjal) and all 41 Classic Era zones.
+- Added clickable Discovery Pins with hover area highlights, live `MAP_EXPLORATION_UPDATED` tracking, click-to-waypoint, and Auto-Next Explorer Tour routing.
+- Added taint-safe Fog of War reveal & 5 color tint presets rendered on a separate child frame.
+- Added Zone & Continent exploration progress badges, zone level ranges, Flight Master pins, and Dungeon/Raid entrances.
+- Added Camelot-styled popover menu, Player/Cursor coordinates bar, Explorer Compass HUD, map scale & fade-while-moving, Minimap & Addon Compartment buttons, and TR/EN localization.
