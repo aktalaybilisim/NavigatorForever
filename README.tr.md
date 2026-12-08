@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Sürüm 0.3.1 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.3.2 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 0.2.3'e kadar adı **Map Forever** idi. CurseForge'da bu adı başka bir eklenti kullandığı için 0.3.0'dan itibaren klasör `NavigatorForever`, komut `/nf`.
 
@@ -50,6 +50,9 @@ Sürüm 0.3.1 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 - **4 Seçilebilir Özel Keşif İkonu** (Ayarlar sekmesinden veya `/nf ikon` ile `/reload` gerekmeden anında değiştirilebilir): **Pusula** (mavi-altın Logo Madalyonu, varsayılan — `DiscoveryPin.tga`), **Dürbün** (antika bronz — `DiscoverySpyglass.tga`), **Mavi** yıldız ve **Altın** yıldız (`DiscoveryStar.tga`); harita ve Questie'nin üstünde, oyuncu oku ve parti noktalarının altında doğru katmanda görünür.
 - **Orijinal Harita Sisi Korunur:** Varsayılan olarak Blizzard'ın keşif sisi bozulmaz (`revealFog = false`). Bir keşif noktasının üzerine gelindiğinde (ve aktif hedefte kalıcı olarak) kapalı araziyi açmadan yalnızca bölgenin gerçek sınırını gösteren **düz saydam mavi/yeşil silüet** çizilir. İstenirse Ayarlar'dan 5 renk tonuyla (*Mavi*, *Sepya*, *Koyu*, *Altın*, *Doğal*) tam sis kaldırma açılabilir.
 - **Otomatik Keşif Turu:** Bir alt bölge açıldığı anda seni kalan en yakın keşif noktasına otomatik yönlendirir.
+- **Bölge Bilgi Çubuğundan Hızlı Göster/Gizle:** Sağ alttaki çubuktaki keşif simgesine ve sayacına (`16/26 (62%)`) **sol tıklayarak** keşif pinlerini anında gösterebilir, **sağ tıklayarak** Ayarlar'a girmeden gizleyebilirsin (gizliyken simge ve yüzde soluklaşır).
+
+<p align="center"><img src="media/shot_discovery_toggle.png" alt="Bölge Bilgi Çubuğundan sol tıkla keşif noktalarını göster, sağ tıkla gizle"></p>
 
 ### 5. Meslek Sekmesi: 150 ve 225 Sonrası Nerede Öğrenilir?
 - **9 mesleğin tamamı için doğrulanmış 35 NPC** (Simya, Demircilik, Büyüleme, Mühendislik, Dericilik, Terzilik, Aşçılık, Balıkçılık, İlk Yardım), Alliance, Horde ve tarafsız, koordinatlarıyla:
@@ -105,6 +108,7 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 | **Meslek / Zindan / Uçuş pini** | Sol veya Sağ tık | 3D ok ve harita pini koy |
 | **3D Navigasyon Oku (HUD)** | Sol tık / Shift+Tık / Sağ tık / Alt+Sürükle | Hedef haritası / En yakın keşif / Temizle / Taşı |
 | **Bölge Bilgi Çubuğu** | Sol tık / Sağ tık / Sürükle | Paneli aç-kapa / En yakın keşif / Çubuğu taşı |
+| **Çubuktaki Keşif simgesi (`16/26`)** | Sol tık / Sağ tık | Keşif noktalarını göster / Keşif noktalarını gizle (gizliyken soluklaşır) |
 
 ---
 
@@ -134,7 +138,7 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 
 ## Kurulum
 
-1. Güncel `NavigatorForever-0.3.1.zip` dosyasını indir (veya CurseForge üzerinden kur).
+1. Güncel `NavigatorForever-0.3.2.zip` dosyasını indir (veya CurseForge üzerinden kur).
 2. `NavigatorForever` klasörünü oyun dizinindeki `Interface\AddOns\` içine çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`

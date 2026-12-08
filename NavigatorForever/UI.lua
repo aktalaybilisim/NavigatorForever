@@ -72,9 +72,12 @@ function H.getDiscoveryIcon()
 	}
 end
 
-function H.getDiscoveryIconTag(size)
+function H.getDiscoveryIconTag(size, dimmed)
 	local ic = H.getDiscoveryIcon()
 	local sz = size or 15
+	if dimmed then
+		return string.format("|T%s:%d:%d:0:0:64:64:0:64:0:64:118:112:106|t", ic.tex, sz, sz)
+	end
 	if ic.r < 0.99 or ic.g < 0.99 or ic.b < 0.99 then
 		return string.format(
 			"|T%s:%d:%d:0:0:64:64:0:64:0:64:%d:%d:%d|t",
@@ -1295,13 +1298,16 @@ local function formatZoneInfoLine(mapID, includeName)
 		parts[#parts + 1] = string.format("%s %s%d/%d|r", QUEST_ICON_TAG, rgbHex(r, g, b), qSum.completed, qSum.total)
 	end
 
+	local discPart = nil
 	if ns.db.showZoneProgress and analysis then
-		local hex = (analysis.remaining == 0) and "|cff47e66b" or "|cffffd140"
-		parts[#parts + 1] = string.format("%s %s%d/%d (%d%%)|r", H.getDiscoveryIconTag(15), hex, analysis.explored, analysis.total, analysis.percent)
+		local pinsOn = ns.db.showDiscovery ~= false
+		local hex = (not pinsOn) and "|cff8c8276" or ((analysis.remaining == 0) and "|cff47e66b" or "|cffffd140")
+		discPart = string.format("%s %s%d/%d (%d%%)|r", H.getDiscoveryIconTag(15, not pinsOn), hex, analysis.explored, analysis.total, analysis.percent)
+		parts[#parts + 1] = discPart
 	end
 
-	if #parts == 0 then return nil end
-	return table.concat(parts, "  |cff7f6b4e|||r  ")
+	if #parts == 0 then return nil, nil end
+	return table.concat(parts, "  |cff7f6b4e|||r  "), discPart
 end
 
 local function updateZoneInfoBar(overrideMapID, isContinentHover)
@@ -1319,20 +1325,26 @@ local function updateZoneInfoBar(overrideMapID, isContinentHover)
 	end
 
 	bar._targetMapID = mapID
-	local line = nil
+	local line, discText, discSide = nil, nil, "RIGHT"
 
 	if not isContinentHover and ns.CONTINENT_MAPS[mapID] then
 		local summary = Core.getWorldSummary()
 		if summary then
+			local pinsOn = ns.db.showDiscovery ~= false
+			local numHex = pinsOn and "|cffffd140" or "|cff8c8276"
+			discText = string.format(
+				"%s %sAzeroth:|r %s%d/%d (%d%%)|r",
+				H.getDiscoveryIconTag(15, not pinsOn), rgbHex(C_TITLE[1], C_TITLE[2], C_TITLE[3]),
+				numHex, summary.explored, summary.total, summary.percent
+			)
+			discSide = "LEFT"
 			line = string.format(
-				"%s %sAzeroth:|r |cffffd140%d/%d (%d%%)|r  |cff7f6b4e|||r  |cffedd9ad%d/%d %s|r",
-				H.getDiscoveryIconTag(15), rgbHex(C_TITLE[1], C_TITLE[2], C_TITLE[3]),
-				summary.explored, summary.total, summary.percent,
-				summary.doneZones, summary.totalZones, T(L("bölge", "zones"))
+				"%s  |cff7f6b4e|||r  |cffedd9ad%d/%d %s|r",
+				discText, summary.doneZones, summary.totalZones, T(L("bölge", "zones"))
 			)
 		end
 	else
-		line = formatZoneInfoLine(mapID, isContinentHover)
+		line, discText = formatZoneInfoLine(mapID, isContinentHover)
 	end
 
 	if not line then
@@ -1343,6 +1355,26 @@ local function updateZoneInfoBar(overrideMapID, isContinentHover)
 	bar._text:SetText(line)
 	local tw = (bar._text.GetStringWidth and num(bar._text:GetStringWidth())) or 220
 	bar:SetWidth(math.max(168, math.min(560, tw + 64)))
+	if bar._discBtn then
+		if discText then
+			local dw = 88
+			if bar._discMeasure then
+				bar._discMeasure:SetText(discText)
+				local mw = bar._discMeasure.GetStringWidth and num(bar._discMeasure:GetStringWidth())
+				if mw and mw > 20 then dw = mw end
+			end
+			bar._discBtn:ClearAllPoints()
+			if discSide == "LEFT" then
+				bar._discBtn:SetPoint("LEFT", bar._text, "LEFT", -4, 0)
+			else
+				bar._discBtn:SetPoint("RIGHT", bar._text, "RIGHT", 4, 0)
+			end
+			bar._discBtn:SetSize(math.max(54, dw + 10), 22)
+			bar._discBtn:Show()
+		else
+			bar._discBtn:Hide()
+		end
+	end
 	bar:Show()
 end
 
@@ -1405,19 +1437,32 @@ local function buildZoneInfoBar()
 	fs:SetPoint("CENTER", 0, 0)
 	bar._text = fs
 
-	bar:SetScript("OnMouseDown", function() tintBar(0.86, 0.82, 0.78) end)
-	bar:SetScript("OnMouseUp", function() tintBar(1, 1, 1) end)
-	bar:SetScript("OnDragStart", function(self)
-		if self.StartMoving then self:StartMoving() end
-	end)
-	bar:SetScript("OnDragStop", function(self)
-		if self.StopMovingOrSizing then self:StopMovingOrSizing() end
+	local discMeasure = makeText(bar, 11, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+	discMeasure:Hide()
+	bar._discMeasure = discMeasure
+
+	local function getBarTipAnchor()
 		local p = getCanvasContainer()
-		if ns.db and p and p.GetRight and p.GetBottom and self.GetRight and self.GetBottom then
-			local pr, pb = num(p:GetRight()), num(p:GetBottom())
-			local br, bb = num(self:GetRight()), num(self:GetBottom())
+		if p and p.GetTop and p.GetBottom and bar.GetTop and bar.GetBottom then
+			local pt, pb = num(p:GetTop()), num(p:GetBottom())
+			local bt, bb = num(bar:GetTop()), num(bar:GetBottom())
 			local pe = (p.GetEffectiveScale and num(p:GetEffectiveScale())) or 1
-			local be = (self.GetEffectiveScale and num(self:GetEffectiveScale())) or 1
+			local be = (bar.GetEffectiveScale and num(bar:GetEffectiveScale())) or 1
+			if pt and pb and bt and bb and ((bt + bb) * 0.5 * be) > ((pt + pb) * 0.5 * pe) then
+				return "ANCHOR_BOTTOM"
+			end
+		end
+		return "ANCHOR_TOPLEFT"
+	end
+
+	local function finishBarDrag()
+		if bar.StopMovingOrSizing then bar:StopMovingOrSizing() end
+		local p = getCanvasContainer()
+		if ns.db and p and p.GetRight and p.GetBottom and bar.GetRight and bar.GetBottom then
+			local pr, pb = num(p:GetRight()), num(p:GetBottom())
+			local br, bb = num(bar:GetRight()), num(bar:GetBottom())
+			local pe = (p.GetEffectiveScale and num(p:GetEffectiveScale())) or 1
+			local be = (bar.GetEffectiveScale and num(bar:GetEffectiveScale())) or 1
 			if pr and pb and br and bb and pe > 0 then
 				ns.db.infoBarOffset = {
 					(br * be - pr * pe) / pe,
@@ -1426,7 +1471,93 @@ local function buildZoneInfoBar()
 				positionZoneInfoBar()
 			end
 		end
+	end
+
+	-- Interactive Discovery segment right on the Zone Info Plaque: Left-click = Show, Right-click = Hide!
+	local discBtn = CreateFrame("Button", nil, bar)
+	discBtn:SetFrameLevel((bar:GetFrameLevel() or 3010) + 4)
+	discBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	discBtn:RegisterForDrag("LeftButton")
+	discBtn:Hide()
+	local discHl = discBtn:CreateTexture(nil, "HIGHLIGHT")
+	discHl:SetAllPoints(discBtn)
+	discHl:SetTexture(WHITE)
+	discHl:SetVertexColor(1.0, 0.85, 0.42, 0.14)
+	local discLine = discBtn:CreateTexture(nil, "HIGHLIGHT")
+	discLine:SetPoint("BOTTOMLEFT", 2, 1)
+	discLine:SetPoint("BOTTOMRIGHT", -2, 1)
+	discLine:SetHeight(1)
+	discLine:SetTexture(WHITE)
+	discLine:SetVertexColor(C_TITLE[1], C_TITLE[2], C_TITLE[3], 0.85)
+
+	local function showDiscTooltip(owner)
+		if not GameTooltip then return end
+		local mapID = bar._targetMapID or (WorldMapFrame.GetMapID and WorldMapFrame:GetMapID())
+		local pinsOn = ns.db and ns.db.showDiscovery ~= false
+		GameTooltip:SetOwner(owner, getBarTipAnchor())
+		GameTooltip:ClearLines()
+		if pinsOn then
+			GameTooltip:AddLine(T(L("Keşif Noktaları: AÇIK", "Discovery Points: SHOWN")), GREEN_RGB[1], GREEN_RGB[2], GREEN_RGB[3])
+		else
+			GameTooltip:AddLine(T(L("Keşif Noktaları: GİZLİ", "Discovery Points: HIDDEN")), 0.72, 0.68, 0.62)
+		end
+		local analysis = mapID and Core.getZoneAnalysis(mapID) or nil
+		if analysis then
+			local r, g, b = (analysis.remaining == 0) and GREEN_RGB[1] or CYAN_RGB[1],
+				(analysis.remaining == 0) and GREEN_RGB[2] or CYAN_RGB[2],
+				(analysis.remaining == 0) and GREEN_RGB[3] or CYAN_RGB[3]
+			GameTooltip:AddLine(T(string.format(
+				L("%s: %d/%d (%%%d) - %d kaldı", "%s: %d/%d (%d%%) - %d left"),
+				Core.getMapName(mapID), analysis.explored, analysis.total, analysis.percent, analysis.remaining
+			)), r, g, b)
+		else
+			local summary = Core.getWorldSummary()
+			if summary then
+				GameTooltip:AddLine(T(string.format(
+					L("Azeroth: %d/%d (%%%d) | %d/%d bölge", "Azeroth: %d/%d (%d%%) | %d/%d zones"),
+					summary.explored, summary.total, summary.percent, summary.doneZones, summary.totalZones
+				)), C_PARCH[1], C_PARCH[2], C_PARCH[3])
+			end
+		end
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(T(L("Sol tık: Keşif noktalarını göster", "Left-click: Show discovery points")), 0.78, 0.94, 0.78)
+		GameTooltip:AddLine(T(L("Sağ tık: Keşif noktalarını gizle", "Right-click: Hide discovery points")), 0.96, 0.76, 0.72)
+		GameTooltip:Show()
+	end
+
+	discBtn:SetScript("OnMouseDown", function() tintBar(0.86, 0.82, 0.78) end)
+	discBtn:SetScript("OnMouseUp", function() tintBar(1, 1, 1) end)
+	discBtn:SetScript("OnDragStart", function()
+		if bar.StartMoving then bar:StartMoving() end
 	end)
+	discBtn:SetScript("OnDragStop", finishBarDrag)
+	discBtn:SetScript("OnClick", function(self, btn)
+		if not ns.db then return end
+		local wantShow = (btn ~= "RightButton")
+		if (ns.db.showDiscovery == true) ~= wantShow then
+			ns.db.showDiscovery = wantShow
+			UI.refreshAll()
+		end
+		if not self.IsMouseOver or self:IsMouseOver() then
+			showDiscTooltip(self)
+		end
+	end)
+	discBtn:SetScript("OnEnter", function(self)
+		tintBar(1.16, 1.10, 0.98)
+		showDiscTooltip(self)
+	end)
+	discBtn:SetScript("OnLeave", function()
+		tintBar(1, 1, 1)
+		if GameTooltip then GameTooltip:Hide() end
+	end)
+	bar._discBtn = discBtn
+
+	bar:SetScript("OnMouseDown", function() tintBar(0.86, 0.82, 0.78) end)
+	bar:SetScript("OnMouseUp", function() tintBar(1, 1, 1) end)
+	bar:SetScript("OnDragStart", function(self)
+		if self.StartMoving then self:StartMoving() end
+	end)
+	bar:SetScript("OnDragStop", finishBarDrag)
 	bar:SetScript("OnClick", function(_, btn)
 		if btn == "RightButton" then
 			Core.guideNearest()
@@ -1445,18 +1576,7 @@ local function buildZoneInfoBar()
 		local qSum = Core.getZoneQuestSummary(mapID)
 		local minL, maxL = Core.getZoneLevels(mapID)
 
-		local tipAnchor = "ANCHOR_TOPLEFT"
-		local p = getCanvasContainer()
-		if p and p.GetTop and p.GetBottom and self.GetTop and self.GetBottom then
-			local pt, pb = num(p:GetTop()), num(p:GetBottom())
-			local bt, bb = num(self:GetTop()), num(self:GetBottom())
-			local pe = (p.GetEffectiveScale and num(p:GetEffectiveScale())) or 1
-			local be = (self.GetEffectiveScale and num(self:GetEffectiveScale())) or 1
-			if pt and pb and bt and bb and ((bt + bb) * 0.5 * be) > ((pt + pb) * 0.5 * pe) then
-				tipAnchor = "ANCHOR_BOTTOM"
-			end
-		end
-		GameTooltip:SetOwner(self, tipAnchor)
+		GameTooltip:SetOwner(self, getBarTipAnchor())
 		GameTooltip:ClearLines()
 		GameTooltip:AddLine(T(Core.getMapName(mapID)), C_TITLE[1], C_TITLE[2], C_TITLE[3])
 
@@ -1511,6 +1631,9 @@ local function buildZoneInfoBar()
 
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine(T(L("Sol tık: Menü | Sağ tık: En yakın | Sürükle: Taşı", "Left-click: Menu | Right-click: Nearest | Drag: Move")), 0.65, 0.75, 0.85)
+		if analysis or ns.CONTINENT_MAPS[mapID] then
+			GameTooltip:AddLine(T(L("Keşif simgesi: Sol tık Göster | Sağ tık Gizle", "Discovery icon: Left-click Show | Right-click Hide")), 0.78, 0.90, 0.78)
+		end
 		GameTooltip:Show()
 	end)
 	bar:SetScript("OnLeave", function(self)

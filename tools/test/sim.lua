@@ -1347,4 +1347,27 @@ arrowBtns[1]._OnClick(arrowBtns[1]) -- restore default crest3d
 expect(nsC.db.arrowStyle == "crest3d" and arrowBtns[1]._glow:IsShown() == true and arrowBtns[6]._glow:IsShown() == false,
 	"Active arrow style highlight glow tracks the chosen navigation arrow")
 
+-- Scenario 13: Quick Show/Hide Discovery Points right on Zone Info Plaque (Left-click = Show, Right-click = Hide)
+WorldMapFrame:Show()
+WorldMapFrame:SetMapID(1429)
+runTimers()
+local function countShownDiscPins()
+	local n = 0
+	for _, ch in ipairs(NavigatorForeverCanvasOverlay._children) do
+		if ch:IsShown() and ch._point and not ch._explored then n = n + 1 end
+	end
+	return n
+end
+local discBtn = NavigatorForeverZoneInfoBar._discBtn
+expect(discBtn ~= nil and discBtn:IsShown() == true, "Zone Info Plaque displays interactive discovery segment button on zones with exploration")
+expect(nsC.db.showDiscovery == true and countShownDiscPins() > 0, "Discovery pins are visible before right-clicking plaque discovery segment")
+discBtn._OnClick(discBtn, "RightButton")
+expect(nsC.db.showDiscovery == false and countShownDiscPins() == 0, "Right-clicking plaque discovery segment hides World Map discovery pins immediately")
+expect(NavigatorForeverZoneInfoBar._text:GetText():find(":118:112:106|t", 1, true) ~= nil and NavigatorForeverZoneInfoBar._text:GetText():find("|cff8c8276", 1, true) ~= nil,
+	"Zone Info Plaque visibly dims discovery icon and percentage while pins are hidden")
+discBtn._OnClick(discBtn, "LeftButton")
+expect(nsC.db.showDiscovery == true and countShownDiscPins() > 0, "Left-clicking plaque discovery segment shows World Map discovery pins immediately")
+expect(NavigatorForeverZoneInfoBar._text:GetText():find(":118:112:106|t", 1, true) == nil,
+	"Zone Info Plaque restores bright discovery icon once pins are shown again")
+
 print("SIM DONE")

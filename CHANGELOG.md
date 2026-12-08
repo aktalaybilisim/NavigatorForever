@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- **Quick show/hide for discovery pins on the Zone Info Plaque:** click the discovery icon and count (`16/26 (62%)`, or `Azeroth:` on a continent map) right on the bottom-right bronze plaque without opening Settings — **Left-click** shows discovery pins on the World Map and Minimap, **Right-click** hides them. When hidden, the icon and count dim on the plaque so the state is visible at a glance, and the Settings checkbox stays in sync.
+
 ## 0.3.1
 
 - **New 3D navigation arrow:** the arrow is now drawn as a solid 3D piece that turns with you, so ahead, left, right and behind are clear at a glance. Eight styles: **Crest 3D** (default), **Gold 3D**, **Spear 3D**, **Chevron 3D**, **Crystal 3D**, **Obsidian**, **Frost 3D** and **Drake 3D**. The bronze **Compass** ring of earlier versions is still there as a ninth choice. The arrow's centre is green when you face the target, gold when it is to your side and red when it is behind you or on a corpse run.

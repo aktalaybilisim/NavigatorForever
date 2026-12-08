@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Version 0.3.1 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
+Version 0.3.2 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
 
 Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that name, so from 0.3.0 the folder is `NavigatorForever` and the command is `/nf`.
 
@@ -51,6 +51,9 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 - **4 Selectable Custom Discovery Icon Styles** (switchable live in Settings or via `/nf icon`, zero `/reload` needed): **Compass** (blue-gold Logo Medallion, default — `DiscoveryPin.tga`), **Spyglass** (antique bronze — `DiscoverySpyglass.tga`), **Cyan** star, and **Gold** star (`DiscoveryStar.tga`), layered in the exact frame-level sweet spot (above map art & Questie, below player arrow & party dots).
 - **Authentic Fog of War Preserved by Default:** Keeps Blizzard's Fog of War intact (`revealFog = false`); hovering any discovery pin (and persistently for the active discovery target) draws a **pure flat alpha-masked translucent blue/emerald silhouette** (`WHITE8X8` + `MaskTexture`) so zero hidden terrain is spoiled. Optional full Fog of War reveal + 5 tint presets (`Blue`, `Sepia`, `Dark`, `Gold`, `None`) remain available in Settings.
 - **Auto-Next Explorer Tour:** Automatically guides you to the nearest remaining unexplored subzone each time you uncover an area.
+- **Quick Show/Hide on the Zone Info Plaque:** Left-click the discovery icon & progress (`16/26 (62%)`) on the bottom-right plaque to show discovery pins, or right-click it to hide them instantly without opening Settings (the icon dims while hidden).
+
+<p align="center"><img src="media/shot_discovery_toggle.png" alt="Quick show/hide discovery pins directly on the Zone Info Plaque"></p>
 
 ### 5. Profs Tab: Where to Train Past 150 and 225
 - **35 verified NPCs for all 9 professions** (Alchemy, Blacksmithing, Enchanting, Engineering, Leatherworking, Tailoring, Cooking, Fishing, First Aid), Alliance, Horde and neutral, with coordinates:
@@ -112,6 +115,7 @@ Everything above can be switched on or off in the **Settings** tab (gear button 
 | **Profession / Dungeon / Flight pin** | Left-click or Right-click | Point 3D Navigation Arrow & Blizzard waypoint |
 | **3D Compass HUD** | Left-click / Shift+Click / Right-click / Alt+Drag | Open target map / Nearest discovery / Clear waypoint / Move HUD |
 | **Zone Info Plaque** | Left-click / Right-click / Drag | Toggle panel / Nearest discovery / Move plaque |
+| **Plaque Discovery icon (`16/26`)** | Left-click / Right-click | Show discovery points / Hide discovery points (dims when hidden) |
 
 ### Slash Commands
 | Command | Alias (TR) | Action |
@@ -138,7 +142,7 @@ Everything above can be switched on or off in the **Settings** tab (gear button 
 
 ## Installation
 
-1. Download the latest `NavigatorForever-0.3.1.zip` release (or install via CurseForge).
+1. Download the latest `NavigatorForever-0.3.2.zip` release (or install via CurseForge).
 2. Extract the `NavigatorForever` folder into your client's `Interface\AddOns\` directory:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`
@@ -161,7 +165,7 @@ npm install   # first time only
 npm test
 npm run globals
 
-# Package CurseForge / GitHub release zip (.release/NavigatorForever-0.3.1.zip)
+# Package CurseForge / GitHub release zip (.release/NavigatorForever-0.3.2.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 
