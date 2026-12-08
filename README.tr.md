@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Sürüm 0.3.2 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.3.3 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 0.2.3'e kadar adı **Map Forever** idi. CurseForge'da bu adı başka bir eklenti kullandığı için 0.3.0'dan itibaren klasör `NavigatorForever`, komut `/nf`.
 
@@ -138,7 +138,7 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 
 ## Kurulum
 
-1. Güncel `NavigatorForever-0.3.2.zip` dosyasını indir (veya CurseForge üzerinden kur).
+1. Güncel `NavigatorForever-0.3.3.zip` dosyasını indir (veya CurseForge üzerinden kur).
 2. `NavigatorForever` klasörünü oyun dizinindeki `Interface\AddOns\` içine çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`

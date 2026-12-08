@@ -8,7 +8,7 @@ This document gives the release/upload agent every exact detail required to pack
 
 - **Addon / Display Name:** `Navigator Forever`
 - **Addon Folder (Zip Root):** `NavigatorForever/`
-- **Current Version:** `0.3.2` (synced across `NavigatorForever/NavigatorForever.toc`, `NavigatorForever/Data.lua`, `README.md`, `README.tr.md`, `CHANGELOG.md`)
+- **Current Version:** `0.3.3` (synced across `NavigatorForever/NavigatorForever.toc`, `NavigatorForever/Data.lua`, `README.md`, `README.tr.md`, `CHANGELOG.md`)
 - **Author:** `aktalaybilisim`
 - **License:** `MIT`
 - **Source Repository:** `https://github.com/aktalaybilisim/NavigatorForever`
@@ -66,7 +66,7 @@ npm test
 npm run globals
 Pop-Location
 
-# 2. Build clean CurseForge/GitHub zip at .release\NavigatorForever-0.3.2.zip
+# 2. Build clean CurseForge/GitHub zip at .release\NavigatorForever-0.3.3.zip
 powershell -NoProfile -File tools\package.ps1
 ```
 
@@ -91,12 +91,12 @@ Expected zip layout (forward slashes, `NavigatorForever/` at zip root):
 
 ---
 
-## 6. CurseForge File Upload Changelog (v0.3.2)
+## 6. CurseForge File Upload Changelog (v0.3.3)
 
-Use the `## 0.3.2` section of `CHANGELOG.md` verbatim as the CurseForge file changelog and the GitHub release notes (Display Name: `Navigator Forever 0.3.2`). Cut it with:
+Use the `## 0.3.3` section of `CHANGELOG.md` verbatim as the CurseForge file changelog and the GitHub release notes (Display Name: `Navigator Forever 0.3.3`). Cut it with:
 
 ```bash
-awk '/^## 0.3.2/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.2.md
+awk '/^## 0.3.3/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.3.md
 ```
 
 For `0.3.2`, also update the CurseForge Description tab from `docs/curseforge.md` and upload the new screenshot (`media/shot_discovery_toggle.png`) to CurseForge Media.
@@ -107,7 +107,7 @@ For `0.3.2`, also update the CurseForge Description tab from `docs/curseforge.md
 
 | File | Role |
 |---|---|
-| `NavigatorForever/Data.lua` | Version (`0.3.2`), client detection (`ns.isForever`/`ns.isClassicEra`), default language from `GetLocale()` (`ns.lang`), `ns.isSecret`, Turkish font fallback `ns.T`, `ns.DEFAULTS`, 9 navigation arrow styles (`ns.ARROW_STYLES`), 4 discovery icon styles (`ns.DISCOVERY_ICONS`), verified `ns.ZONE_INFO` (levels & fishing), `ns.DUNGEONS` (incl. 9 Forever dungeons), `ns.PROF_META` & `ns.PROFESSION_NPCS` (35 NPCs). |
+| `NavigatorForever/Data.lua` | Version (`0.3.3`), client detection (`ns.isForever`/`ns.isClassicEra`), default language from `GetLocale()` (`ns.lang`), `ns.isSecret`, Turkish font fallback `ns.T`, `ns.DEFAULTS`, 9 navigation arrow styles (`ns.ARROW_STYLES`), 4 discovery icon styles (`ns.DISCOVERY_ICONS`), verified `ns.ZONE_INFO` (levels & fishing), `ns.DUNGEONS` (incl. 9 Forever dungeons), `ns.PROF_META` & `ns.PROFESSION_NPCS` (35 NPCs). |
 | `NavigatorForever/MapData.lua` | Generated official Blizzard DB2 overlay, HitRect discovery regions, and Flight Master coordinates for 45 Forever + 41 Classic zones (`tools/fetch_map_data.py`). |
 | `NavigatorForever/Explore.lua` | Pure logic (unit-testable): zone analysis, tile slicing, nearest point, compass bearing/heading colors, metric/yard distance, ETA, level/fishing/quest colors, `isLowLevelQuest`. |
 | `NavigatorForever/Core.lua` | Event handling (`pcall`-guarded `RegisterEvent`), Fog of War taint-safe child overlay hook, learned-profession detection (`GetProfessions`/`C_SkillInfo`/`GetSkillLineInfo`), optional Questie runtime interop, active quest nav resolver, waypoint/arrival auto-clear, corpse tracking, slash commands. |
