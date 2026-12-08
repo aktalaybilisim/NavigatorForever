@@ -58,6 +58,8 @@ local VALID_EVENTS = {
 		if k == "GetFont" then return function(self) return self._font, self._fontSize, self._fontFlags end end
 		if k == "SetText" then return function(self, s) self._text = s end end
 		if k == "GetText" then return function(self) return self._text end end
+		if k == "SetTextColor" then return function(self, r, g, b) self._textColor = { r, g, b } end end
+		if k == "SetDesaturated" then return function(self, v) self._desat = v and true or false end end
 		if k == "SetChecked" then return function(self, v) self._checked = v and true or false end end
 		if k == "GetChecked" then return function(self) return self._checked end end
 		if k == "SetAlpha" then return function(self, a) self._alpha = a end end
@@ -1369,5 +1371,44 @@ discBtn._OnClick(discBtn, "LeftButton")
 expect(nsC.db.showDiscovery == true and countShownDiscPins() > 0, "Left-clicking plaque discovery segment shows World Map discovery pins immediately")
 expect(NavigatorForeverZoneInfoBar._text:GetText():find(":118:112:106|t", 1, true) == nil,
 	"Zone Info Plaque restores bright discovery icon once pins are shown again")
+
+-- Scenario 14: Quest rows use exact WoW difficulty colors (Gray / Green / Yellow / Orange / Red) for the whole title (including Active quests!)
+local origUnitLevel, origGetDiff = UnitLevel, GetQuestDifficultyColor
+UnitLevel = function() return 46 end
+GetQuestDifficultyColor = function(lvl)
+	if lvl >= 51 then return { r = 1.0, g = 0.1, b = 0.1 }
+	elseif lvl >= 49 then return { r = 1.0, g = 0.5, b = 0.25 }
+	elseif lvl >= 44 then return { r = 1.0, g = 1.0, b = 0.0 }
+	elseif lvl > 37 then return { r = 0.25, g = 0.75, b = 0.25 }
+	else return { r = 0.5, g = 0.5, b = 0.5 } end
+end
+nsC.db.hideLowLevelQuests = false
+nsC.UI.openMenu("quests")
+-- Elwynn Forest mock quest 1003 is Active (Lv 6), trivial gray for Lv 46!
+local foundGrayActive = false
+for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+	if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest.id == 1003 then
+		local c = ch._name._textColor
+		foundGrayActive = c ~= nil and math.abs(c[1] - 0.62) < 0.02 and math.abs(c[2] - 0.62) < 0.02 and math.abs(c[3] - 0.62) < 0.02 and ch._icon._desat == true
+	end
+end
+expect(foundGrayActive == true, "Gray active quest displays entire title in WoW gray (NOT hardcoded green) and desaturates icon")
+
+-- For a Level 7 player, Lv 7 active quest 1003 displays in exact WoW yellow (normal difficulty)
+UnitLevel = function() return 7 end
+GetQuestDifficultyColor = function(lvl)
+	if lvl == 7 then return { r = 1.0, g = 1.0, b = 0.0 } end
+	return { r = 0.5, g = 0.5, b = 0.5 }
+end
+nsC.UI.refreshAll()
+local foundYellowActive = false
+for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+	if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest.id == 1003 then
+		local c = ch._name._textColor
+		foundYellowActive = c ~= nil and c[1] > 0.95 and c[2] > 0.95 and c[3] < 0.05 and ch._icon._desat == false
+	end
+end
+expect(foundYellowActive == true, "Level-appropriate active quest displays in exact Blizzard GetQuestDifficultyColor (yellow) with bright icon")
+UnitLevel, GetQuestDifficultyColor = origUnitLevel, origGetDiff
 
 print("SIM DONE")

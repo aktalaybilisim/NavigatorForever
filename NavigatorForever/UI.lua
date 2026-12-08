@@ -1940,7 +1940,7 @@ local function acquireListRow(idx, parent)
 			local det = Core.getQuestDetails(q.id, it.mapID)
 			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 			GameTooltip:ClearLines()
-			GameTooltip:AddLine(T(it.plainName), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+			GameTooltip:AddLine(T(it.plainName), it.diffR or C_TITLE[1], it.diffG or C_TITLE[2], it.diffB or C_TITLE[3])
 
 			local stText
 			if q.status == "active" then
@@ -2054,7 +2054,7 @@ local function acquireListRow(idx, parent)
 		elseif it.kind == "zone" and GameTooltip then
 			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 			GameTooltip:ClearLines()
-			GameTooltip:AddLine(T(it.plainName), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+			GameTooltip:AddLine(T(it.plainName), it.diffR or C_TITLE[1], it.diffG or C_TITLE[2], it.diffB or C_TITLE[3])
 			GameTooltip:AddLine(T(L("Sol tık: Bölge haritasını aç", "Left-click: Open zone map")), 0.75, 0.88, 1.0)
 			GameTooltip:Show()
 		end
@@ -2146,6 +2146,28 @@ function H.getQuestGreenRange()
 		if gr and gr > 0 then return gr end
 	end
 	return nil
+end
+
+-- Matches Blizzard's own Quest Log difficulty color for a quest level (Gray / Green / Yellow / Orange / Red)
+function H.getQuestDifficultyColor(questLvl)
+	if type(questLvl) ~= "number" or questLvl <= 0 then
+		return C_TITLE[1], C_TITLE[2], C_TITLE[3], false
+	end
+	local pLvl = Core.getPlayerLevel()
+	local gr = H.getQuestGreenRange()
+	local isGray = Explore.isLowLevelQuest(questLvl, pLvl, gr)
+	if GetQuestDifficultyColor then
+		local ok, c = pcall(GetQuestDifficultyColor, questLvl)
+		if ok and type(c) == "table" and type(c.r) == "number" and type(c.g) == "number" and type(c.b) == "number"
+			and not ns.isSecret(c.r) and not ns.isSecret(c.g) and not ns.isSecret(c.b) then
+			if c.r <= 0.55 and c.g <= 0.55 and c.b <= 0.55 then
+				return 0.62, 0.62, 0.62, true
+			end
+			return c.r, c.g, c.b, false
+		end
+	end
+	local r, g, b = Explore.questDifficultyColor(questLvl, pLvl, gr)
+	return r, g, b, isGray
 end
 
 function H.layoutSubArea(tall)
@@ -2248,24 +2270,20 @@ local function refreshQuestsList(mapID, qSum)
 						else
 							tag = L("Alınabilir", "Available")
 						end
-						local lvlPrefix = ""
-						if q.level and q.level > 0 then
-							local lr, lg, lb
-							if isLow then
-								lr, lg, lb = 0.62, 0.62, 0.62
-							else
-								lr, lg, lb = Explore.levelColor(q.level, q.level, pLvl)
-							end
-							lvlPrefix = rgbHex(lr, lg, lb) .. "[" .. tostring(q.level) .. "]|r "
-						end
+						local qr, qg, qb, isGray = H.getQuestDifficultyColor(q.level)
+						local lvlPrefix = (q.level and q.level > 0) and ("[" .. tostring(q.level) .. "] ") or ""
 						items[#items + 1] = {
 							kind = "quest",
 							mapID = mapID,
 							quest = q,
 							display = lvlPrefix .. T(q.name),
-							plainName = ((q.level and q.level > 0) and ("[" .. tostring(q.level) .. "] ") or "") .. q.name,
+							plainName = lvlPrefix .. q.name,
 							sub = formatQuestSubtitle(q),
 							right = tag,
+							diffR = qr,
+							diffG = qg,
+							diffB = qb,
+							isGray = isGray,
 						}
 					end
 				end
@@ -2352,12 +2370,21 @@ local function refreshQuestsList(mapID, qSum)
 		if row._icon.SetTexCoord then row._icon:SetTexCoord(0, 1, 0, 1) end
 		if it.kind == "quest" then
 			local st = it.quest.status
+			local qr = it.diffR or C_TITLE[1]
+			local qg = it.diffG or C_TITLE[2]
+			local qb = it.diffB or C_TITLE[3]
 			if st == "available" then
 				row._icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
-				if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
-				row._icon:SetVertexColor(1, 1, 1, 1)
-				row._name:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
-				if it.quest.isChainStart then
+				if row._icon.SetDesaturated then row._icon:SetDesaturated(it.isGray == true) end
+				if it.isGray then
+					row._icon:SetVertexColor(0.68, 0.68, 0.68, 0.85)
+				else
+					row._icon:SetVertexColor(1, 1, 1, 1)
+				end
+				row._name:SetTextColor(qr, qg, qb)
+				if it.isGray then
+					row._right:SetTextColor(0.58, 0.56, 0.54)
+				elseif it.quest.isChainStart then
 					row._right:SetTextColor(1.0, 0.85, 0.36)
 				elseif it.quest.isChain then
 					row._right:SetTextColor(0.80, 0.88, 0.48)
@@ -2366,15 +2393,19 @@ local function refreshQuestsList(mapID, qSum)
 				end
 			elseif st == "active" then
 				row._icon:SetTexture("Interface\\GossipFrame\\ActiveQuestIcon")
-				if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
-				row._icon:SetVertexColor(1, 1, 1, 1)
-				row._name:SetTextColor(0.45, 0.88, 0.45)
+				if row._icon.SetDesaturated then row._icon:SetDesaturated(it.isGray == true) end
+				if it.isGray then
+					row._icon:SetVertexColor(0.72, 0.72, 0.72, 0.90)
+				else
+					row._icon:SetVertexColor(1, 1, 1, 1)
+				end
+				row._name:SetTextColor(qr, qg, qb)
 				row._right:SetTextColor(0.68, 0.84, 0.92)
 			else
 				row._icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
 				if row._icon.SetDesaturated then row._icon:SetDesaturated(true) end
 				row._icon:SetVertexColor(0.65, 0.62, 0.58, 0.58)
-				row._name:SetTextColor(0.62, 0.58, 0.52)
+				row._name:SetTextColor(qr, qg, qb)
 				row._right:SetTextColor(0.55, 0.51, 0.46)
 			end
 		else
@@ -2728,25 +2759,30 @@ local function refreshQuestDetailContent()
 	end
 
 	-- Icon + Title + Level/Status meta
+	local qr, qg, qb, isGray = H.getQuestDifficultyColor(qLvl)
 	if det and det.done then
 		d._icon:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+		if d._icon.SetDesaturated then d._icon:SetDesaturated(false) end
 		d._icon:SetVertexColor(GREEN_RGB[1], GREEN_RGB[2], GREEN_RGB[3], 1)
 	elseif isLocked then
 		d._icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+		if d._icon.SetDesaturated then d._icon:SetDesaturated(true) end
 		d._icon:SetVertexColor(0.68, 0.64, 0.56, 0.90)
 	elseif det and det.active then
 		d._icon:SetTexture("Interface\\GossipFrame\\ActiveQuestIcon")
-		d._icon:SetVertexColor(1, 1, 1, 1)
+		if d._icon.SetDesaturated then d._icon:SetDesaturated(isGray == true) end
+		d._icon:SetVertexColor(isGray and 0.72 or 1, isGray and 0.72 or 1, isGray and 0.72 or 1, 1)
 	else
 		d._icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
-		d._icon:SetVertexColor(1, 1, 1, 1)
+		if d._icon.SetDesaturated then d._icon:SetDesaturated(isGray == true) end
+		d._icon:SetVertexColor(isGray and 0.68 or 1, isGray and 0.68 or 1, isGray and 0.68 or 1, 1)
 	end
 	d._title:SetText(T(qName))
+	d._title:SetTextColor(qr, qg, qb)
 
 	local meta = {}
 	if qLvl and qLvl > 0 then
-		local r, g, b = Explore.levelColor(qLvl, qLvl, pLvl)
-		meta[#meta + 1] = rgbHex(r, g, b) .. T(L("Seviye ", "Level ") .. tostring(qLvl)) .. "|r"
+		meta[#meta + 1] = rgbHex(qr, qg, qb) .. T(L("Seviye ", "Level ") .. tostring(qLvl)) .. "|r"
 	end
 	if reqLvl and reqLvl > 0 then
 		meta[#meta + 1] = "|cffcbb998" .. T(L("Min ", "Min ") .. tostring(reqLvl)) .. "|r"
@@ -2941,7 +2977,9 @@ local function refreshQuestDetailContent()
 			r:SetPoint("TOPLEFT", d, "TOPLEFT", 2, y)
 			r:SetPoint("TOPRIGHT", d, "TOPRIGHT", -2, y)
 			local lp = (ci.level and ci.level > 0) and ("[" .. tostring(ci.level) .. "] ") or ""
-			r._lbl:SetText(T(ci.prefix .. lp .. (ci.name or ("#" .. tostring(ci.id)))))
+			local cr, cg, cb = H.getQuestDifficultyColor(ci.level)
+			r._lbl:SetText(T(ci.prefix) .. rgbHex(cr, cg, cb) .. T(lp .. (ci.name or ("#" .. tostring(ci.id)))) .. "|r")
+			r._lbl:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
 			r._tg:SetText(T(ci.tag))
 			r._tg:SetTextColor(ci.tagColor[1], ci.tagColor[2], ci.tagColor[3])
 			r:Show()

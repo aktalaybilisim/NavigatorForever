@@ -154,5 +154,19 @@ if barrensFl then
 end
 case(foundRatchet, true, "Ratchet flight master sits cleanly on The Barrens (63, 37)")
 
+-- 9. Exact WoW quest difficulty colors (Level 46 player, greenRange 9: <=37 gray, 38-43 green, 44-48 yellow, 49-50 orange, 51+ red)
+local gr1, gg1, gb1 = E.questDifficultyColor(31, 46, 9)
+case(math.abs(gr1 - 0.62) < 0.01 and math.abs(gg1 - 0.62) < 0.01 and math.abs(gb1 - 0.62) < 0.01, true, "questDifficultyColor Lv 31 for Lv 46 is gray")
+local gr2, gg2, gb2 = E.questDifficultyColor(37, 46, 9)
+case(math.abs(gr2 - 0.62) < 0.01 and math.abs(gg2 - 0.62) < 0.01 and math.abs(gb2 - 0.62) < 0.01, true, "questDifficultyColor Lv 37 (boundary) for Lv 46 is gray")
+local gr3, gg3, gb3 = E.questDifficultyColor(41, 46, 9)
+case(gg3 > gr3 and gg3 > gb3, true, "questDifficultyColor Lv 41 for Lv 46 is green")
+local gr4, gg4, gb4 = E.questDifficultyColor(45, 46, 9)
+case(gr4 > 0.9 and gg4 > 0.8 and gb4 < 0.3, true, "questDifficultyColor Lv 45 for Lv 46 is yellow")
+local gr5, gg5, gb5 = E.questDifficultyColor(50, 46, 9)
+case(gr5 > 0.9 and gg5 >= 0.45 and gg5 <= 0.60 and gb5 < 0.35, true, "questDifficultyColor Lv 50 for Lv 46 is orange")
+local gr6, gg6, gb6 = E.questDifficultyColor(52, 46, 9)
+case(gr6 > 0.9 and gg6 < 0.3 and gb6 < 0.3, true, "questDifficultyColor Lv 52 for Lv 46 is red")
+
 print(bad == 0 and "ALL UNIT CASES PASS" or (bad .. " UNIT CASE(S) FAILED"))
 if bad > 0 then error("unit cases failed") end

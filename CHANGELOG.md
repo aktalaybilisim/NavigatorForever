@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Quest names in the game's difficulty colours:** in the Quests tab, its tooltips, the quest detail title and the chain list, quest names now use the same grey, green, yellow, orange and red as Blizzard's Quest Log, active quests included (they used to be always green). A quest that is too low for you also gets a grey icon.
+
 ## 0.3.2
 
 - **Quick show/hide for discovery pins on the Zone Info Plaque:** click the discovery icon and count (`16/26 (62%)`, or `Azeroth:` on a continent map) right on the bottom-right bronze plaque without opening Settings — **Left-click** shows discovery pins on the World Map and Minimap, **Right-click** hides them. When hidden, the icon and count dim on the plaque so the state is visible at a glance, and the Settings checkbox stays in sync.

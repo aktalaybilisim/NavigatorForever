@@ -319,6 +319,31 @@ function Explore.isLowLevelQuest(questLvl, playerLvl, greenRange)
 	return questLvl <= (pl - gr)
 end
 
+-- Exact WoW quest difficulty color RGB (matches Blizzard's GetQuestDifficultyColor):
+--   >= pl + 5          -> red    (impossible)
+--   >= pl + 3          -> orange (very difficult)
+--   >= pl - 2          -> yellow (normal)
+--   >  pl - greenRange -> green  (easy)
+--   <= pl - greenRange -> gray   (trivial / low-level)
+function Explore.questDifficultyColor(questLvl, playerLvl, greenRange)
+	if type(questLvl) ~= "number" or questLvl <= 0 then
+		return 1.00, 0.82, 0.00
+	end
+	local pl = playerLvl or 60
+	local diff = questLvl - pl
+	if diff >= 5 then
+		return 1.00, 0.18, 0.18
+	elseif diff >= 3 then
+		return 1.00, 0.50, 0.25
+	elseif diff >= -2 then
+		return 1.00, 0.88, 0.10
+	elseif not Explore.isLowLevelQuest(questLvl, pl, greenRange) then
+		return 0.25, 0.80, 0.25
+	else
+		return 0.62, 0.62, 0.62
+	end
+end
+
 -- Difficulty color RGB for a zone or dungeon level range relative to player level.
 function Explore.levelColor(minLvl, maxLvl, playerLvl)
 	if not minLvl or not maxLvl then return 0.9, 0.85, 0.65 end
