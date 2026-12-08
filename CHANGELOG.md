@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Quest names in the game's difficulty colours:** in the Quests tab, its tooltips, the quest detail title and the chain list, quest names now use the same grey, green, yellow, orange and red as Blizzard's Quest Log, active quests included (they used to be always green). A quest that is too low for you also gets a grey icon.
+- **Quest names in the game's difficulty colours:** in the Quests tab, its tooltips, the quest detail title and the chain list, quest names now use the same grey, green, yellow, orange and red as Blizzard's Quest Log, active quests included (they used to be always green). A quest that is too low for you also gets a grey icon. Locked quests keep a dim name, with only their level in the difficulty colour.
 
 ## 0.3.2
 

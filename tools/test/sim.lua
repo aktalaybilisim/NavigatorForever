@@ -1409,6 +1409,17 @@ for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
 	end
 end
 expect(foundYellowActive == true, "Level-appropriate active quest displays in exact Blizzard GetQuestDifficultyColor (yellow) with bright icon")
+
+-- A locked quest (1004, prerequisite missing) keeps a dim name; only its [level] is in the difficulty colour
+local lockedDim = false
+for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+	if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest.id == 1004 then
+		local c = ch._name._textColor
+		lockedDim = c ~= nil and math.abs(c[1] - 0.62) < 0.01 and math.abs(c[2] - 0.58) < 0.01 and math.abs(c[3] - 0.52) < 0.01
+			and ch._item.display:find("^|cff%x%x%x%x%x%x%[5%] |r") ~= nil
+	end
+end
+expect(lockedDim == true, "Locked quest name stays dim; only its [level] shows the difficulty colour")
 UnitLevel, GetQuestDifficultyColor = origUnitLevel, origGetDiff
 
 print("SIM DONE")

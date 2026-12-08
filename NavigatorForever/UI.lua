@@ -2272,11 +2272,16 @@ local function refreshQuestsList(mapID, qSum)
 						end
 						local qr, qg, qb, isGray = H.getQuestDifficultyColor(q.level)
 						local lvlPrefix = (q.level and q.level > 0) and ("[" .. tostring(q.level) .. "] ") or ""
+						-- A locked quest keeps a dim name; only its level shows the difficulty colour
+						local display = lvlPrefix .. T(q.name)
+						if q.status == "locked" and lvlPrefix ~= "" then
+							display = rgbHex(qr, qg, qb) .. lvlPrefix .. "|r" .. T(q.name)
+						end
 						items[#items + 1] = {
 							kind = "quest",
 							mapID = mapID,
 							quest = q,
-							display = lvlPrefix .. T(q.name),
+							display = display,
 							plainName = lvlPrefix .. q.name,
 							sub = formatQuestSubtitle(q),
 							right = tag,
@@ -2405,7 +2410,7 @@ local function refreshQuestsList(mapID, qSum)
 				row._icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
 				if row._icon.SetDesaturated then row._icon:SetDesaturated(true) end
 				row._icon:SetVertexColor(0.65, 0.62, 0.58, 0.58)
-				row._name:SetTextColor(qr, qg, qb)
+				row._name:SetTextColor(0.62, 0.58, 0.52)
 				row._right:SetTextColor(0.55, 0.51, 0.46)
 			end
 		else
