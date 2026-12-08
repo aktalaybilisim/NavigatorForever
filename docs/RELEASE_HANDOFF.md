@@ -99,7 +99,7 @@ Use the `## 0.3.3` section of `CHANGELOG.md` verbatim as the CurseForge file cha
 awk '/^## 0.3.3/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.3.md
 ```
 
-For `0.3.2`, also update the CurseForge Description tab from `docs/curseforge.md` and upload the new screenshot (`media/shot_discovery_toggle.png`) to CurseForge Media.
+For `0.3.3` the CurseForge Description tab was updated from `docs/curseforge.md` (Quests tab line: difficulty colours); 0.3.0 to 0.3.2 are approved there.
 
 ---
 
