@@ -99,7 +99,7 @@ Use the `## 0.3.5` section of `CHANGELOG.md` verbatim as the CurseForge file cha
 awk '/^## 0.3.5/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.5.md
 ```
 
-For `0.3.5`, also update the CurseForge Description tab from `docs/curseforge.md` (Shift-click on the World Map instead of right-click, and Dungeon Journal from dungeon entrances, in English and Turkish); 0.3.0 to 0.3.4 are approved there.
+For `0.3.5` the CurseForge Description tab was updated from `docs/curseforge.md` (Shift-click on the World Map instead of right-click, Dungeon Journal from dungeon entrances, and the Buy Me a Coffee line, in English and Turkish); 0.3.0 to 0.3.4 are approved there. The project's Donation Method setting is still "No donation method" (CurseForge offers BuyMeACoffee there).
 
 ---
 
