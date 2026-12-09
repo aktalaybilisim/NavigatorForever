@@ -99,7 +99,7 @@ Use the `## 0.3.4` section of `CHANGELOG.md` verbatim as the CurseForge file cha
 awk '/^## 0.3.4/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.4.md
 ```
 
-For `0.3.4`, also update the CurseForge Description tab from `docs/curseforge.md` (Quests tab line: the list opens on your active quests, in English and Turkish).
+For `0.3.4` the CurseForge Description tab was updated from `docs/curseforge.md` (Quests tab line: the list opens on your active quests, in English and Turkish); 0.3.0 to 0.3.3 are approved there.
 
 ---
 
