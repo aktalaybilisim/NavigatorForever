@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.5
+
+- **Shift-click on the World Map instead of right-click:** Shift-click a quest turn-in (`?`), an objective (`...`), a blue quest area or a point of interest drawn by the game, and the 3D arrow points there while the game's map pin marks the spot (on the game's quest icons this replaces its own Shift-click, which untracked the quest). Right-click is the game's again: it zooms out and no longer mixes with the map pin. A pin placed with Ctrl+Click is the arrow's target, and Ctrl+Click on the pin removes both. Questie's own map icons keep their Shift-click (Questie hides a quest with it), and with the chat input open Shift-click still links the quest in chat. The Settings box is now `Shift-Click Map Quests to Navigate`.
+- **Dungeon Journal from the map:** on WoW Forever, when the Dungeon Journal addon is loaded, Shift-clicking a dungeon entrance on the World Map or the Minimap opens that dungeon's page in Dungeon Journal, and the entrance tooltip says so. Raid entrances, and all entrances without Dungeon Journal, still get a waypoint. Neither Forever nor Classic Era has dungeon maps of its own, so Navigator Forever cannot open one itself.
+
 ## 0.3.4
 
 - **The Quests tab opens on your active quests:** each time you open the World Map, the list starts on `Active`, the quests from your Quest Log in that zone, instead of `All`. In a zone where you have none it starts on `Avail`. A filter you pick stays until you close the map.

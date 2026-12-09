@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Version 0.3.4 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
+Version 0.3.5 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
 
 Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that name, so from 0.3.0 the folder is `NavigatorForever` and the command is `/nf`.
 
@@ -40,11 +40,12 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 
 <p align="center"><img src="media/shot_quest_detail.png" width="49%" alt="In-panel quest detail with summary, rewards and chain"> <img src="media/shot_chains.png" width="49%" alt="Chain filter: locked quests and what they require"></p>
 
-### 3. Taint-Free World Map Right-Click Navigation
+### 3. Taint-Free World Map Shift-Click Navigation
 - Uses Blizzard's official `AddCanvasClickHandler` and `AddGlobalPinMouseActionHandler`:
-  - **Right-click** any Blizzard Quest Turn-in (`?`), Active Objective (`...`), Blue Quest Objective Area Blob (`QuestBlobPinTemplate`), Questie World Map icon (`!`, `?`, mob/loot/object), or native Blizzard POI to point the 3D Navigation Arrow without zooming out.
-  - **Right-click empty map terrain** still zooms out normally.
-  - Automatically syncs user-placed Blizzard map pins (`USER_WAYPOINT_UPDATED`) across `/reload`.
+  - **Shift-click** a Blizzard Quest Turn-in (`?`), Active Objective (`...`), Blue Quest Objective Area Blob (`QuestBlobPinTemplate`) or native Blizzard POI to point the 3D Navigation Arrow there; the game's map pin marks the spot. Right-click is left to the game (it zooms out).
+  - **Questie's map icons** keep their own Shift-click (Questie hides a quest with it); use the Quests tab for those quests. With the chat input open, Shift-click links the quest in chat as usual.
+  - **Dungeon Journal:** on WoW Forever, when the Dungeon Journal addon is loaded, Shift-clicking a dungeon entrance opens that dungeon's page in Dungeon Journal (raid entrances still get the arrow). Neither Forever nor Classic Era has dungeon maps of its own, so Navigator Forever cannot open one itself.
+  - **The game's map pin is the Navigator's target:** a pin placed with Ctrl+Click becomes the arrow's target, and Ctrl+Click on the pin removes both. It stays across `/reload` (`USER_WAYPOINT_UPDATED`).
 
 ### 4. Exploration Discovery Points & Authentic Fog of War
 - Official DB2-verified subzone discovery coordinates for **all 45 WoW Forever zones** (including **Zephras Isle**, **Riverglades**, **Shen'dralas**, and **Mount Hyjal**) and **all 41 Classic Era zones**.
@@ -75,7 +76,7 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 - **Auto-Clear on Arrival (`autoClearOnArrival = true`):** Reaching within ~18 yards of a normal destination automatically clears both the 3D Navigation Arrow and Blizzard's User Waypoint + SuperTrack pin (includes a near-start guard so clicking a nearby NPC never insta-clears, while preserving discovery & corpse behavior).
 - **Combat Auto-Hide & Secret-Value Safety (`hideHudInCombat = true`):** Hides the 3D Navigation HUD cleanly during combat and restores it immediately afterward without clearing your target; all `OnUpdate` and unit/map reads guard WoW Forever 12.x engine secret values (`issecretvalue`).
 - **Automatic Corpse Tracking (`trackCorpse = true`):** Automatically points a crimson arrow to your corpse on death (with cross-zone continent bearing fallback) and restores your previous waypoint upon resurrection.
-- **TomTom:** when TomTom is loaded, Navigator Forever asks once whether its own 3D compass or TomTom's arrow should show the way. With TomTom, every target (quests, discovery points, professions, dungeons, flights, map right-click, `/nf way`, corpse) becomes one TomTom waypoint and the compass stays hidden. Change it in Settings (`Use TomTom Arrow Instead of Compass`) or with `/nf arrow`.
+- **TomTom:** when TomTom is loaded, Navigator Forever asks once whether its own 3D compass or TomTom's arrow should show the way. With TomTom, every target (quests, discovery points, professions, dungeons, flights, map Shift-click, `/nf way`, corpse) becomes one TomTom waypoint and the compass stays hidden. Change it in Settings (`Use TomTom Arrow Instead of Compass`) or with `/nf arrow`.
 
 <p align="center"><img src="media/shot_corpse_3d.png" alt="Live in-game true-3D navigation arrow pointing to your corpse with distance and ETA"> <img src="media/arrows_3d_showcase.png" width="440" alt="All 8 true-3D perspective navigation arrow styles across 5 angles"></p>
 
@@ -92,7 +93,7 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 ### 9. Settings Tab: Turn Every Feature On or Off
 Everything above can be switched on or off in the **Settings** tab (gear button or `/nf settings`), which has its own search box:
 - **Exploration & Fog of War:** discovery pins, 4 discovery icon styles (`Compass`, `Spyglass`, `Cyan`, `Gold`), also show explored points, highlight area on hover, Auto-Next Explorer Tour, reveal unexplored fog, tint unexplored areas (`Blue`, `Sepia`, `Dark`, `Gold`, `None`).
-- **Map & Compass:** open the panel with the World Map, hide low-level quests, Zone Info Plaque, profession NPCs, only my learned professions, opposite-faction profession NPCs, Minimap pins, dungeon & raid entrances, 3D Navigation HUD + 9 selectable arrow styles (8 true-3D + Compass), use TomTom arrow instead of compass (when TomTom is loaded), hide it in combat, auto-clear on arrival, right-click map navigation, corpse tracking.
+- **Map & Compass:** open the panel with the World Map, hide low-level quests, Zone Info Plaque, profession NPCs, only my learned professions, opposite-faction profession NPCs, Minimap pins, dungeon & raid entrances, 3D Navigation HUD + 9 selectable arrow styles (8 true-3D + Compass), use TomTom arrow instead of compass (when TomTom is loaded), hide it in combat, auto-clear on arrival, Shift-click map navigation, corpse tracking.
 - **Appearance & Tools:** map scale and Zone Info Plaque size (`70%–140%`) with reset, language (`EN / TR`), real Turkish letters or ASCII, and a status report in chat.
 
 <p align="center"><img src="media/shot_settings.png" width="74%" alt="Settings tab"> <img src="media/shot_settings_2.png" width="22%" alt="Settings tab, compass and appearance options"></p>
@@ -110,9 +111,11 @@ Everything above can be switched on or off in the **Settings** tab (gear button 
 | **Navigator Forever map button** | Left-click / Right-click | Switch between Navigator Forever and Blizzard's original Quest Log / Guide to nearest discovery point |
 | **Quest row (Active)** | Left-click / Right-click | Open Blizzard Quest Details (`< Back` returns here) / Set 3D Arrow |
 | **Quest row (Available/Locked)** | Left-click / Right-click | Open native in-panel Quest Details / Set 3D Arrow to Giver or Chain Starter |
-| **World Map quest/blob/POI** | Right-click | Point 3D Navigation Arrow without zooming out (empty terrain still zooms out) |
+| **World Map quest/blob/POI** | Shift-click | Point 3D Navigation Arrow (right-click still zooms out) |
 | **Discovery pin (Map/Minimap)** | Left-click / Right-click | Set waypoint / Nearest or clear active waypoint |
 | **Profession / Dungeon / Flight pin** | Left-click or Right-click | Point 3D Navigation Arrow & Blizzard waypoint |
+| **Dungeon entrance, with Dungeon Journal loaded (Forever)** | Shift-click | Open that dungeon's page in Dungeon Journal |
+| **Map pin** | Ctrl+Click / Ctrl+Click on the pin | Place it (the arrow points there) / Remove it and the arrow |
 | **3D Compass HUD** | Left-click / Shift+Click / Right-click / Alt+Drag | Open target map / Nearest discovery / Clear waypoint / Move HUD |
 | **Zone Info Plaque** | Left-click / Right-click / Drag | Toggle panel / Nearest discovery / Move plaque |
 | **Plaque Discovery icon (`16/26`)** | Left-click / Right-click | Show discovery points / Hide discovery points (dims when hidden) |
@@ -142,7 +145,7 @@ Everything above can be switched on or off in the **Settings** tab (gear button 
 
 ## Installation
 
-1. Download the latest `NavigatorForever-0.3.4.zip` release (or install via CurseForge).
+1. Download the latest `NavigatorForever-0.3.5.zip` release (or install via CurseForge).
 2. Extract the `NavigatorForever` folder into your client's `Interface\AddOns\` directory:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`
@@ -165,9 +168,14 @@ npm install   # first time only
 npm test
 npm run globals
 
-# Package CurseForge / GitHub release zip (.release/NavigatorForever-0.3.4.zip)
+# Package CurseForge / GitHub release zip (.release/NavigatorForever-0.3.5.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
+
+## Support
+
+Navigator Forever is free. If it helps you, you can support its development on
+[Buy Me a Coffee](https://buymeacoffee.com/plusworks).
 
 ## License
 

@@ -1352,6 +1352,36 @@ function Core.checkWaypointArrival(pMap, px, py)
 	return true
 end
 
+local function journalNameKey(s)
+	s = s:lower():gsub("^the%s+", "")
+	return (s:gsub("[^%a%d]", ""))
+end
+
+-- The "/dj" key for a dungeon entrance name, when Dungeon Journal is loaded and knows that dungeon
+function Core.getDungeonJournalKey(name)
+	if type(name) ~= "string" or ns.isSecret(name) then return nil end
+	local cmd = SlashCmdList and SlashCmdList.FOREVERDUNGEONJOURNAL
+	local keys = ns.DUNGEON_JOURNAL_KEYS
+	if type(cmd) ~= "function" or not keys then return nil end
+	-- "Stratholme (Main Gate)" first as written, then "Blackrock Mountain (BRD / ...)" without the brackets
+	return keys[journalNameKey(name)] or keys[journalNameKey((name:gsub("%b()", "")))]
+end
+
+function Core.openDungeonJournal(name)
+	local key = Core.getDungeonJournalKey(name)
+	if not key then return false end
+	local cmd = SlashCmdList.FOREVERDUNGEONJOURNAL
+	-- Run once the click is over, outside Blizzard's map click handlers
+	local run = function()
+		local ok, err = pcall(cmd, key)
+		if not ok then
+			Core.print(L("Dungeon Journal açılamadı: ", "Could not open Dungeon Journal: ") .. tostring(err))
+		end
+	end
+	if C_Timer and C_Timer.After then C_Timer.After(0, run) else run() end
+	return true
+end
+
 function Core.setWaypoint(mapID, nx, ny, label, overlayKey, silent)
 	if not mapID or not nx or not ny then return false end
 	local cleanLabel = label or Core.getMapName(mapID)

@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Sürüm 0.3.4 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.3.5 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 0.2.3'e kadar adı **Map Forever** idi. CurseForge'da bu adı başka bir eklenti kullandığı için 0.3.0'dan itibaren klasör `NavigatorForever`, komut `/nf`.
 
@@ -40,10 +40,11 @@ Sürüm 0.3.4 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 
 <p align="center"><img src="media/shot_quest_detail.png" width="49%" alt="Panel içi görev detayı: özet, ödüller ve zincir"> <img src="media/shot_chains.png" width="49%" alt="Zincir filtresi: kilitli görevler ve gerektirdikleri"></p>
 
-### 3. Haritada Görevlere Sağ Tık Navigasyon (Taint-Free)
-- Haritada Blizzard görev teslimi (`?`), aktif hedef (`...`), mavi görev alanı (`QuestBlob`), Questie görev/mob ikonları veya zindan/uçuş noktalarına **sağ tıklayınca** harita uzaklaşmadan 3D Navigasyon Oku o noktaya döner.
-- Boş araziye sağ tıklama Blizzard'ın normal uzaklaştırma (zoom-out) işlevini bozmaz.
-- Kullanıcının haritaya koyduğu Blizzard pinleri (`USER_WAYPOINT_UPDATED`) otomatik olarak 3D okla senkronize olur ve `/reload` sonrası korunur.
+### 3. Haritada Shift+Tık ile Navigasyon (Taint-Free)
+- Haritada oyunun görev teslimi (`?`), aktif hedef (`...`), mavi görev alanı (`QuestBlob`) ya da zindan/uçuş noktalarına **Shift+Tık** yapınca 3D Navigasyon Oku o noktaya döner, oyunun harita pini de yeri işaretler. Sağ tık oyunundur (haritayı uzaklaştırır).
+- **Questie'nin harita ikonlarında** Shift+Tık Questie'ye aittir (görevi gizler); o görevler için Görevler sekmesini kullanın. Sohbet satırı açıkken Shift+Tık her zamanki gibi görevi sohbete bağlar.
+- **Dungeon Journal:** WoW Forever'da Dungeon Journal eklentisi yüklüyse zindan girişine Shift+Tık o zindanın Dungeon Journal sayfasını açar (raid girişlerinde yine 3D ok konur). Ne Forever'da ne Classic Era'da oyunun kendi zindan haritaları var; bu yüzden Navigator Forever kendisi zindan haritası açamaz.
+- **Oyunun harita pini Navigator'ın hedefidir:** Ctrl+Tık ile konan pini 3D ok izler; pine Ctrl+Tık pini de oku da kaldırır. `/reload` sonrası korunur (`USER_WAYPOINT_UPDATED`).
 
 ### 4. Harita Açma (Keşif) Noktaları & Doğal Harita Sisi
 - Resmi DB2 verileriyle doğrulanmış **45 WoW Forever bölgesi** (**Zephras Isle**, **Riverglades**, **Shen'dralas**, **Mount Hyjal** dahil) ve **41 Classic Era bölgesi**.
@@ -74,7 +75,7 @@ Sürüm 0.3.4 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 - **Hedefe Gelince Otomatik Kaldırma (`autoClearOnArrival = true`):** Hedefe ~18 yard yaklaşınca hem 3D ok hem de Blizzard harita/minimap pini otomatik temizlenir (dibinde durduğun NPC'ye tıkladığında anında kaybolmama korumasıyla).
 - **Savaşta Otomatik Gizleme (`hideHudInCombat = true`):** Savaşta 3D oku gizler, savaş bitince hedefi kaybetmeden geri getirir; WoW Forever 12.x gizli (secret) değerlerine karşı korumalıdır.
 - **Otomatik Ceset Takibi (`trackCorpse = true`):** Ölünce kızıl pusula okuyla cesedini gösterir (kıta içi bölgeler arası dahil), canlanınca eski hedefine geri döner.
-- **TomTom:** TomTom yüklüyse Navigator Forever bir kez sorar: yolu kendi 3D pusulası mı göstersin, TomTom'un oku mu? TomTom seçilince her hedef (görevler, keşif noktaları, meslekler, zindanlar, uçuşlar, harita sağ tık, `/nf way`, ceset) tek bir TomTom hedefi olur ve pusula gizli kalır. Ayarlar'dan (`Pusula Yerine TomTom Okunu Kullan`) ya da `/nf ok` ile değiştirilir.
+- **TomTom:** TomTom yüklüyse Navigator Forever bir kez sorar: yolu kendi 3D pusulası mı göstersin, TomTom'un oku mu? TomTom seçilince her hedef (görevler, keşif noktaları, meslekler, zindanlar, uçuşlar, harita Shift+Tık, `/nf way`, ceset) tek bir TomTom hedefi olur ve pusula gizli kalır. Ayarlar'dan (`Pusula Yerine TomTom Okunu Kullan`) ya da `/nf ok` ile değiştirilir.
 
 <p align="center"><img src="media/shot_corpse_3d.png" alt="Oyun içi gerçek 3D navigasyon oku ile ceset takibi, mesafe ve ETA"> <img src="media/arrows_3d_showcase.png" width="440" alt="8 farklı gerçek 3D perspektifli navigasyon oku stili"></p>
 
@@ -86,7 +87,7 @@ Sürüm 0.3.4 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 ### 9. Ayarlar Sekmesi: Her Özelliği Aç veya Kapat
 Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) açılıp kapatılabilir; sekmenin kendi arama kutusu vardır:
 - **Keşif ve Harita Sisi:** keşif pinleri, 4 keşif ikonu (*Pusula*, *Dürbün*, *Mavi*, *Altın*), keşfedilmiş noktaları da göster, üzerine gelince alanı vurgula, Otomatik Keşif Turu, keşfedilmemiş sisi kaldır, keşfedilmemiş alanları renklendir (*Mavi*, *Sepya*, *Koyu*, *Altın*, *Doğal*).
-- **Harita ve Pusula:** paneli haritayla birlikte aç, düşük seviye görevleri gizle, Bölge Bilgi Çubuğu, meslek NPC'leri, yalnızca öğrendiğim meslekler, karşı fraksiyonun meslek NPC'leri, Minimap pinleri, zindan ve raid girişleri, 3D Navigasyon oku + 9 seçilebilir ok stili (8 tam 3D + Pusula), pusula yerine TomTom okunu kullan (TomTom yüklüyse), savaşta gizle, varışta otomatik temizle, haritada sağ tık navigasyonu, ceset takibi.
+- **Harita ve Pusula:** paneli haritayla birlikte aç, düşük seviye görevleri gizle, Bölge Bilgi Çubuğu, meslek NPC'leri, yalnızca öğrendiğim meslekler, karşı fraksiyonun meslek NPC'leri, Minimap pinleri, zindan ve raid girişleri, 3D Navigasyon oku + 9 seçilebilir ok stili (8 tam 3D + Pusula), pusula yerine TomTom okunu kullan (TomTom yüklüyse), savaşta gizle, varışta otomatik temizle, haritada Shift+Tık navigasyonu, ceset takibi.
 - **Görünüm ve Araçlar:** harita ölçeği ve Bilgi Çubuğu boyutu (`%70–%140`) ile sıfırlama, dil (`TR / EN`), gerçek Türkçe harfler veya ASCII ve sohbete durum raporu.
 
 <p align="center"><img src="media/shot_settings.png" width="74%" alt="Ayarlar sekmesi"> <img src="media/shot_settings_2.png" width="22%" alt="Ayarlar sekmesi, pusula ve görünüm seçenekleri"></p>
@@ -103,9 +104,11 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 | **Navigator Forever harita butonu** | Sol tık / Sağ tık | Navigator Forever ile Blizzard'ın orijinal Görev Günlüğü arasında geçiş / En yakın keşif noktasına yönlendir |
 | **Aktif görev satırı** | Sol tık / Sağ tık | Blizzard Görev Detayı (`< Back` geri döner) / 3D ok koy |
 | **Alınabilir / Ön görev satırı** | Sol tık / Sağ tık | Panel içi Görev Detayı / Görev verene veya zincir başına 3D ok |
-| **Haritada görev / mavi alan / POI** | Sağ tık | Haritayı uzaklaştırmadan 3D ok koy (boş alan yine uzaklaştırır) |
+| **Haritada görev / mavi alan / POI** | Shift+Tık | 3D ok koy (sağ tık yine uzaklaştırır) |
 | **Keşif pini (Harita / Minimap)** | Sol tık / Sağ tık | Waypoint koy / En yakın nokta veya hedefi temizle |
 | **Meslek / Zindan / Uçuş pini** | Sol veya Sağ tık | 3D ok ve harita pini koy |
+| **Zindan girişi, Dungeon Journal yüklüyse (Forever)** | Shift+Tık | O zindanın Dungeon Journal sayfasını aç |
+| **Harita pini** | Ctrl+Tık / Pine Ctrl+Tık | Koy (ok oraya döner) / Pini ve oku kaldır |
 | **3D Navigasyon Oku (HUD)** | Sol tık / Shift+Tık / Sağ tık / Alt+Sürükle | Hedef haritası / En yakın keşif / Temizle / Taşı |
 | **Bölge Bilgi Çubuğu** | Sol tık / Sağ tık / Sürükle | Paneli aç-kapa / En yakın keşif / Çubuğu taşı |
 | **Çubuktaki Keşif simgesi (`16/26`)** | Sol tık / Sağ tık | Keşif noktalarını göster / Keşif noktalarını gizle (gizliyken soluklaşır) |
@@ -138,7 +141,7 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 
 ## Kurulum
 
-1. Güncel `NavigatorForever-0.3.4.zip` dosyasını indir (veya CurseForge üzerinden kur).
+1. Güncel `NavigatorForever-0.3.5.zip` dosyasını indir (veya CurseForge üzerinden kur).
 2. `NavigatorForever` klasörünü oyun dizinindeki `Interface\AddOns\` içine çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`
@@ -146,6 +149,11 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 4. İsteğe bağlı: **Görevler** sekmesi için [Questie](https://www.curseforge.com/wow/addons/questie)'yi kur.
 
 Arayüz İngilizce başlar (Türkçe istemcide Türkçe). Türkçe için `/nf dil tr` yaz; seçim kaydedilir.
+
+## Destek
+
+Navigator Forever ücretsizdir. İşinize yaradıysa geliştirmeye
+[Buy Me a Coffee](https://buymeacoffee.com/plusworks) üzerinden destek olabilirsiniz.
 
 ## Lisans
 

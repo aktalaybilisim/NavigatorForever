@@ -8,12 +8,12 @@ This document gives the release/upload agent every exact detail required to pack
 
 - **Addon / Display Name:** `Navigator Forever`
 - **Addon Folder (Zip Root):** `NavigatorForever/`
-- **Current Version:** `0.3.4` (synced across `NavigatorForever/NavigatorForever.toc`, `NavigatorForever/Data.lua`, `README.md`, `README.tr.md`, `CHANGELOG.md`)
+- **Current Version:** `0.3.5` (synced across `NavigatorForever/NavigatorForever.toc`, `NavigatorForever/Data.lua`, `README.md`, `README.tr.md`, `CHANGELOG.md`)
 - **Author:** `aktalaybilisim`
 - **License:** `MIT`
 - **Source Repository:** `https://github.com/aktalaybilisim/NavigatorForever`
 - **CurseForge Project:** ID `1858048`, slug `navigator-forever` (`https://authors.curseforge.com/#/projects/1858048/files`). Created 2026-12-07 with file 0.3.0 and all 10 screenshots (the two Settings shots had their "Map Forever" text redrawn as "Navigator Forever" in Friz Quadrata 13 px). File 0.3.1 added the same day, with the new description and the two 3D arrow images, so Media holds 12 images.
-- **Donation Link (if requested):** `https://buymeacoffee.com/plusworks`
+- **Donation Link:** `https://buymeacoffee.com/plusworks` (in both READMEs and at the end of both halves of `docs/curseforge.md`, from 0.3.5)
 - **Game:** World of Warcraft
 - **Supported Game Versions (single `.toc`):**
   - **WoW Forever (`1.60.1`)** — `Interface: 16001`
@@ -66,7 +66,7 @@ npm test
 npm run globals
 Pop-Location
 
-# 2. Build clean CurseForge/GitHub zip at .release\NavigatorForever-0.3.4.zip
+# 2. Build clean CurseForge/GitHub zip at .release\NavigatorForever-0.3.5.zip
 powershell -NoProfile -File tools\package.ps1
 ```
 
@@ -91,15 +91,15 @@ Expected zip layout (forward slashes, `NavigatorForever/` at zip root):
 
 ---
 
-## 6. CurseForge File Upload Changelog (v0.3.4)
+## 6. CurseForge File Upload Changelog (v0.3.5)
 
-Use the `## 0.3.4` section of `CHANGELOG.md` verbatim as the CurseForge file changelog and the GitHub release notes (Display Name: `Navigator Forever 0.3.4`). Cut it with:
+Use the `## 0.3.5` section of `CHANGELOG.md` verbatim as the CurseForge file changelog and the GitHub release notes (Display Name: `Navigator Forever 0.3.5`). Cut it with:
 
 ```bash
-awk '/^## 0.3.4/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.4.md
+awk '/^## 0.3.5/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.5.md
 ```
 
-For `0.3.4` the CurseForge Description tab was updated from `docs/curseforge.md` (Quests tab line: the list opens on your active quests, in English and Turkish); 0.3.0 to 0.3.3 are approved there.
+For `0.3.5`, also update the CurseForge Description tab from `docs/curseforge.md` (Shift-click on the World Map instead of right-click, and Dungeon Journal from dungeon entrances, in English and Turkish); 0.3.0 to 0.3.4 are approved there.
 
 ---
 
@@ -107,11 +107,11 @@ For `0.3.4` the CurseForge Description tab was updated from `docs/curseforge.md`
 
 | File | Role |
 |---|---|
-| `NavigatorForever/Data.lua` | Version (`0.3.4`), client detection (`ns.isForever`/`ns.isClassicEra`), default language from `GetLocale()` (`ns.lang`), `ns.isSecret`, Turkish font fallback `ns.T`, `ns.DEFAULTS`, 9 navigation arrow styles (`ns.ARROW_STYLES`), 4 discovery icon styles (`ns.DISCOVERY_ICONS`), verified `ns.ZONE_INFO` (levels & fishing), `ns.DUNGEONS` (incl. 9 Forever dungeons), `ns.PROF_META` & `ns.PROFESSION_NPCS` (35 NPCs). |
+| `NavigatorForever/Data.lua` | Version (`0.3.5`), client detection (`ns.isForever`/`ns.isClassicEra`), default language from `GetLocale()` (`ns.lang`), `ns.isSecret`, Turkish font fallback `ns.T`, `ns.DEFAULTS`, 9 navigation arrow styles (`ns.ARROW_STYLES`), 4 discovery icon styles (`ns.DISCOVERY_ICONS`), verified `ns.ZONE_INFO` (levels & fishing), `ns.DUNGEONS` (incl. 9 Forever dungeons), `ns.PROF_META` & `ns.PROFESSION_NPCS` (35 NPCs). |
 | `NavigatorForever/MapData.lua` | Generated official Blizzard DB2 overlay, HitRect discovery regions, and Flight Master coordinates for 45 Forever + 41 Classic zones (`tools/fetch_map_data.py`). |
 | `NavigatorForever/Explore.lua` | Pure logic (unit-testable): zone analysis, tile slicing, nearest point, compass bearing/heading colors, metric/yard distance, ETA, level/fishing/quest colors, `isLowLevelQuest`. |
 | `NavigatorForever/Core.lua` | Event handling (`pcall`-guarded `RegisterEvent`), Fog of War taint-safe child overlay hook, learned-profession detection (`GetProfessions`/`C_SkillInfo`/`GetSkillLineInfo`), optional Questie runtime interop, active quest nav resolver, waypoint/arrival auto-clear, corpse tracking, slash commands. |
-| `NavigatorForever/UI.lua` | World Map canvas pins & flat alpha-masked silhouettes, Minimap pin overlay, 4-tab right-docked Camelot panel & in-panel Quest Detail view, Quest Details `3D Navigate` button, draggable/resizable Zone Info Plaque, 3D Navigation Compass HUD, World Map right-click nav handler. |
+| `NavigatorForever/UI.lua` | World Map canvas pins & flat alpha-masked silhouettes, Minimap pin overlay, 4-tab right-docked Camelot panel & in-panel Quest Detail view, Quest Details `3D Navigate` button, draggable/resizable Zone Info Plaque, 3D Navigation Compass HUD, World Map Shift-click nav handler, Dungeon Journal bridge for dungeon entrances. |
 
 ---
 

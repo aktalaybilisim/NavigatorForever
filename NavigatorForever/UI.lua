@@ -763,7 +763,12 @@ function H.populateDungeonTooltip(owner, anchor, dg, mapID)
 			GameTooltip:AddLine(T(L("Mesafe: ~", "Distance: ~") .. (Explore.formatDistance(yd, ns.isTr()) or (tostring(yd) .. " yd"))), 0.75, 0.94, 0.75)
 		end
 	end
-	GameTooltip:AddLine(T(L("Sol/Sağ tık: Waypoint koy", "Click: Set waypoint")), 0.65, 0.75, 0.85)
+	if Core.getDungeonJournalKey(dg[3]) then
+		GameTooltip:AddLine(T(L("Sol/Sağ tık: Waypoint koy", "Click: Set waypoint")), 0.65, 0.75, 0.85)
+		GameTooltip:AddLine(T(L("Shift+Tık: Dungeon Journal'da aç", "Shift-click: Open in Dungeon Journal")), 0.65, 0.75, 0.85)
+	else
+		GameTooltip:AddLine(T(L("Sol/Sağ tık: Waypoint koy", "Click: Set waypoint")), 0.65, 0.75, 0.85)
+	end
 	GameTooltip:Show()
 end
 
@@ -1031,7 +1036,10 @@ local function acquireDungeonPin(idx)
 	end)
 	pin:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	pin:SetScript("OnClick", function(self)
-		if self._dungeon then Core.setWaypoint(self._mapID, self._dungeon[1], self._dungeon[2], self._dungeon[3], nil) end
+		local dg = self._dungeon
+		if not dg then return end
+		if IsShiftKeyDown and IsShiftKeyDown() and Core.openDungeonJournal(dg[3]) then return end
+		Core.setWaypoint(self._mapID, dg[1], dg[2], dg[3], nil)
 	end)
 
 	Pools.dungeons[idx] = pin
@@ -3769,7 +3777,7 @@ local function buildSettingsHolder(parent)
 	end
 	addCheck("hideHudInCombat",             L("Savaşta Navigasyon Okunu Gizle", "Hide Navigation Arrow in Combat"))
 	addCheck("autoClearOnArrival",          L("Hedefe Gelince Ok ve Pini Otomatik Kaldır", "Auto-Clear Arrow & Pin on Arrival"))
-	addCheck("rightClickQuestNav",          L("Haritada Görevlere Sağ Tık Navigasyon", "Right-Click Map Quests to Navigate"))
+	addCheck("rightClickQuestNav",          L("Haritada Shift+Tık ile Navigasyon", "Shift-Click Map Quests to Navigate"))
 	addCheck("trackCorpse",                 L("Ölünce Cesedi Göster", "Track Corpse on Death"))
 	if ns.isClassicEra then
 		addCheck("showFlights",             L("Uçuş Noktaları (Flight Master)", "Flight Masters"))
@@ -4830,7 +4838,9 @@ function H.acquireMinimapPin(idx)
 				Core.setWaypoint(e.mapID, pt.nx, pt.ny, pt.areaName, pt.key)
 			end
 		elseif e.kind == "dungeon" then
-			Core.setWaypoint(e.mapID, e.data[1], e.data[2], e.data[3], nil)
+			if not (IsShiftKeyDown and IsShiftKeyDown() and Core.openDungeonJournal(e.data[3])) then
+				Core.setWaypoint(e.mapID, e.data[1], e.data[2], e.data[3], nil)
+			end
 		elseif e.kind == "flight" then
 			Core.setWaypoint(e.mapID, e.data[1], e.data[2], e.data[4], nil)
 		elseif e.kind == "waypoint" and btn == "RightButton" then
@@ -5303,10 +5313,10 @@ local function buildMapButton()
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Taint-free World Map Right-Click Navigation (Quest turn-ins ?, objectives ..., blue blobs, Questie icons & POIs)
--- Uses Blizzard's official AddCanvasClickHandler / AddGlobalPinMouseActionHandler:
--- returns true ONLY when cursor is over a quest/objective/POI target (preventing zoom-out),
--- and returns false on empty map terrain so Blizzard's normal Right-Click = Zoom Out works untouched!
+-- Taint-free World Map Shift+Click Navigation (the game's quest icons, blue quest areas, dungeon entrances & POIs)
+-- Uses Blizzard's official AddCanvasClickHandler / AddGlobalPinMouseActionHandler: a Shift+Click is taken ONLY
+-- when the cursor is over such a target. Right-click stays the game's (zoom out). Questie's own icons are left
+-- alone: Questie uses Shift+Click on them to hide a quest.
 
 local BLIZZ_QUEST_PIN_TEMPLATES = {
 	"QuestPinTemplate",
@@ -5352,105 +5362,7 @@ local function isPinUnderCursor(pin)
 	return false
 end
 
-local function extractQuestieIconTarget(f, mapID)
-	local tf = type(f)
-	if tf ~= "table" and tf ~= "userdata" then return nil end
-	if f.miniMapIcon or f.hidden or type(f.data) ~= "table" then return nil end
-	if f.IsShown and not f:IsShown() then return nil end
-	if f.IsVisible and not f:IsVisible() then return nil end
-	local fx, fy = num(f.x), num(f.y)
-	if not fx or not fy then return nil end
-	if not f.IsMouseOver then return nil end
-	local okO, over = pcall(f.IsMouseOver, f)
-	if not okO or not over then return nil end
-
-	local targetMap = num(f.UiMapID) or mapID
-	local tx, ty = fx / 100, fy / 100
-	if not targetMap or tx < 0 or tx > 1 or ty < 0 or ty > 1 then return nil end
-
-	local d = f.data
-	local qid = num(d.Id)
-	local qName = (type(d.QuestData) == "table" and type(d.QuestData.name) == "string" and d.QuestData.name ~= "" and d.QuestData.name)
-		or (qid and Core.getQuestTitle(qid))
-		or nil
-	local dName = (type(d.Name) == "string" and d.Name ~= "") and d.Name or nil
-	local typ = d.Type
-	local label
-	if typ == "complete" then
-		label = L("Teslim: ", "Turn in: ") .. (qName or dName or L("Görev Teslimi", "Quest Turn-in"))
-	elseif typ == "available" then
-		label = L("Görev: ", "Quest: ") .. (qName or dName or L("Yeni Görev", "Available Quest"))
-	elseif typ == "manual" then
-		local mTitle = type(d.ManualTooltipData) == "table" and type(d.ManualTooltipData.Title) == "string" and d.ManualTooltipData.Title
-		label = mTitle or dName or L("Harita Noktası", "Map Point")
-	else
-		if qName and dName and dName ~= qName then
-			label = qName .. " (" .. dName .. ")"
-		else
-			label = qName or dName or L("Görev Hedefi", "Quest Objective")
-		end
-	end
-	return targetMap, tx, ty, label
-end
-
-local function findHoveredQuestieTarget(mapID)
-	-- Fast O(1) check via WoW's mouse focus stack first
-	if GetMouseFoci then
-		local okF, foci = pcall(GetMouseFoci)
-		if okF and type(foci) == "table" then
-			for i = 1, #foci do
-				local tm, tx, ty, lbl = extractQuestieIconTarget(foci[i], mapID)
-				if tm then return tm, tx, ty, lbl end
-			end
-		end
-	elseif GetMouseFocus then
-		local okF, focus = pcall(GetMouseFocus)
-		if okF and focus then
-			local tm, tx, ty, lbl = extractQuestieIconTarget(focus, mapID)
-			if tm then return tm, tx, ty, lbl end
-		end
-	end
-
-	-- Fallback scan over QuestieMap's active world-map icon tables
-	if not QuestieLoader or not QuestieLoader.ImportModule then return nil end
-	local okM, QMap = pcall(QuestieLoader.ImportModule, QuestieLoader, "QuestieMap")
-	if not okM or type(QMap) ~= "table" then return nil end
-
-	local function checkFrameRef(ref)
-		local f = (type(ref) == "string") and _G[ref] or ref
-		return extractQuestieIconTarget(f, mapID)
-	end
-
-	if type(QMap.questIdFrames) == "table" then
-		for _, frameMap in pairs(QMap.questIdFrames) do
-			if type(frameMap) == "table" then
-				for _, ref in pairs(frameMap) do
-					local tm, tx, ty, lbl = checkFrameRef(ref)
-					if tm then return tm, tx, ty, lbl end
-				end
-			end
-		end
-	end
-	if type(QMap.manualFrames) == "table" then
-		for _, byId in pairs(QMap.manualFrames) do
-			if type(byId) == "table" then
-				for _, frameMap in pairs(byId) do
-					if type(frameMap) == "table" then
-						for _, ref in pairs(frameMap) do
-							local tm, tx, ty, lbl = checkFrameRef(ref)
-							if tm then return tm, tx, ty, lbl end
-						end
-					end
-				end
-			end
-		end
-	end
-	return nil
-end
-
-local function tryRightClickMapTarget(mapCanvas, cursorX, cursorY)
-	if not ns.db or ns.db.rightClickQuestNav == false then return false end
-	if IsModifierKeyDown and IsModifierKeyDown() then return false end
+local function tryNavClickMapTarget(mapCanvas, cursorX, cursorY)
 	local wm = mapCanvas or WorldMapFrame
 	if not wm then return false end
 	local mapID = wm.GetMapID and wm:GetMapID()
@@ -5516,13 +5428,7 @@ local function tryRightClickMapTarget(mapCanvas, cursorX, cursorY)
 		end
 	end
 
-	-- 2. Questie World Map Icons (available !, turn-in ?, mob/item/object/event objectives, manual)
-	local qMap, qx, qy, qLabel = findHoveredQuestieTarget(mapID)
-	if qMap and qx and qy then
-		return Core.setWaypoint(qMap, qx, qy, qLabel, nil)
-	end
-
-	-- 3. Blizzard Blue Quest Objective Area Blobs (QuestBlobPinTemplate)
+	-- 2. Blizzard Blue Quest Objective Area Blobs (QuestBlobPinTemplate)
 	if wm.EnumeratePinsByTemplate and nx and ny and nx >= 0 and nx <= 1 and ny >= 0 and ny <= 1 then
 		local okB, iterB = pcall(wm.EnumeratePinsByTemplate, wm, "QuestBlobPinTemplate")
 		if okB and iterB then
@@ -5538,7 +5444,7 @@ local function tryRightClickMapTarget(mapCanvas, cursorX, cursorY)
 		end
 	end
 
-	-- 4. Blizzard Native Map POIs (Dungeon entrances, Flight points, Area POIs)
+	-- 3. Blizzard Native Map POIs (Dungeon entrances open Dungeon Journal when it is loaded, Flight points, Area POIs)
 	if wm.EnumeratePinsByTemplate then
 		for i = 1, #BLIZZ_POI_PIN_TEMPLATES do
 			local okE, iter = pcall(wm.EnumeratePinsByTemplate, wm, BLIZZ_POI_PIN_TEMPLATES[i])
@@ -5554,6 +5460,9 @@ local function tryRightClickMapTarget(mapCanvas, cursorX, cursorY)
 							local okN, dn = pcall(pin.GetDisplayName, pin)
 							if okN and type(dn) == "string" and dn ~= "" then name = dn end
 						end
+						if name and BLIZZ_POI_PIN_TEMPLATES[i] == "DungeonEntrancePinTemplate" and Core.openDungeonJournal(name) then
+							return true
+						end
 						if px and py and name then
 							return Core.setWaypoint(mapID, px, py, name, nil)
 						end
@@ -5566,22 +5475,38 @@ local function tryRightClickMapTarget(mapCanvas, cursorX, cursorY)
 	return false
 end
 
-local function hookWorldMapRightClickNav()
+-- Shift+Click with the chat input open is the game's: it links the quest in chat
+local function isChatInputOpen()
+	local fn = (ChatFrameUtil and ChatFrameUtil.GetActiveWindow) or ChatEdit_GetActiveWindow
+	if type(fn) ~= "function" then return false end
+	local ok, win = pcall(fn)
+	return ok and win ~= nil
+end
+
+local function isNavClick(button)
+	if button ~= "LeftButton" then return false end
+	if not ns.db or ns.db.rightClickQuestNav == false then return false end
+	if not (IsShiftKeyDown and IsShiftKeyDown()) then return false end
+	if (IsControlKeyDown and IsControlKeyDown()) or (IsAltKeyDown and IsAltKeyDown()) then return false end
+	return not isChatInputOpen()
+end
+
+local function hookWorldMapShiftClickNav()
 	if not WorldMapFrame then return end
 
-	-- Primary path: catches Right-Click passthrough from Blizzard Quest/POI pins, Quest Blobs, and Questie icons
+	-- Shift+Click on the map itself: blue quest areas
 	if WorldMapFrame.AddCanvasClickHandler then
 		WorldMapFrame:AddCanvasClickHandler(function(mapCanvas, button, cursorX, cursorY)
-			if button ~= "RightButton" then return false end
-			local ok, handled = pcall(tryRightClickMapTarget, mapCanvas, cursorX, cursorY)
+			if not isNavClick(button) then return false end
+			local ok, handled = pcall(tryNavClickMapTarget, mapCanvas, cursorX, cursorY)
 			return ok and handled == true
 		end, 100)
 	end
 
-	-- Secondary path: catches any Blizzard pin template that intercepts RightButton instead of passing it through
+	-- Shift+Click on the game's own pins, taken before the pin's own click (which would untrack the quest)
 	if WorldMapFrame.AddGlobalPinMouseActionHandler then
 		WorldMapFrame:AddGlobalPinMouseActionHandler(function(mapCanvas, mouseAction, button)
-			if button ~= "RightButton" then return false end
+			if not isNavClick(button) then return false end
 			local upAct = (MapCanvasMixin and MapCanvasMixin.MouseAction and MapCanvasMixin.MouseAction.Up) or 1
 			local clickAct = (MapCanvasMixin and MapCanvasMixin.MouseAction and MapCanvasMixin.MouseAction.Click) or 3
 			if mouseAction ~= upAct and mouseAction ~= clickAct then return false end
@@ -5590,7 +5515,7 @@ local function hookWorldMapRightClickNav()
 				S.lastPinUpTime = nil
 				return true
 			end
-			local ok, handled = pcall(tryRightClickMapTarget, mapCanvas, nil, nil)
+			local ok, handled = pcall(tryNavClickMapTarget, mapCanvas, nil, nil)
 			if ok and handled then
 				if mouseAction == upAct and now > 0 then S.lastPinUpTime = now end
 				return true
@@ -5599,16 +5524,31 @@ local function hookWorldMapRightClickNav()
 		end, 100)
 	end
 
-	-- Subtle hint line inside Blizzard's native QuestPin tooltip on WoW Forever
+	-- Hint line inside Blizzard's native QuestPin tooltip on WoW Forever
 	if EventRegistry and EventRegistry.RegisterCallback then
 		pcall(EventRegistry.RegisterCallback, EventRegistry, "MapCanvas.QuestPin.OnEnter", function()
 			if not ns.db or ns.db.rightClickQuestNav == false then return end
 			if GameTooltip and GameTooltip.IsShown and GameTooltip:IsShown() then
 				GameTooltip:AddLine(" ")
-				GameTooltip:AddLine(T(L("Sağ tık: Navigator Forever navigasyon", "Right-click: Navigator Forever navigation")), 0.55, 0.85, 1.0)
+				GameTooltip:AddLine(T(L("Shift+Tık: Navigator Forever navigasyon", "Shift-click: Navigator Forever navigation")), 0.55, 0.85, 1.0)
 				GameTooltip:Show()
 			end
 		end, "NavigatorForeverQuestPinTip")
+	end
+
+	-- Hint line in Blizzard's dungeon entrance tooltip
+	-- (pins made after this hook copy the hooked method from the mixin)
+	if hooksecurefunc and type(DungeonEntrancePinMixin) == "table" and type(DungeonEntrancePinMixin.OnMouseEnter) == "function" then
+		pcall(hooksecurefunc, DungeonEntrancePinMixin, "OnMouseEnter", function(pin)
+			if not ns.db or ns.db.rightClickQuestNav == false then return end
+			if not (GameTooltip and GameTooltip:IsShown() and GameTooltip:GetOwner() == pin) then return end
+			if Core.getDungeonJournalKey(pin and pin.name) then
+				GameTooltip:AddLine(T(L("Shift+Tık: Dungeon Journal'da aç", "Shift-click: Open in Dungeon Journal")), 0.55, 0.85, 1.0)
+			else
+				GameTooltip:AddLine(T(L("Shift+Tık: Navigator Forever navigasyon", "Shift-click: Navigator Forever navigation")), 0.55, 0.85, 1.0)
+			end
+			GameTooltip:Show()
+		end)
 	end
 end
 
@@ -5851,7 +5791,7 @@ function UI.init()
 	buildMapButton()
 	buildZoneInfoBar()
 	buildCoordsBar()
-	hookWorldMapRightClickNav()
+	hookWorldMapShiftClickNav()
 	hookBlizzQuestDetailsBack()
 	H.buildQuestPageButtons()
 

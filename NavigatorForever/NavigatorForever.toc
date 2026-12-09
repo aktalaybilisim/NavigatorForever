@@ -3,7 +3,7 @@
 ## Notes: World Map & Minimap companion: discovery points, quest progress & in-panel details, right-click 3D compass navigation with auto-clear, 150/225+ professions (My Profs filter), zone info bar, and corpse tracking for WoW Forever & Classic Era.
 ## Notes-trTR: WoW Forever ve Classic Era icin harita ve minimap eklentisi: kesif noktalari, gorev takibi ve detayi, sag tik 3D pusula navigasyonu, 150/225+ meslek filtresi, bolge bilgi cubugu ve ceset takibi.
 ## Author: aktalaybilisim
-## Version: 0.3.4
+## Version: 0.3.5
 ## SavedVariables: NavigatorForeverDB
 ## IconTexture: Interface\AddOns\NavigatorForever\Media\Logo
 ## AddonCompartmentFunc: NavigatorForever_OnAddonCompartmentClick

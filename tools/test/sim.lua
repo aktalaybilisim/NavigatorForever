@@ -178,7 +178,12 @@ tinsert, unpack = table.insert, unpack or table.unpack
 InCombatLockdown = function() return false end
 IsPlayerMoving = function() return false end
 IsAltKeyDown = function() return false end
-IsShiftKeyDown = function() return false end
+local mockShift = false
+IsShiftKeyDown = function() return mockShift end
+local mockCtrl = false
+IsControlKeyDown = function() return mockCtrl end
+IsModifierKeyDown = function() return mockCtrl end
+MapCanvasMixin = { MouseAction = { Up = 1, Down = 2, Click = 3 } }
 GetPlayerFacing = function() return 0 end
 GetCursorPosition = function() return 600, 450 end
 BackdropTemplateMixin = {}
@@ -426,6 +431,16 @@ WorldMapFrame.ProcessCanvasClickHandlers = function(self, button, nx, ny)
 	end
 	return false
 end
+WorldMapFrame._pinActionHandlers = {}
+WorldMapFrame.AddGlobalPinMouseActionHandler = function(self, fn, prio)
+	self._pinActionHandlers[#self._pinActionHandlers + 1] = { fn = fn, prio = prio or 0 }
+end
+WorldMapFrame.ProcessGlobalPinMouseActionHandlers = function(self, action, button)
+	for _, h in ipairs(self._pinActionHandlers) do
+		if h.fn(self, action, button) then return true end
+	end
+	return false
+end
 ToggleWorldMap = function()
 	WorldMapFrame:SetShown(not WorldMapFrame:IsShown())
 end
@@ -438,6 +453,21 @@ mapExplPin.RemoveAllData = function() end
 local blizzWetlandsPin = frameStub("BlizzDungeonPin")
 blizzWetlandsPin:Show()
 blizzWetlandsPin.GetPosition = function() return 0.478, 0.562 end
+
+-- The game's own map pin (user waypoint)
+local blizzMapPin = frameStub("BlizzMapPin")
+blizzMapPin:Show()
+
+-- Blizzard's dungeon entrance pin mixin: its tooltip names the entrance
+GameTooltip.SetOwner = function(self, owner) self._owner = owner end
+GameTooltip.GetOwner = function(self) return self._owner end
+DungeonEntrancePinMixin = {
+	OnMouseEnter = function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(self.name)
+		GameTooltip:Show()
+	end,
+}
 
 local blizzQuestObjPin = frameStub("BlizzQuestObjPin")
 blizzQuestObjPin:Show()
@@ -471,6 +501,8 @@ WorldMapFrame.EnumeratePinsByTemplate = function(_, tpl)
 		list = { mapExplPin }
 	elseif tpl == "DungeonEntrancePinTemplate" and activeMapID == 1437 then
 		list = { blizzWetlandsPin }
+	elseif tpl == "WaypointLocationPinTemplate" and blizzWaypoint and blizzWaypoint.uiMapID == activeMapID then
+		list = { blizzMapPin }
 	elseif tpl == "QuestPinTemplate" and activeMapID == 1429 then
 		list = { blizzQuestObjPin, blizzQuestTurnInPin }
 	elseif tpl == "QuestBlobPinTemplate" and activeMapID == 1429 then
@@ -944,27 +976,32 @@ end
 expect(wetShown == 0, "Blizzard DungeonEntrancePinTemplate duplicate on Wetlands is cleanly skipped")
 ns.db.showDungeons = false
 
--- Scenario 6c: World Map Right-Click Navigation on Quest Turn-in (?), Objective (...), Blue Area Blob, Questie Icon & Empty Terrain
+-- Scenario 6c: World Map Shift+Click Navigation on the game's Quest Turn-in (?), Objective (...) and Blue Area Blob;
+-- right-click stays the game's (zoom out) and Questie's icons keep their own Shift+Click
 WorldMapFrame:SetMapID(1429)
 runTimers()
 
--- 1. Right-click Blizzard Quest Turn-in (?) pin
+-- 1. Shift+Click Blizzard Quest Turn-in (?) pin, taken before the pin's own click (which would untrack the quest)
+mockShift = true
 blizzQuestTurnInPin._hovered = true
-local handledTurnIn = WorldMapFrame:ProcessCanvasClickHandlers("RightButton", 0.421, 0.659)
+local downTurnIn = WorldMapFrame:ProcessGlobalPinMouseActionHandlers(2, "LeftButton")
+local handledTurnIn = WorldMapFrame:ProcessGlobalPinMouseActionHandlers(1, "LeftButton")
+local clickTurnIn = WorldMapFrame:ProcessGlobalPinMouseActionHandlers(3, "LeftButton")
 blizzQuestTurnInPin._hovered = false
-expect(handledTurnIn == true and ns.activeTarget ~= nil and ns.activeTarget.label:find("Teslim:") ~= nil and ns.activeTarget.label:find("Marshal Dughan") ~= nil, "Right-clicking Blizzard turn-in (?) pin opens 3D navigation without zooming out")
+expect(downTurnIn == false and handledTurnIn == true and clickTurnIn == true and ns.activeTarget ~= nil and ns.activeTarget.label:find("Teslim:") ~= nil and ns.activeTarget.label:find("Marshal Dughan") ~= nil,
+	"Shift+Click on the game's turn-in (?) pin opens 3D navigation and the pin's own click does not run")
 
--- 2. Right-click Blizzard Quest Objective (...) pin
+-- 2. Shift+Click Blizzard Quest Objective (...) pin
 blizzQuestObjPin._hovered = true
-local handledObj = WorldMapFrame:ProcessCanvasClickHandlers("RightButton", 0.440, 0.580)
+local handledObj = WorldMapFrame:ProcessCanvasClickHandlers("LeftButton", 0.440, 0.580)
 blizzQuestObjPin._hovered = false
-expect(handledObj == true and ns.activeTarget ~= nil and ns.activeTarget.label == "Gold Dust Exchange" and math.abs(ns.activeTarget.nx - 0.440) < 0.001, "Right-clicking Blizzard objective (...) pin routes 3D arrow cleanly")
+expect(handledObj == true and ns.activeTarget ~= nil and ns.activeTarget.label == "Gold Dust Exchange" and math.abs(ns.activeTarget.nx - 0.440) < 0.001, "Shift+Click on the game's objective (...) pin routes 3D arrow cleanly")
 
--- 3. Right-click inside Blizzard blue Quest Objective Area Blob (away from pin icon)
-local handledBlob = WorldMapFrame:ProcessCanvasClickHandlers("RightButton", 0.380, 0.540)
-expect(handledBlob == true and ns.activeTarget ~= nil and ns.activeTarget.label == "Gold Dust Exchange" and math.abs(ns.activeTarget.nx - 0.380) < 0.001, "Right-clicking inside blue QuestBlob area routes 3D arrow to clicked objective spot")
+-- 3. Shift+Click inside Blizzard blue Quest Objective Area Blob (away from pin icon)
+local handledBlob = WorldMapFrame:ProcessCanvasClickHandlers("LeftButton", 0.380, 0.540)
+expect(handledBlob == true and ns.activeTarget ~= nil and ns.activeTarget.label == "Gold Dust Exchange" and math.abs(ns.activeTarget.nx - 0.380) < 0.001, "Shift+Click inside blue QuestBlob area routes 3D arrow to clicked objective spot")
 
--- 4. Right-click Questie World Map objective mob icon (Mok'thardin's Enchantment -> Jungle Stalker)
+-- 4. Questie's own map icons keep their Shift+Click (Questie hides a quest with it)
 local mockQuestieIcon = frameStub("QuestieFrame42")
 mockQuestieIcon:Show()
 mockQuestieIcon.miniMapIcon = false
@@ -972,26 +1009,137 @@ mockQuestieIcon.UiMapID = 1434
 mockQuestieIcon.x = 32.4
 mockQuestieIcon.y = 64.8
 mockQuestieIcon.IsMouseOver = function() return true end
-mockQuestieIcon.data = {
-	Id = 570,
-	Type = "monster",
-	Name = "Jungle Stalker",
-	QuestData = { name = "Mok'thardin's Enchantment" },
-}
+mockQuestieIcon.data = { Id = 570, Type = "monster", Name = "Jungle Stalker", QuestData = { name = "Mok'thardin's Enchantment" } }
 mockMouseFoci = { mockQuestieIcon }
-local handledQuestie = WorldMapFrame:ProcessCanvasClickHandlers("RightButton", 0.324, 0.648)
+local targetBeforeQuestie = ns.activeTarget
+local handledQuestie = WorldMapFrame:ProcessCanvasClickHandlers("LeftButton", 0.324, 0.648)
 mockMouseFoci = {}
-expect(handledQuestie == true and ns.activeTarget ~= nil and ns.activeTarget.mapID == 1434 and ns.activeTarget.label == "Mok'thardin's Enchantment (Jungle Stalker)", "Right-clicking Questie map icon routes 3D arrow to exact objective coordinates")
+expect(handledQuestie == false and ns.activeTarget == targetBeforeQuestie, "Shift+Click over a Questie icon is left to Questie")
 
--- 5. Right-click empty map terrain returns false so Blizzard zooms out normally
-local handledEmpty = WorldMapFrame:ProcessCanvasClickHandlers("RightButton", 0.900, 0.900)
-expect(handledEmpty == false, "Right-clicking empty map terrain passes through for Blizzard zoom-out")
+-- 5. Shift+Click on empty map terrain is not taken
+local handledEmpty = WorldMapFrame:ProcessCanvasClickHandlers("LeftButton", 0.900, 0.900)
+expect(handledEmpty == false, "Shift+Click on empty map terrain is not taken")
 
--- 6. External Blizzard native map pin (USER_WAYPOINT_UPDATED) syncs 3D Compass Arrow
+-- 6. With the chat input open, Shift+Click links the quest in chat as in the game
+ChatEdit_GetActiveWindow = function() return {} end
+blizzQuestObjPin._hovered = true
+local handledChat = WorldMapFrame:ProcessCanvasClickHandlers("LeftButton", 0.440, 0.580)
+blizzQuestObjPin._hovered = false
+ChatEdit_GetActiveWindow = nil
+expect(handledChat == false, "Shift+Click with the chat input open is left to the game (quest link)")
+mockShift = false
+
+-- 7. Right-click and a plain click are never taken: right-click zooms out as in the game
+blizzQuestTurnInPin._hovered = true
+local handledRight = WorldMapFrame:ProcessCanvasClickHandlers("RightButton", 0.421, 0.659)
+local handledRightPin = WorldMapFrame:ProcessGlobalPinMouseActionHandlers(1, "RightButton")
+local handledPlain = WorldMapFrame:ProcessGlobalPinMouseActionHandlers(1, "LeftButton")
+blizzQuestTurnInPin._hovered = false
+expect(handledRight == false and handledRightPin == false and handledPlain == false, "Right-click and plain clicks on the map stay the game's")
+
+-- 8. External Blizzard native map pin (USER_WAYPOINT_UPDATED) syncs 3D Compass Arrow; Ctrl+Click on the pin clears both
 blizzWaypoint = UiMapPoint.CreateFromCoordinates(1429, 0.77, 0.22)
 fire("USER_WAYPOINT_UPDATED")
 runTimers()
 expect(ns.activeTarget ~= nil and ns.activeTarget.mapID == 1429 and math.abs(ns.activeTarget.nx - 0.77) < 0.001, "User-placed Blizzard map pin syncs 3D navigation arrow automatically")
+blizzWaypoint = nil
+fire("USER_WAYPOINT_UPDATED")
+runTimers()
+expect(ns.activeTarget == nil, "Removing the game's map pin clears our navigation too")
+blizzWaypoint = UiMapPoint.CreateFromCoordinates(1429, 0.77, 0.22)
+fire("USER_WAYPOINT_UPDATED")
+runTimers()
+
+-- Scenario 6d: Shift+Click on a dungeon entrance opens Dungeon Journal (a Forever addon) on that dungeon when it is loaded
+local djCalls = {}
+expect(ns.Core.getDungeonJournalKey("The Deadmines") == nil, "Without Dungeon Journal loaded no entrance has a journal key")
+SlashCmdList.FOREVERDUNGEONJOURNAL = function(msg) djCalls[#djCalls + 1] = msg end
+expect(ns.Core.getDungeonJournalKey("The Deadmines") == "deadmines"
+	and ns.Core.getDungeonJournalKey("Blackrock Mountain (BRD / BRS / MC / BWL)") == "brd"
+	and ns.Core.getDungeonJournalKey("Stratholme (Service Gate)") == "stratud"
+	and ns.Core.getDungeonJournalKey("Temple of Atal'Hakkar (Sunken Temple)") == "st"
+	and ns.Core.getDungeonJournalKey("The Shaper's Terrace") == "shapers"
+	and ns.Core.getDungeonJournalKey("Molten Core") == nil,
+	"Entrance names map to Dungeon Journal's /dj keys; raids have none")
+local missingKey = {}
+for _, list in pairs(ns.DUNGEONS) do
+	for _, dg in ipairs(list) do
+		if not dg[6] and not ns.Core.getDungeonJournalKey(dg[3]) then missingKey[#missingKey + 1] = dg[3] end
+	end
+end
+expect(#missingKey == 0, "Every dungeon entrance Navigator Forever draws has a Dungeon Journal key " .. table.concat(missingKey, ", "))
+
+-- Blizzard's own entrance pin (Forever): Shift+Click opens the journal once the click is over, and sets no waypoint
+WorldMapFrame:SetMapID(1437)
+runTimers()
+local targetBeforeDJ = ns.activeTarget
+blizzWetlandsPin.name = "Excavation Site: Wetlands"
+blizzWetlandsPin._over = true
+mockShift = true
+local handledDJ = WorldMapFrame:ProcessGlobalPinMouseActionHandlers(1, "LeftButton")
+local clickDJ = WorldMapFrame:ProcessGlobalPinMouseActionHandlers(3, "LeftButton")
+mockShift = false
+blizzWetlandsPin._over = false
+expect(handledDJ == true and clickDJ == true and #djCalls == 0, "Shift+Click on the game's dungeon entrance is taken; the journal waits for the click to end")
+runTimers()
+expect(#djCalls == 1 and djCalls[1] == "exca" and ns.activeTarget == targetBeforeDJ, "Dungeon Journal opens on Excavation Site: Wetlands once and no waypoint is set")
+
+local tipLines = {}
+GameTooltip.AddLine = function(_, s) tipLines[#tipLines + 1] = tostring(s) end
+GameTooltip.ClearLines = function() tipLines = {} end
+local function tipHas(text)
+	for _, s in ipairs(tipLines) do if s:find(text, 1, true) then return true end end
+	return false
+end
+GameTooltip:Hide()
+local djTipPin = frameStub("BlizzDeadminesPin")
+djTipPin.name = "The Deadmines"
+DungeonEntrancePinMixin.OnMouseEnter(djTipPin)
+expect(tipHas("Dungeon Journal") and tipHas("Shift"), "The game's entrance tooltip gets a 'Shift-click: Open in Dungeon Journal' line")
+
+-- Our own entrance pins: a click sets a waypoint, Shift+Click opens the journal; raids keep the waypoint
+ns.db.showDungeons = true
+WorldMapFrame:SetMapID(1434)
+runTimers()
+local dcPin, zgPin
+for _, ch in ipairs(NavigatorForeverCanvasOverlay._children) do
+	if ch._dungeon and ch:IsShown() then
+		if ch._dungeon[3] == "The Drowned City" then dcPin = ch elseif ch._dungeon[3] == "Zul'Gurub" then zgPin = ch end
+	end
+end
+expect(dcPin ~= nil and zgPin ~= nil, "Stranglethorn Vale shows The Drowned City and Zul'Gurub entrance pins")
+tipLines = {}
+dcPin._OnEnter(dcPin)
+expect(tipHas("Dungeon Journal") and tipHas("Shift"), "Our entrance tooltip says Shift+Click opens Dungeon Journal")
+tipLines = {}
+zgPin._OnEnter(zgPin)
+expect(not tipHas("Dungeon Journal"), "A raid entrance tooltip does not offer Dungeon Journal")
+mockShift = true
+dcPin._OnClick(dcPin, "LeftButton")
+runTimers()
+expect(#djCalls == 2 and djCalls[2] == "drowned" and ns.activeTarget == targetBeforeDJ, "Shift+Click on our entrance pin opens Dungeon Journal on The Drowned City")
+zgPin._OnClick(zgPin, "LeftButton")
+runTimers()
+mockShift = false
+expect(#djCalls == 2 and ns.activeTarget.label == "Zul'Gurub", "Shift+Click on a raid entrance sets a waypoint")
+dcPin._OnClick(dcPin, "RightButton")
+runTimers()
+expect(#djCalls == 2 and ns.activeTarget ~= nil and ns.activeTarget.label == "The Drowned City", "A plain click on our entrance pin still sets a waypoint")
+
+-- Without Dungeon Journal, Shift+Click sets a waypoint as before
+SlashCmdList.FOREVERDUNGEONJOURNAL = nil
+mockShift = true
+zgPin._OnClick(zgPin, "LeftButton")
+dcPin._OnClick(dcPin, "LeftButton")
+runTimers()
+mockShift = false
+expect(#djCalls == 2 and ns.activeTarget.label == "The Drowned City", "Without Dungeon Journal Shift+Click on an entrance sets a waypoint")
+GameTooltip.AddLine, GameTooltip.ClearLines = nil, nil
+ns.db.showDungeons = false
+WorldMapFrame:SetMapID(1429)
+blizzWaypoint = UiMapPoint.CreateFromCoordinates(1429, 0.77, 0.22)
+fire("USER_WAYPOINT_UPDATED")
+runTimers()
 
 -- Scenario 6e: Exact Blizzard Quest Log top bar (Quests: 40/40 + live font + no overlapping button), Quest Details nav button & Auto-Clear on Arrival
 expect(NavigatorForeverQuestLogButton == nil, "No overlapping NavigatorForever button inside Blizzard's Search Quest Log bar")

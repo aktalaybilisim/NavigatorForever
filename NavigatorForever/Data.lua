@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.3.4"
+ns.VERSION = "0.3.5"
 ns.LOGO = "Interface\\AddOns\\NavigatorForever\\Media\\Logo"
 ns.ARROW_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\Arrow"
 ns.ARROW_GEM_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\ArrowGem"
@@ -301,6 +301,48 @@ ns.DUNGEONS = {
 	[2548] = { -- Riverglades (WoW Forever)
 		{ 0.375, 0.373, "Krol'dok Stronghold", 40, 47, false, true },
 	},
+}
+
+-- Dungeon Journal (a WoW Forever addon by another author) opens a dungeon's page with "/dj <key>".
+-- [entrance name: lower case, letters and digits only, no leading "the"] = that key. Raids have no key there.
+-- An entrance shared by several dungeons or wings opens the first one; the journal switches between them.
+ns.DUNGEON_JOURNAL_KEYS = {
+	ragefirechasm = "rfc",
+	hallofthanes = "hall",
+	deadmines = "deadmines",
+	ruinsoflordaeron = "ruins",
+	wailingcaverns = "wc",
+	shadowfangkeep = "sfk",
+	blackfathomdeeps = "bfd",
+	stockade = "stockade",
+	stormwindstockade = "stockade",
+	gnomeregan = "gnomeregan",
+	razorfenkraul = "rfk",
+	razorfendowns = "rfd",
+	cityofdalaran = "dalaran",
+	dalaran = "dalaran",
+	excavationsitewetlands = "exca",
+	scarletmonastery = "smgy",
+	uldaman = "uldaman",
+	zulfarrak = "zf",
+	templeofatalhakkar = "st",
+	sunkentemple = "st",
+	maraudon = "mara",
+	blackrockmountain = "brd",
+	blackrockdepths = "brd",
+	blackrockspire = "lbrs",
+	lowerblackrockspire = "lbrs",
+	upperblackrockspire = "ubrs",
+	diremaul = "dme",
+	scholomance = "scholo",
+	stratholme = "strat",
+	stratholmemaingate = "strat",
+	stratholmeservicegate = "stratud",
+	alcazprison = "alcaz",
+	blackmawhold = "blackmaw",
+	kroldokstronghold = "kroldok",
+	shapersterrace = "shapers",
+	drownedcity = "drowned",
 }
 
 -- Continent IDs that host hovered zone info
