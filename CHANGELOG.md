@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.4
+
+- **The Quests tab opens on your active quests:** each time you open the World Map, the list starts on `Active`, the quests from your Quest Log in that zone, instead of `All`. In a zone where you have none it starts on `Avail`. A filter you pick stays until you close the map.
+
 ## 0.3.3
 
 - **Quest names in the game's difficulty colours:** in the Quests tab, its tooltips, the quest detail title and the chain list, quest names now use the same grey, green, yellow, orange and red as Blizzard's Quest Log, active quests included (they used to be always green). A quest that is too low for you also gets a grey icon. Locked quests keep a dim name, with only their level in the difficulty colour.

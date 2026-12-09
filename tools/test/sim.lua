@@ -683,7 +683,10 @@ end
 expect(NavigatorForeverMenuFrame ~= nil and NavigatorForeverMenuFrame:IsShown() == true, "Native QuestLog side panel opened")
 expect(NavigatorForeverMenuFrame._isDocked == true, "Panel docks flush over WorldMapFrame.QuestLog on WoW Forever")
 expect(NavigatorForeverMenuFrame._subBars.quests:IsShown() == true and NavigatorForeverMenuFrame._subBars.explore:IsShown() == false, "Opens on Quests tab when Questie is active")
-expect(countShownListRows() == 3, "Lists remaining Elwynn quests cleanly in ScrollFrame")
+local qBar = NavigatorForeverMenuFrame._subBars.quests
+expect(countShownListRows() == 1 and qBar._fltActive._active == true and qBar._fltAll._active == false, "Map opens on the Active filter: only the quest in the log (1003) is listed")
+qBar._fltAll._OnClick(qBar._fltAll)
+expect(countShownListRows() == 3 and qBar._fltAll._active == true, "All lists the 3 remaining Elwynn quests cleanly in ScrollFrame")
 
 -- Hide low-level (gray) quests checkbox: player is Lv 10 -> greenRange=6 -> quest 1002 (Lv 3) is low-level, 1004 (Lv 5) & 1003 (Lv 7, active) stay visible!
 local lowCb = NavigatorForeverMenuFrame._subBars.quests._hideLowCheck
@@ -695,6 +698,37 @@ expect(NavigatorForeverMenuFrame._subBars.quests._lowCountText:GetText():find("1
 lowCb:SetChecked(false)
 lowCb._OnClick(lowCb)
 expect(ns.db.hideLowLevelQuests == false and countShownListRows() == 3, "Unticking Hide low-level quests restores all 3 quests immediately")
+
+-- Closing the map forgets the picked filter: the next opening starts on the active quests again
+local function reopenWorldMap()
+	WorldMapFrame:Hide()
+	WorldMapFrame:Show()
+	WorldMapFrame:SetMapID(1429)
+	runTimers()
+	if not NavigatorForeverMenuFrame:IsShown() then ns.UI.openMenu("quests") end
+end
+reopenWorldMap()
+expect(NavigatorForeverMenuFrame:IsShown() == true and countShownListRows() == 1 and qBar._fltActive._active == true,
+	"Reopening the map starts on the Active filter again after All was picked")
+
+-- With none of the zone's quests in the log, the map opens on the quests that can be picked up
+local origZoneSummary = ns.Core.getZoneQuestSummary
+ns.Core.getZoneQuestSummary = function(id)
+	local s = origZoneSummary(id)
+	if not s or not s.missing then return s end
+	local copy = {}
+	for k, v in pairs(s) do copy[k] = v end
+	copy.missing = {}
+	for _, q in ipairs(s.missing) do
+		if q.status ~= "active" then copy.missing[#copy.missing + 1] = q end
+	end
+	return copy
+end
+reopenWorldMap()
+expect(countShownListRows() == 1 and qBar._fltAvail._active == true and qBar._fltActive._active == false,
+	"With no active quest in the zone, the map opens on Avail (1002)")
+ns.Core.getZoneQuestSummary = origZoneSummary
+reopenWorldMap()
 
 -- Verify inline quest filter links, Left-click Quest Log open, Right-click Waypoint & top SearchBoxTemplate
 NavigatorForeverMenuFrame._subBars.quests._fltActive._OnClick(NavigatorForeverMenuFrame._subBars.quests._fltActive)
@@ -1384,6 +1418,7 @@ GetQuestDifficultyColor = function(lvl)
 end
 nsC.db.hideLowLevelQuests = false
 nsC.UI.openMenu("quests")
+NavigatorForeverMenuFrame._subBars.quests._fltAll._OnClick(NavigatorForeverMenuFrame._subBars.quests._fltAll)
 -- Elwynn Forest mock quest 1003 is Active (Lv 6), trivial gray for Lv 46!
 local foundGrayActive = false
 for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do

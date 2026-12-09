@@ -49,7 +49,7 @@ local S = {
 	lastMapID = nil,
 	fadeApplied = false,
 	activeTab = nil,         -- "quests" | "explore" | "professions" | "settings"
-	questFilter = "all",     -- "all" | "available" | "active" | "locked"
+	questFilter = nil,       -- nil = automatic (active, else available) | "all" | "available" | "active" | "locked"
 	profFilter = "mine",     -- "mine" | "tier150" | "tier225" | "all"
 	searchQuery = "",
 	hoverZoneID = nil,
@@ -2230,11 +2230,28 @@ local function refreshQuestsList(mapID, qSum)
 	local m = W.menu
 	if not m then return end
 	local sub = m._subBars.quests
-	local flt = S.questFilter or "all"
 	local query = (S.searchQuery or ""):lower():match("^%s*(.-)%s*$")
 	local hideLow = ns.db and ns.db.hideLowLevelQuests == true
 	local pLvl = Core.getPlayerLevel()
 	local greenRange = H.getQuestGreenRange()
+
+	-- Until the player picks a filter, show the quests they are on here; with none, the ones they can pick up
+	local flt = S.questFilter
+	if not flt then
+		flt = "all"
+		local hasAvail = false
+		local list = qSum and qSum.missing or {}
+		for i = 1, #list do
+			local q = list[i]
+			if q.status == "active" then
+				flt = "active"
+				break
+			elseif q.status == "available" and not (hideLow and Explore.isLowLevelQuest(q.level, pLvl, greenRange)) then
+				hasAvail = true
+			end
+		end
+		if flt == "all" and hasAvail then flt = "available" end
+	end
 
 	if sub._hideLowCheck then
 		sub._hideLowCheck:SetChecked(hideLow)
@@ -5852,6 +5869,7 @@ function UI.init()
 	WorldMapFrame:HookScript("OnHide", function()
 		S.returnToMenu = nil
 		S.reopenWithQuestLog = nil
+		S.questFilter = nil -- the next map opening starts on the active quests again
 		if W.menu then W.menu:Hide() end
 		if S.fadeApplied then
 			WorldMapFrame:SetAlpha(1.0)

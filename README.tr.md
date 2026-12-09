@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Sürüm 0.3.3 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.3.4 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 0.2.3'e kadar adı **Map Forever** idi. CurseForge'da bu adı başka bir eklenti kullandığı için 0.3.0'dan itibaren klasör `NavigatorForever`, komut `/nf`.
 
@@ -25,7 +25,7 @@ Sürüm 0.3.3 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 
 ### 2. Görevler Sekmesi: Bölgede Ne Kaldı?
 - **[Questie](https://www.curseforge.com/wow/addons/questie) gerekir** (oyun içinde canlı okunur; Questie'nin kodu veya verisi eklentiye dahil değildir). Navigator Forever'ın geri kalanı Questie olmadan da çalışır.
-- **Bölgede henüz yapmadığın görevler, Görev Günlüğündeki aktif görevlerin ve görev zincirleri** (zincirin nereden başladığı ve kilitli görevlerin hangi görevi gerektirdiği); her satırda seviye, XP, para ve itibar ödülü. Filtrelerdeki sayılar ne kaldığını bir bakışta gösterir: `Tümü`, `Alınabilir (21)`, `Aktif (1)`, `Ön Görev (16)`.
+- **Bölgede henüz yapmadığın görevler, Görev Günlüğündeki aktif görevlerin ve görev zincirleri** (zincirin nereden başladığı ve kilitli görevlerin hangi görevi gerektirdiği); her satırda seviye, XP, para ve itibar ödülü. Filtrelerdeki sayılar ne kaldığını bir bakışta gösterir: `Tümü`, `Alınabilir (21)`, `Aktif (1)`, `Ön Görev (16)`. Harita `Aktif` ile, o bölgedeki görevlerinle açılır; bölgede aktif görevin yoksa `Alınabilir` ile açılır. Seçtiğin filtre harita kapanana kadar kalır.
 - **Bölge başlığı:** seviye aralığı, balıkçılık (senin becerin ve bölgenin istediği), görev ilerlemesi (`1/39 (%3)`) ve keşif ilerlemesi (`3/20 (%15)`).
 - **Arama ve `Düşük seviye görevleri gizle`:** ada, ön göreve veya seviyeye göre arama; kutucuk gri görevleri WoW'un kendi eşiğiyle (`GetQuestGreenRange()`) gizler, Görev Günlüğündeki görevleri asla gizlemez ve kaç görev gizlediğini gösterir.
 - **Panel İçi Görev Detayı** (alınmamış görevler için): seviye ve en düşük seviye, ön görev durumu, kısa görev özeti, ödüller (XP, para, itibar), görev veren ve teslim NPC'si koordinatıyla ve görev zinciri (`Ön:` / `Sonraki:` satırları `Tamam`, `Aktif` veya `Eksik` olarak işaretli; tıklayınca o görev açılır, `< Back` ile geri dönülür).
@@ -138,7 +138,7 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 
 ## Kurulum
 
-1. Güncel `NavigatorForever-0.3.3.zip` dosyasını indir (veya CurseForge üzerinden kur).
+1. Güncel `NavigatorForever-0.3.4.zip` dosyasını indir (veya CurseForge üzerinden kur).
 2. `NavigatorForever` klasörünü oyun dizinindeki `Interface\AddOns\` içine çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`
