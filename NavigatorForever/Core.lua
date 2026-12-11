@@ -13,6 +13,7 @@ local knownPins = {}
 local lastExploredByMap = {}
 local questCache = {}
 local qMods = nil
+local Special = { cache = {}, starterIndex = nil, starterZoneMapRef = nil }
 local savedDeathLoc = nil
 local savedPreDeathTarget = nil
 
@@ -472,9 +473,16 @@ local function queryQuestRewardsCompact(m, qid)
 	return xp, money, repText
 end
 
-function Core.clearQuestCache()
+function Core.clearQuestCache(resetSpecialIndex)
 	for k in pairs(questCache) do
 		questCache[k] = nil
+	end
+	for k in pairs(Special.cache) do
+		Special.cache[k] = nil
+	end
+	if resetSpecialIndex then
+		Special.starterIndex = nil
+		Special.starterZoneMapRef = nil
 	end
 end
 
@@ -498,6 +506,103 @@ local function isQuestOnLogAPI(qid)
 	return false
 end
 
+-- Questie files a dungeon's quests under the dungeon, not under the zone its entrance is in.
+-- Returns { areaIds = {dungeon area and its alternative areas}, name = name } for each dungeon entered from areaId.
+local function getEntranceDungeons(m, areaId)
+	local ZDB = m.ZoneDB
+	local list = {}
+	if type(ZDB.GetDungeons) ~= "function" or type(ZDB.GetDungeonLocation) ~= "function" then return list end
+	local okD, dungeons = pcall(ZDB.GetDungeons, ZDB)
+	if not okD or type(dungeons) ~= "table" then return list end
+	for dAreaId, entry in pairs(dungeons) do
+		local okL, locs = pcall(ZDB.GetDungeonLocation, ZDB, dAreaId)
+		if okL and type(locs) == "table" then
+			for _, loc in ipairs(locs) do
+				if type(loc) == "table" and loc[1] == areaId then
+					local name
+					if type(ZDB.GetLocalizedDungeonName) == "function" then
+						local okN, n = pcall(ZDB.GetLocalizedDungeonName, ZDB, dAreaId)
+						if okN and type(n) == "string" and n ~= "" and not ns.isSecret(n) then name = n end
+					end
+					if not name and type(entry) == "table" and type(entry[1]) == "string" then name = entry[1] end
+					local ids = { dAreaId }
+					if type(entry) == "table" and type(entry[2]) == "table" then
+						for _, alt in ipairs(entry[2]) do
+							if type(alt) == "number" then ids[#ids + 1] = alt end
+						end
+					end
+					list[#list + 1] = { areaIds = ids, name = name, sortId = dAreaId }
+					break
+				end
+			end
+		end
+	end
+	table.sort(list, function(a, b) return a.sortId < b.sortId end)
+	return list
+end
+
+-- Reputations that belong to one side: its capitals, races and battleground factions
+local ALLIANCE_REPS = { [47] = true, [54] = true, [69] = true, [72] = true, [469] = true, [509] = true, [730] = true,
+	[890] = true, [891] = true, [930] = true, [1134] = true }
+local HORDE_REPS = { [67] = true, [68] = true, [76] = true, [81] = true, [510] = true, [530] = true, [729] = true,
+	[889] = true, [892] = true, [911] = true, [1133] = true }
+
+-- True when a quest belongs to the other faction. Questie's own map leaves such quest givers out; this decides it from,
+-- in order: whose reputation the quest raises (+75 Stormwind is an Alliance quest), then whether its givers, or else
+-- the NPCs that take it back, are friendly only to the other faction. A quest none of these tell apart stays.
+local function isOtherFactionQuest(m, qid, myFaction)
+	if myFaction ~= "Alliance" and myFaction ~= "Horde" then return false end
+	local QDB = m.DB
+	local mineReps = (myFaction == "Alliance") and ALLIANCE_REPS or HORDE_REPS
+	local otherReps = (myFaction == "Alliance") and HORDE_REPS or ALLIANCE_REPS
+
+	local reps
+	if m.Rep and m.Rep.GetReputationReward then
+		local ok, r = pcall(m.Rep.GetReputationReward, qid)
+		if ok then reps = r end
+	end
+	if type(reps) ~= "table" and QDB.QueryQuestSingle then
+		local ok, r = pcall(QDB.QueryQuestSingle, qid, "reputationReward")
+		if ok then reps = r end
+	end
+	if type(reps) == "table" then
+		local gainsMine, gainsOther = false, false
+		for _, e in pairs(reps) do
+			if type(e) == "table" and type(e[1]) == "number" and type(e[2]) == "number" and e[2] > 0 then
+				if mineReps[e[1]] then gainsMine = true end
+				if otherReps[e[1]] then gainsOther = true end
+			end
+		end
+		if gainsMine then return false end
+		if gainsOther then return true end
+	end
+
+	if not QDB.QueryNPCSingle or not QDB.QueryQuestSingle then return false end
+	local mine = (myFaction == "Alliance") and "A" or "H"
+	local other = (myFaction == "Alliance") and "H" or "A"
+	-- "mine" when an NPC is friendly to the player, "other" when every NPC with a known side is friendly only to the other
+	local function npcSide(list)
+		if type(list) ~= "table" then return nil end
+		local sawOther = false
+		for _, npcId in pairs(list) do
+			if type(npcId) == "number" then
+				local ok, f = pcall(QDB.QueryNPCSingle, npcId, "friendlyToFaction")
+				if ok then
+					if f == "AH" or f == mine then return "mine" end
+					if f == other then sawOther = true end
+				end
+			end
+		end
+		return sawOther and "other" or nil
+	end
+	local okS, startedBy = pcall(QDB.QueryQuestSingle, qid, "startedBy")
+	local side = (okS and type(startedBy) == "table") and npcSide(startedBy[1]) or nil
+	if side then return side == "other" end
+	local okF, finishedBy = pcall(QDB.QueryQuestSingle, qid, "finishedBy")
+	side = (okF and type(finishedBy) == "table") and npcSide(finishedBy[1]) or nil
+	return side == "other"
+end
+
 function Core.getZoneQuestSummary(mapID)
 	if not mapID then return nil end
 	local cached = questCache[mapID]
@@ -514,8 +619,17 @@ function Core.getZoneQuestSummary(mapID)
 		return nil
 	end
 
+	-- The zone's own quests, then the quests of each dungeon whose entrance is in this zone
+	local groups = {}
 	local zoneQuests = m.Journey.zoneMap[areaId]
-	if type(zoneQuests) ~= "table" then
+	if type(zoneQuests) == "table" then groups[1] = { quests = zoneQuests } end
+	for _, dg in ipairs(getEntranceDungeons(m, areaId)) do
+		for _, dAreaId in ipairs(dg.areaIds) do
+			local dq = m.Journey.zoneMap[dAreaId]
+			if type(dq) == "table" then groups[#groups + 1] = { quests = dq, dungeon = dg.name } end
+		end
+	end
+	if #groups == 0 then
 		questCache[mapID] = false
 		return nil
 	end
@@ -528,17 +642,26 @@ function Core.getZoneQuestSummary(mapID)
 
 	local completed, available, active, locked = 0, 0, 0, 0
 	local missing = {}
+	local seen = {}
+	local myFaction = UnitFactionGroup and UnitFactionGroup("player")
+	if ns.isSecret(myFaction) then myFaction = nil end
 
-	for qid in pairs(zoneQuests) do
+	for _, group in ipairs(groups) do
+	for qid in pairs(group.quests) do
 		local qidNum = tonumber(qid)
-		if qidNum and (not pointers or pointers[qidNum]) then
+		if qidNum and not seen[qidNum] and (not pointers or pointers[qidNum]) then
+			seen[qidNum] = true
 			local isHidden = hidden and hidden[qidNum] and hidden[qidNum] ~= hideOnMap
 			local isEvent = m.Event and m.Event.IsEventQuest and m.Event.IsEventQuest(qidNum)
 			local isRep = (QDB.IsRepeatable and QDB.IsRepeatable(qidNum))
 				or (QDB.IsDailyQuest and QDB.IsDailyQuest(qidNum))
 				or (QDB.IsWeeklyQuest and QDB.IsWeeklyQuest(qidNum))
 
-			if not isHidden and not isRep and not isEvent then
+			-- The other faction's quests are left out, unless the player somehow has or finished one
+			local isOtherFaction = isOtherFactionQuest(m, qidNum, myFaction)
+				and not isQuestOnLogAPI(qidNum) and not isQuestCompletedAPI(qidNum)
+
+			if not isHidden and not isRep and not isEvent and not isOtherFaction then
 				local okV, _, _, state = pcall(QDB.IsDoableVerbose, qidNum, false, true, false)
 				if okV then
 					if state == DS.COMPLETED
@@ -587,6 +710,16 @@ function Core.getZoneQuestSummary(mapID)
 							end
 						end
 						local xp, money, repText = queryQuestRewardsCompact(m, qidNum)
+						-- Questie's quest tags: an elite (group) quest shows [46+], a raid quest R
+						local isElite, isRaid = false, false
+						if QDB.IsGroupQuest then
+							local okE, e = pcall(QDB.IsGroupQuest, qidNum)
+							isElite = okE and e == true
+						end
+						if QDB.IsRaidQuest then
+							local okR, r = pcall(QDB.IsRaidQuest, qidNum)
+							isRaid = okR and r == true
+						end
 						missing[#missing + 1] = {
 							id = qidNum,
 							name = qName,
@@ -602,11 +735,15 @@ function Core.getZoneQuestSummary(mapID)
 							xp = xp,
 							money = money,
 							repText = repText,
+							dungeon = group.dungeon,
+							elite = isElite,
+							raid = isRaid,
 						}
 					end
 				end
 			end
 		end
+	end
 	end
 
 	local total = completed + available + active + locked
@@ -635,6 +772,780 @@ function Core.getZoneQuestSummary(mapID)
 	}
 	questCache[mapID] = summary
 	return summary
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Special non-zone quest categories (Crafting, Camping, Professions, Class) shown on every map
+
+Special.CATS = {
+	[16941] = { key = "crafting",       en = "Crafting",       tr = "Zanaat",         icon = "Interface\\Icons\\Trade_BlackSmithing",          order = 1 },
+	[-666]  = { key = "camping",        en = "Camping",        tr = "Kampçılık",      icon = "Interface\\Icons\\Spell_Fire_Fire",              order = 2 },
+	[-101]  = { key = "fishing",        en = "Fishing",        tr = "Balıkçılık",     icon = "Interface\\Icons\\Trade_Fishing",                order = 10 },
+	[-304]  = { key = "cooking",        en = "Cooking",        tr = "Aşçılık",        icon = "Interface\\Icons\\INV_Misc_Food_15",             order = 11 },
+	[-324]  = { key = "firstaid",       en = "First Aid",      tr = "İlk Yardım",     icon = "Interface\\Icons\\Spell_Holy_SealOfSacrifice",   order = 12 },
+	[-121]  = { key = "blacksmithing",  en = "Blacksmithing",  tr = "Demircilik",     icon = "Interface\\Icons\\Trade_BlackSmithing",          order = 20 },
+	[-181]  = { key = "alchemy",        en = "Alchemy",        tr = "Simya",          icon = "Interface\\Icons\\Trade_Alchemy",                order = 21 },
+	[-182]  = { key = "leatherworking", en = "Leatherworking", tr = "Dericilik",      icon = "Interface\\Icons\\Trade_LeatherWorking",         order = 22 },
+	[-201]  = { key = "engineering",    en = "Engineering",    tr = "Mühendislik",    icon = "Interface\\Icons\\Trade_Engineering",            order = 23 },
+	[-264]  = { key = "tailoring",      en = "Tailoring",      tr = "Terzilik",       icon = "Interface\\Icons\\Trade_Tailoring",              order = 24 },
+	[-24]   = { key = "herbalism",      en = "Herbalism",      tr = "Bitkicilik",     icon = "Interface\\Icons\\Trade_Herbalism",              order = 25 },
+	[-371]  = { key = "inscription",    en = "Inscription",    tr = "Yazıtçılık",     icon = "Interface\\Icons\\INV_Inscription_Tradeskill01", order = 26 },
+	[-373]  = { key = "jewelcrafting",  en = "Jewelcrafting",  tr = "Mücevhercilik",  icon = "Interface\\Icons\\INV_Misc_Gem_01",              order = 27 },
+	[-377]  = { key = "archaeology",    en = "Archaeology",    tr = "Arkeoloji",      icon = "Interface\\Icons\\Trade_Archaeology",            order = 28 },
+	[-500]  = { key = "skinning",       en = "Skinning",       tr = "Deri Yüzme",     icon = "Interface\\Icons\\INV_Misc_Pelt_Wolf_01",        order = 29 },
+	[-501]  = { key = "mining",         en = "Mining",         tr = "Madencilik",     icon = "Interface\\Icons\\Trade_Mining",                 order = 30 },
+	[-502]  = { key = "enchanting",     en = "Enchanting",     tr = "Büyücülük",      icon = "Interface\\Icons\\Trade_Engraving",              order = 31 },
+	[-61]   = { key = "warlock",        en = "Warlock",        tr = "Warlock",        classToken = "WARLOCK",     order = 50 },
+	[-81]   = { key = "warrior",        en = "Warrior",        tr = "Warrior",        classToken = "WARRIOR",     order = 50 },
+	[-82]   = { key = "shaman",         en = "Shaman",         tr = "Shaman",         classToken = "SHAMAN",      order = 50 },
+	[-141]  = { key = "paladin",        en = "Paladin",        tr = "Paladin",        classToken = "PALADIN",     order = 50 },
+	[-161]  = { key = "mage",           en = "Mage",           tr = "Mage",           classToken = "MAGE",        order = 50 },
+	[-162]  = { key = "rogue",          en = "Rogue",          tr = "Rogue",          classToken = "ROGUE",       order = 50 },
+	[-261]  = { key = "hunter",         en = "Hunter",         tr = "Hunter",         classToken = "HUNTER",      order = 50 },
+	[-262]  = { key = "priest",         en = "Priest",         tr = "Priest",         classToken = "PRIEST",      order = 50 },
+	[-263]  = { key = "druid",          en = "Druid",          tr = "Druid",          classToken = "DRUID",       order = 50 },
+	[-372]  = { key = "deathknight",    en = "Death Knight",   tr = "Death Knight",   classToken = "DEATHKNIGHT", order = 50 },
+	[-395]  = { key = "monk",           en = "Monk",           tr = "Monk",           classToken = "MONK",        order = 50 },
+}
+
+function Special.getCatLabel(cat)
+	if not cat then return "" end
+	if cat.classToken and LOCALIZED_CLASS_NAMES_MALE then
+		local loc = LOCALIZED_CLASS_NAMES_MALE[cat.classToken]
+		if type(loc) == "string" and loc ~= "" and not ns.isSecret(loc) then
+			return loc
+		end
+	end
+	return L(cat.tr or cat.en, cat.en)
+end
+
+function Special.matchHeaderName(header)
+	if type(header) ~= "string" or header == "" or ns.isSecret(header) then return nil end
+	local hLow = header:lower()
+	for _, cat in pairs(Special.CATS) do
+		if cat.en:lower() == hLow or (cat.tr and cat.tr:lower() == hLow) then
+			return cat
+		end
+		if cat.classToken and LOCALIZED_CLASS_NAMES_MALE then
+			local loc = LOCALIZED_CLASS_NAMES_MALE[cat.classToken]
+			if type(loc) == "string" and loc:lower() == hLow then return cat end
+		end
+	end
+	if hLow == "archeology" then return Special.CATS[-377] end
+	return nil
+end
+
+function Special.resolveParentArea(ZDB, aid)
+	if type(aid) ~= "number" then return nil end
+	if ZDB and ZDB.GetParentZoneId then
+		local ok, pid = pcall(ZDB.GetParentZoneId, ZDB, aid)
+		if ok and type(pid) == "number" and pid > 0 then return pid end
+	end
+	return aid
+end
+
+function Special.collectEntityAreas(m, idList, queryFn, outAreas, maxIds)
+	if type(idList) ~= "table" or not queryFn then return end
+	local ZDB = m.ZoneDB
+	local limit = maxIds and math.min(#idList, maxIds) or #idList
+	for i = 1, limit do
+		local eid = idList[i]
+		if type(eid) == "number" then
+			local okSp, spawns = pcall(queryFn, eid, "spawns")
+			if okSp and type(spawns) == "table" then
+				for spawnArea in pairs(spawns) do
+					local resolved = Special.resolveParentArea(ZDB, spawnArea)
+					if resolved then outAreas[resolved] = true end
+				end
+			end
+		end
+	end
+end
+
+-- Build a lazily-cached static index of NPC/Object-started special quests per areaId.
+-- Item-only started quests (e.g. Craftsman's Writs in 16941) are NOT indexed as "Available"
+-- until accepted into the Quest Log, preventing unowned writ spam across zones.
+function Special.ensureStarterIndex(m)
+	local zm = m and m.Journey and m.Journey.zoneMap
+	if not zm then return {} end
+	if Special.starterIndex and Special.starterZoneMapRef == zm then
+		return Special.starterIndex
+	end
+	local QDB = m.DB
+	local byArea = {}
+	for sortId, cat in pairs(Special.CATS) do
+		local bucket = zm[sortId]
+		if type(bucket) == "table" then
+			for qid in pairs(bucket) do
+				local qidNum = tonumber(qid)
+				if qidNum then
+					local okS, startedBy = pcall(QDB.QueryQuestSingle, qidNum, "startedBy")
+					if okS and type(startedBy) == "table" then
+						local hasNpc = type(startedBy[1]) == "table" and #startedBy[1] > 0
+						local hasObj = type(startedBy[2]) == "table" and #startedBy[2] > 0
+						if hasNpc or hasObj then
+							local areas = {}
+							if hasNpc and QDB.QueryNPCSingle then
+								Special.collectEntityAreas(m, startedBy[1], QDB.QueryNPCSingle, areas)
+							end
+							if hasObj and QDB.QueryObjectSingle then
+								Special.collectEntityAreas(m, startedBy[2], QDB.QueryObjectSingle, areas)
+							end
+							for aid in pairs(areas) do
+								local list = byArea[aid]
+								if not list then
+									list = {}
+									byArea[aid] = list
+								end
+								list[#list + 1] = { qid = qidNum, cat = cat }
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	Special.starterIndex = byArea
+	Special.starterZoneMapRef = zm
+	return byArea
+end
+
+-- Collect localized item drop areas for an item objective: accepts Quest items (class == 12)
+-- or drops localized to at most 4 zones so generic crafting reagents never spam unrelated maps.
+function Special.collectLocalizedItemAreas(m, itemId, outAreas)
+	local QDB = m and m.DB
+	if not QDB or not QDB.QueryItemSingle or type(itemId) ~= "number" then return end
+	local okC, cls = pcall(QDB.QueryItemSingle, itemId, "class")
+	local isQuestItem = okC and cls == 12
+	local cand = {}
+	local okN, npcDrops = pcall(QDB.QueryItemSingle, itemId, "npcDrops")
+	if okN and type(npcDrops) == "table" and #npcDrops > 0 and QDB.QueryNPCSingle then
+		if isQuestItem or #npcDrops <= 20 then
+			Special.collectEntityAreas(m, npcDrops, QDB.QueryNPCSingle, cand, isQuestItem and 80 or 20)
+		else
+			return -- drops from too many NPCs worldwide (generic trade good)
+		end
+	end
+	local okO, objDrops = pcall(QDB.QueryItemSingle, itemId, "objectDrops")
+	if okO and type(objDrops) == "table" and #objDrops > 0 and QDB.QueryObjectSingle then
+		if isQuestItem or #objDrops <= 20 then
+			Special.collectEntityAreas(m, objDrops, QDB.QueryObjectSingle, cand, isQuestItem and 80 or 20)
+		else
+			return
+		end
+	end
+	local distinct = 0
+	for _ in pairs(cand) do distinct = distinct + 1 end
+	if distinct > 0 and (isQuestItem or distinct <= 4) then
+		for aid in pairs(cand) do outAreas[aid] = true end
+	end
+end
+
+-- Resolve all uiMapIDs where an active quest currently has work (objectives or turn-in).
+function Special.collectActiveWorkMaps(m, qid, isComplete, blizzMapQuestSet, curMapID)
+	local mapSet, mapList = {}, {}
+	local function addMap(uMap)
+		if type(uMap) == "number" and uMap > 0 and not mapSet[uMap] then
+			mapSet[uMap] = true
+			mapList[#mapList + 1] = uMap
+		end
+	end
+	local function addArea(aid)
+		if not m or not m.ZoneDB or type(aid) ~= "number" then return end
+		local resolved = Special.resolveParentArea(m.ZoneDB, aid)
+		if not resolved then return end
+		local okM, uMap = pcall(m.ZoneDB.GetUiMapIdByAreaId, m.ZoneDB, resolved)
+		if okM and type(uMap) == "number" and uMap > 0 then
+			addMap(uMap)
+		end
+	end
+	local function addAreaSet(areas)
+		local sorted = {}
+		for aid in pairs(areas) do sorted[#sorted + 1] = aid end
+		table.sort(sorted)
+		for i = 1, #sorted do addArea(sorted[i]) end
+	end
+
+	-- 1. Blizzard live map pin on the viewed map (WoW Forever 1.60+)
+	if blizzMapQuestSet and blizzMapQuestSet[qid] and curMapID then
+		addMap(curMapID)
+	end
+
+	-- 2. Live QuestieMap pins (most accurate for multi-zone quests with partial progress)
+	local hasLiveObjPins = false
+	if QuestieLoader and QuestieLoader.ImportModule then
+		local okM, QMap = pcall(QuestieLoader.ImportModule, QuestieLoader, "QuestieMap")
+		if okM and type(QMap) == "table" and type(QMap.questIdFrames) == "table" then
+			local frameMap = QMap.questIdFrames[qid]
+			if type(frameMap) == "table" then
+				for _, ref in pairs(frameMap) do
+					local f = (type(ref) == "string") and _G[ref] or ref
+					local tf = type(f)
+					if (tf == "table" or tf == "userdata") and not f.miniMapIcon and not f.hidden and type(f.data) == "table" then
+						local fMap = tonumber(f.UiMapID)
+						local typ = f.data.Type
+						local want = isComplete and (typ == "complete") or (typ ~= "available")
+						if want and fMap and fMap > 0 then
+							addMap(fMap)
+							if not isComplete and typ ~= "complete" and typ ~= "incomplete" then
+								hasLiveObjPins = true
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- 3. Blizzard native next waypoint
+	if C_QuestLog and C_QuestLog.GetNextWaypoint then
+		local okW, wMap, wx, wy = pcall(C_QuestLog.GetNextWaypoint, qid)
+		if okW and not ns.isSecret(wMap) and not ns.isSecret(wx) and not ns.isSecret(wy)
+			and type(wMap) == "number" and wMap > 0
+			and type(wx) == "number" and type(wy) == "number" and wx > 0 and wy > 0 then
+			addMap(wMap)
+		end
+	end
+
+	-- 4. Static Questie DB (turn-in NPC when complete; objectives + turn-in when incomplete)
+	if m and m.DB and m.DB.QueryQuestSingle then
+		local QDB = m.DB
+		if not isComplete and not hasLiveObjPins then
+			local objAreas = {}
+			local okO, objs = pcall(QDB.QueryQuestSingle, qid, "objectives")
+			if okO and type(objs) == "table" then
+				if type(objs[1]) == "table" and QDB.QueryNPCSingle then
+					local ids = {}
+					for _, e in pairs(objs[1]) do
+						if type(e) == "table" and type(e[1]) == "number" then ids[#ids + 1] = e[1] end
+					end
+					Special.collectEntityAreas(m, ids, QDB.QueryNPCSingle, objAreas)
+				end
+				if type(objs[2]) == "table" and QDB.QueryObjectSingle then
+					local ids = {}
+					for _, e in pairs(objs[2]) do
+						if type(e) == "table" and type(e[1]) == "number" then ids[#ids + 1] = e[1] end
+					end
+					Special.collectEntityAreas(m, ids, QDB.QueryObjectSingle, objAreas)
+				end
+				if type(objs[3]) == "table" then
+					for _, e in pairs(objs[3]) do
+						if type(e) == "table" and type(e[1]) == "number" then
+							Special.collectLocalizedItemAreas(m, e[1], objAreas)
+						end
+					end
+				end
+				if type(objs[5]) == "table" and QDB.QueryNPCSingle then
+					for _, e in pairs(objs[5]) do
+						if type(e) == "table" and type(e[1]) == "table" then
+							Special.collectEntityAreas(m, e[1], QDB.QueryNPCSingle, objAreas)
+						end
+					end
+				end
+			end
+			local okT, trig = pcall(QDB.QueryQuestSingle, qid, "triggerEnd")
+			if okT and type(trig) == "table" and type(trig[2]) == "table" then
+				for zAid in pairs(trig[2]) do
+					local resolved = Special.resolveParentArea(m.ZoneDB, zAid)
+					if resolved then objAreas[resolved] = true end
+				end
+			end
+			addAreaSet(objAreas)
+		end
+
+		-- Turn-in NPC/Object (primary target for completed quests and Craftsman's Writ deliveries)
+		local finAreas = {}
+		local okF, finBy = pcall(QDB.QueryQuestSingle, qid, "finishedBy")
+		if okF and type(finBy) == "table" then
+			if type(finBy[1]) == "table" and QDB.QueryNPCSingle then
+				Special.collectEntityAreas(m, finBy[1], QDB.QueryNPCSingle, finAreas)
+			end
+			if type(finBy[2]) == "table" and QDB.QueryObjectSingle then
+				Special.collectEntityAreas(m, finBy[2], QDB.QueryObjectSingle, finAreas)
+			end
+		end
+		addAreaSet(finAreas)
+
+		if #mapList == 0 then
+			local startAreas = {}
+			local okS, startBy = pcall(QDB.QueryQuestSingle, qid, "startedBy")
+			if okS and type(startBy) == "table" then
+				if type(startBy[1]) == "table" and QDB.QueryNPCSingle then
+					Special.collectEntityAreas(m, startBy[1], QDB.QueryNPCSingle, startAreas)
+				end
+				if type(startBy[2]) == "table" and QDB.QueryObjectSingle then
+					Special.collectEntityAreas(m, startBy[2], QDB.QueryObjectSingle, startAreas)
+				end
+			end
+			addAreaSet(startAreas)
+		end
+	end
+
+	return { mapSet = mapSet, mapList = mapList, primaryMapID = mapList[1] }
+end
+
+-- Resolve a static objective coordinate from Questie DB for an active quest (used when no live pin exists)
+function Special.resolveStaticObjectiveLocation(m, questId, preferredMapID)
+	if not m or not m.DB or not m.DB.QueryQuestSingle or not questId then return nil end
+	local QDB, ZDB = m.DB, m.ZoneDB
+	local prefArea = nil
+	if preferredMapID and ZDB and ZDB.GetAreaIdByUiMapId then
+		local okP, aid = pcall(ZDB.GetAreaIdByUiMapId, ZDB, preferredMapID)
+		if okP then prefArea = aid end
+	end
+
+	local function pickFromEntities(idList, queryFn, maxIds)
+		if type(idList) ~= "table" or #idList == 0 or not queryFn then return nil end
+		local fallback = nil
+		local limit = maxIds and math.min(#idList, maxIds) or #idList
+		for i = 1, limit do
+			local eid = idList[i]
+			if type(eid) == "number" then
+				local okSp, spawns = pcall(queryFn, eid, "spawns")
+				local okNm, ename = pcall(queryFn, eid, "name")
+				if okSp and type(spawns) == "table" then
+					if prefArea then
+						for zId, coords in pairs(spawns) do
+							if Special.resolveParentArea(ZDB, zId) == prefArea and type(coords) == "table" and coords[1] then
+								local c = coords[1]
+								if type(c[1]) == "number" and type(c[2]) == "number" and c[1] > 0 and c[2] > 0 then
+									return {
+										mapID = preferredMapID,
+										nx = c[1] / 100,
+										ny = c[2] / 100,
+										giverName = (okNm and type(ename) == "string") and ename or nil,
+									}
+								end
+							end
+						end
+					end
+					if not fallback then
+						for zId, coords in pairs(spawns) do
+							if type(coords) == "table" and coords[1] then
+								local c = coords[1]
+								if type(c[1]) == "number" and type(c[2]) == "number" and c[1] > 0 and c[2] > 0 then
+									local resolved = Special.resolveParentArea(ZDB, zId)
+									local okM, uMap = pcall(ZDB.GetUiMapIdByAreaId, ZDB, resolved)
+									if okM and uMap then
+										fallback = {
+											mapID = uMap,
+											nx = c[1] / 100,
+											ny = c[2] / 100,
+											giverName = (okNm and type(ename) == "string") and ename or nil,
+										}
+										break
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+		return fallback
+	end
+
+	local okO, objs = pcall(QDB.QueryQuestSingle, questId, "objectives")
+	local fallback = nil
+	if okO and type(objs) == "table" then
+		if type(objs[1]) == "table" and QDB.QueryNPCSingle then
+			local ids = {}
+			for _, e in pairs(objs[1]) do if type(e) == "table" and type(e[1]) == "number" then ids[#ids + 1] = e[1] end end
+			local loc = pickFromEntities(ids, QDB.QueryNPCSingle)
+			if loc and (not preferredMapID or loc.mapID == preferredMapID) then return loc end
+			fallback = fallback or loc
+		end
+		if type(objs[2]) == "table" and QDB.QueryObjectSingle then
+			local ids = {}
+			for _, e in pairs(objs[2]) do if type(e) == "table" and type(e[1]) == "number" then ids[#ids + 1] = e[1] end end
+			local loc = pickFromEntities(ids, QDB.QueryObjectSingle)
+			if loc and (not preferredMapID or loc.mapID == preferredMapID) then return loc end
+			fallback = fallback or loc
+		end
+		if type(objs[3]) == "table" and QDB.QueryItemSingle then
+			for _, e in pairs(objs[3]) do
+				if type(e) == "table" and type(e[1]) == "number" then
+					local itemId = e[1]
+					local areas = {}
+					Special.collectLocalizedItemAreas(m, itemId, areas)
+					if next(areas) ~= nil then
+						local okN, npcDrops = pcall(QDB.QueryItemSingle, itemId, "npcDrops")
+						if okN and type(npcDrops) == "table" then
+							local loc = pickFromEntities(npcDrops, QDB.QueryNPCSingle, 40)
+							if loc and (not preferredMapID or loc.mapID == preferredMapID) then return loc end
+							fallback = fallback or loc
+						end
+						local okOb, objDrops = pcall(QDB.QueryItemSingle, itemId, "objectDrops")
+						if okOb and type(objDrops) == "table" then
+							local loc = pickFromEntities(objDrops, QDB.QueryObjectSingle, 40)
+							if loc and (not preferredMapID or loc.mapID == preferredMapID) then return loc end
+							fallback = fallback or loc
+						end
+					end
+				end
+			end
+		end
+		if type(objs[5]) == "table" and QDB.QueryNPCSingle then
+			for _, e in pairs(objs[5]) do
+				if type(e) == "table" and type(e[1]) == "table" then
+					local loc = pickFromEntities(e[1], QDB.QueryNPCSingle)
+					if loc and (not preferredMapID or loc.mapID == preferredMapID) then return loc end
+					fallback = fallback or loc
+				end
+			end
+		end
+	end
+	local okT, trig = pcall(QDB.QueryQuestSingle, questId, "triggerEnd")
+	if okT and type(trig) == "table" and type(trig[2]) == "table" then
+		for zId, coords in pairs(trig[2]) do
+			if type(coords) == "table" and coords[1] then
+				local c = coords[1]
+				if type(c[1]) == "number" and type(c[2]) == "number" and c[1] > 0 and c[2] > 0 then
+					local resolved = Special.resolveParentArea(ZDB, zId)
+					local okM, uMap = pcall(ZDB.GetUiMapIdByAreaId, ZDB, resolved)
+					if okM and uMap then
+						local loc = { mapID = uMap, nx = c[1] / 100, ny = c[2] / 100 }
+						if not preferredMapID or uMap == preferredMapID then return loc end
+						fallback = fallback or loc
+					end
+				end
+			end
+		end
+	end
+	return fallback
+end
+
+function Special.formatZoneNames(mapList, excludeMapID)
+	if type(mapList) ~= "table" or #mapList == 0 then return nil end
+	local names, seen = {}, {}
+	for i = 1, #mapList do
+		local mid = mapList[i]
+		if mid ~= excludeMapID then
+			local nm = Core.getMapName(mid)
+			if type(nm) == "string" and nm ~= "" and not seen[nm] then
+				seen[nm] = true
+				names[#names + 1] = nm
+			end
+		end
+	end
+	if #names == 0 then return nil end
+	if #names <= 2 then return table.concat(names, ", ") end
+	return names[1] .. ", " .. names[2] .. " +" .. tostring(#names - 2)
+end
+
+-- Scan Blizzard's live Quest Log for active quests under Crafting/Profession/Class headers
+-- (catches brand-new Forever quests even if not in Questie's zoneMap yet, or when Questie is absent).
+function Special.scanQuestLogActive(m, seenIds, outList)
+	local curHeader = nil
+	local function consider(qid, title, level)
+		if type(qid) ~= "number" or qid <= 0 or seenIds[qid] then return end
+		local cat = nil
+		if m and m.DB and m.DB.QueryQuestSingle then
+			local okZ, zos = pcall(m.DB.QueryQuestSingle, qid, "zoneOrSort")
+			if okZ and zos and Special.CATS[zos] then cat = Special.CATS[zos] end
+		end
+		if not cat and curHeader then
+			cat = Special.matchHeaderName(curHeader)
+		end
+		if cat then
+			seenIds[qid] = true
+			outList[#outList + 1] = {
+				qid = qid,
+				cat = cat,
+				logTitle = (type(title) == "string" and not ns.isSecret(title) and title ~= "") and title or nil,
+				logLevel = (type(level) == "number" and not ns.isSecret(level) and level > 0) and level or nil,
+			}
+		end
+	end
+
+	if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
+		local okN, numEntries = pcall(C_QuestLog.GetNumQuestLogEntries)
+		if okN and type(numEntries) == "number" and not ns.isSecret(numEntries) then
+			for i = 1, numEntries do
+				local okI, info = pcall(C_QuestLog.GetInfo, i)
+				if okI and type(info) == "table" then
+					if info.isHeader then
+						curHeader = (type(info.title) == "string" and not ns.isSecret(info.title)) and info.title or nil
+					elseif info.questID then
+						consider(info.questID, info.title, info.level)
+					end
+				end
+			end
+			return
+		end
+	end
+	if GetNumQuestLogEntries and GetQuestLogTitle then
+		local okN, numEntries = pcall(GetNumQuestLogEntries)
+		if okN and type(numEntries) == "number" and not ns.isSecret(numEntries) then
+			for i = 1, numEntries do
+				local okT, title, level, _, isHeader, _, _, _, qid = pcall(GetQuestLogTitle, i)
+				if okT then
+					if isHeader then
+						curHeader = (type(title) == "string" and not ns.isSecret(title)) and title or nil
+					elseif qid then
+						consider(qid, title, level)
+					end
+				end
+			end
+		end
+	end
+end
+
+function Special.buildQuestRecord(m, qidNum, status, prio, cat, mapID, onMap, workMaps, logTitle, logLevel)
+	local QDB = m and m.DB or nil
+	local hidden = m and m.Corrections and m.Corrections.hiddenQuests or nil
+	local qName, qLvl
+	if QDB and QDB.QueryQuestSingle then
+		qName, qLvl = queryQuestNameAndLevel(QDB, qidNum)
+	else
+		qName = logTitle or Core.getQuestTitle(qidNum) or ("Quest #" .. tostring(qidNum))
+		qLvl = logLevel or 0
+	end
+	if (not qName or qName == ("Quest #" .. tostring(qidNum))) and logTitle then qName = logTitle end
+	if (not qLvl or qLvl == 0) and logLevel then qLvl = logLevel end
+
+	local preList = QDB and getQuestPreIDs(QDB, qidNum) or nil
+	local nextId = QDB and getQuestNextID(QDB, qidNum) or 0
+	local hasPre = preList ~= nil and #preList > 0
+	local hasNext = nextId > 0 and (not hidden or not hidden[nextId])
+	local isChain = hasPre or hasNext
+	local isChainStart = hasNext and not hasPre
+	local preHintName, preHintLvl = nil, 0
+	if hasPre and QDB then
+		local pickId = preList[1]
+		for pi = 1, #preList do
+			local pid = preList[pi]
+			if type(pid) == "number" and pid > 0 and not isQuestCompletedAPI(pid) then
+				pickId = pid
+				break
+			end
+		end
+		if type(pickId) == "number" and pickId > 0 then
+			preHintName, preHintLvl = queryQuestNameAndLevel(QDB, pickId)
+		end
+	end
+	local xp, money, repText = 0, 0, nil
+	if m then xp, money, repText = queryQuestRewardsCompact(m, qidNum) end
+	local isElite, isRaid = false, false
+	if QDB and QDB.IsGroupQuest then
+		local okE, e = pcall(QDB.IsGroupQuest, qidNum)
+		isElite = okE and e == true
+	end
+	if QDB and QDB.IsRaidQuest then
+		local okR, r = pcall(QDB.IsRaidQuest, qidNum)
+		isRaid = okR and r == true
+	end
+	local targetMapID = onMap and mapID or (workMaps and workMaps.primaryMapID) or nil
+	local targetZonesText = nil
+	if not onMap and workMaps then
+		targetZonesText = Special.formatZoneNames(workMaps.mapList, mapID)
+	end
+	return {
+		id = qidNum,
+		name = qName,
+		level = qLvl,
+		status = status,
+		prio = prio,
+		isChain = isChain,
+		isChainStart = isChainStart,
+		hasPre = hasPre,
+		hasNext = hasNext,
+		preHintName = preHintName,
+		preHintLvl = preHintLvl,
+		xp = xp,
+		money = money,
+		repText = repText,
+		elite = isElite,
+		raid = isRaid,
+		specialCat = cat.key,
+		specialCatName = Special.getCatLabel(cat),
+		specialCatEn = cat.en,
+		onMap = onMap and true or false,
+		targetMapID = targetMapID,
+		targetZonesText = targetZonesText,
+	}
+end
+
+-- Returns grouped Crafting / Camping / Profession / Class quests for any map (zone, continent, or world).
+-- On a zone map: includes on-map Available/Locked starters plus ALL Active quests in these categories
+-- (flagging which ones have work on this map vs another zone so the player can jump straight there).
+function Core.getSpecialQuestGroups(mapID)
+	local cacheKey = (ns.lang or "en") .. ":" .. tostring(mapID or 0)
+	local cached = Special.cache[cacheKey]
+	if cached ~= nil then return cached end
+
+	local m = getQuestieModules()
+	local areaId = nil
+	if mapID and m and m.ZoneDB and m.ZoneDB.GetAreaIdByUiMapId then
+		local okA, aid = pcall(m.ZoneDB.GetAreaIdByUiMapId, m.ZoneDB, mapID)
+		if okA and type(aid) == "number" and aid > 0 then areaId = aid end
+	end
+
+	-- Continent zone set (so continent maps highlight categories with work on that continent)
+	local contZones = nil
+	if not areaId and mapID and ns.CONTINENT_MAPS and ns.CONTINENT_MAPS[mapID] then
+		local cz = Explore.getContinentZones(mapID, ns.isForever)
+		if cz then
+			contZones = {}
+			for i = 1, #cz do contZones[cz[i][1]] = true end
+		end
+	end
+
+	-- Blizzard native map pins for the viewed map (if available on client)
+	local blizzMapQuestSet = nil
+	if mapID and C_QuestLog and C_QuestLog.GetQuestsOnMap then
+		local okQ, qlist = pcall(C_QuestLog.GetQuestsOnMap, mapID)
+		if okQ and type(qlist) == "table" and #qlist > 0 then
+			blizzMapQuestSet = {}
+			for i = 1, #qlist do
+				local entry = qlist[i]
+				if type(entry) == "table" and type(entry.questID) == "number" then
+					blizzMapQuestSet[entry.questID] = true
+				end
+			end
+		end
+	end
+
+	local QDB = m and m.DB or nil
+	local DS = QDB and QDB.DoableStates or nil
+	local hidden = m and m.Corrections and m.Corrections.hiddenQuests or nil
+	local hideOnMap = m and m.Blacklist and m.Blacklist.HIDE_ON_MAP or nil
+	local pointers = QDB and QDB.QuestPointers or nil
+	local myFaction = UnitFactionGroup and UnitFactionGroup("player")
+	if ns.isSecret(myFaction) then myFaction = nil end
+
+	local groupsByKey, groups = {}, {}
+	local function ensureGroup(cat)
+		local g = groupsByKey[cat.key]
+		if not g then
+			g = {
+				catKey = cat.key,
+				name = Special.getCatLabel(cat),
+				enName = cat.en,
+				icon = cat.icon,
+				classToken = cat.classToken,
+				order = cat.order or 99,
+				hasHere = false,
+				quests = {},
+			}
+			groupsByKey[cat.key] = g
+			groups[#groups + 1] = g
+		end
+		return g
+	end
+
+	local seen = {}
+
+	-- 1. All ACTIVE quests in Crafting / Camping / Profession / Class categories
+	local activeCandidates = {}
+	if m and m.Journey and m.Journey.zoneMap then
+		for sortId, cat in pairs(Special.CATS) do
+			local bucket = m.Journey.zoneMap[sortId]
+			if type(bucket) == "table" then
+				for qid in pairs(bucket) do
+					local qidNum = tonumber(qid)
+					if qidNum and not seen[qidNum] and isQuestOnLogAPI(qidNum) then
+						seen[qidNum] = true
+						activeCandidates[#activeCandidates + 1] = { qid = qidNum, cat = cat }
+					end
+				end
+			end
+		end
+	end
+	Special.scanQuestLogActive(m, seen, activeCandidates)
+
+	for i = 1, #activeCandidates do
+		local c = activeCandidates[i]
+		local isDone = Core.isQuestComplete(c.qid)
+		local work = Special.collectActiveWorkMaps(m, c.qid, isDone, blizzMapQuestSet, mapID)
+		local onMap = false
+		if areaId and mapID then
+			onMap = work.mapSet[mapID] == true
+		elseif contZones then
+			for _, mid in ipairs(work.mapList) do
+				if contZones[mid] then onMap = true; break end
+			end
+		end
+		-- On continent/world maps, always show the concrete zone name even when on that continent
+		local rec = Special.buildQuestRecord(m, c.qid, "active", 2, c.cat, mapID, areaId and onMap or false, work, c.logTitle, c.logLevel)
+		if contZones and onMap then
+			-- Prefer a map inside this continent as primary target when clicking from continent view
+			for _, mid in ipairs(work.mapList) do
+				if contZones[mid] then rec.targetMapID = mid; break end
+			end
+		end
+		local g = ensureGroup(c.cat)
+		if onMap then g.hasHere = true end
+		g.quests[#g.quests + 1] = rec
+	end
+
+	-- 2. On-this-map AVAILABLE / LOCKED starters in Crafting / Camping / Profession / Class
+	if areaId and m and QDB and DS then
+		local starterIdx = Special.ensureStarterIndex(m)
+		local areaStarters = starterIdx[areaId]
+		if type(areaStarters) == "table" then
+			for i = 1, #areaStarters do
+				local entry = areaStarters[i]
+				local qidNum = entry.qid
+				if qidNum and not seen[qidNum] and (not pointers or pointers[qidNum]) then
+					seen[qidNum] = true
+					local isHidden = hidden and hidden[qidNum] and hidden[qidNum] ~= hideOnMap
+					local isEvent = m.Event and m.Event.IsEventQuest and m.Event.IsEventQuest(qidNum)
+					local isRep = (QDB.IsRepeatable and QDB.IsRepeatable(qidNum))
+						or (QDB.IsDailyQuest and QDB.IsDailyQuest(qidNum))
+						or (QDB.IsWeeklyQuest and QDB.IsWeeklyQuest(qidNum))
+					local isOtherFaction = isOtherFactionQuest(m, qidNum, myFaction)
+						and not isQuestOnLogAPI(qidNum) and not isQuestCompletedAPI(qidNum)
+					if not isHidden and not isRep and not isEvent and not isOtherFaction then
+						local okV, _, _, state = pcall(QDB.IsDoableVerbose, qidNum, false, true, false)
+						if okV then
+							local isDone = (state == DS.COMPLETED)
+								or (state == DS.NEXTQUESTINCHAIN_ACTIVE_OR_COMPLETED)
+								or (state == DS.EXCLUSIVE_COMPLETED)
+								or isQuestCompletedAPI(qidNum)
+							if not isDone and (state == DS.AVAILABLE
+								or state == DS.QUEST_LOG
+								or state == DS.EXCLUSIVE_IN_QUEST_LOG
+								or state == DS.PARENT_ACTIVE
+								or state == DS.NO_PREQUESTSINGLE
+								or state == DS.NO_PREQUESTGROUP
+								or state == DS.PARENT_INACTIVE) then
+								local status, prio
+								if state == DS.QUEST_LOG or state == DS.EXCLUSIVE_IN_QUEST_LOG or state == DS.PARENT_ACTIVE or isQuestOnLogAPI(qidNum) then
+									status, prio = "active", 2
+								elseif state == DS.AVAILABLE then
+									status, prio = "available", 1
+								else
+									status, prio = "locked", 3
+								end
+								local rec = Special.buildQuestRecord(m, qidNum, status, prio, entry.cat, mapID, true, nil)
+								local g = ensureGroup(entry.cat)
+								g.hasHere = true
+								g.quests[#g.quests + 1] = rec
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	for i = 1, #groups do
+		table.sort(groups[i].quests, function(a, b)
+			if a.onMap ~= b.onMap then return a.onMap end
+			if a.prio ~= b.prio then return a.prio < b.prio end
+			if a.level ~= b.level then return a.level < b.level end
+			return a.name < b.name
+		end)
+	end
+	table.sort(groups, function(a, b)
+		if a.hasHere ~= b.hasHere then return a.hasHere end
+		if a.order ~= b.order then return a.order < b.order end
+		return a.name < b.name
+	end)
+
+	Special.cache[cacheKey] = groups
+	return groups
 end
 
 -- Detailed chain, reward, and (when includeFull=true) description + starter/finisher info for a quest
@@ -785,6 +1696,71 @@ function Core.isQuestInLog(qid)
 	return isQuestOnLogAPI(qid)
 end
 
+-- The objectives of a quest in the Quest Log, as the game reports them: { text, done, have, need } each
+-- ("0/4 Thick Leather", false, 0, 4). nil for a quest that is not in the log.
+function Core.getQuestObjectives(qid)
+	if type(qid) ~= "number" or not isQuestOnLogAPI(qid) then return nil end
+	local out = {}
+	local function add(text, done, have, need)
+		if type(text) ~= "string" or ns.isSecret(text) or text == "" then return end
+		if ns.isSecret(have) or type(have) ~= "number" then have = nil end
+		if ns.isSecret(need) or type(need) ~= "number" then need = nil end
+		if ns.isSecret(done) then done = nil end
+		out[#out + 1] = { text = text, done = done and true or false, have = have, need = need }
+	end
+	if C_QuestLog and C_QuestLog.GetQuestObjectives then
+		local ok, objs = pcall(C_QuestLog.GetQuestObjectives, qid)
+		if ok and type(objs) == "table" then
+			for _, o in ipairs(objs) do
+				if type(o) == "table" then add(o.text, o.finished, o.numFulfilled, o.numRequired) end
+			end
+			return out
+		end
+	end
+	if GetQuestObjectiveInfo then
+		local count = 10
+		if C_QuestLog and C_QuestLog.GetNumQuestObjectives then
+			local okN, n = pcall(C_QuestLog.GetNumQuestObjectives, qid)
+			if okN and type(n) == "number" and not ns.isSecret(n) then count = n end
+		end
+		for i = 1, count do
+			local ok, text, _, finished, have, need = pcall(GetQuestObjectiveInfo, qid, i, false)
+			if not ok or text == nil then break end
+			add(text, finished, have, need)
+		end
+	end
+	return out
+end
+
+-- The objective summary Questie has for a quest that is not in the log yet ("Bring 10 ... to ..."): a list of lines
+function Core.getQuestObjectivesText(qid)
+	local m = getQuestieModules()
+	if not m or type(qid) ~= "number" then return nil end
+	local ok, ot = pcall(m.DB.QueryQuestSingle, qid, "objectivesText")
+	if not ok then return nil end
+	if type(ot) == "string" and ot ~= "" then return { ot } end
+	if type(ot) ~= "table" then return nil end
+	local lines = {}
+	for i = 1, #ot do
+		if type(ot[i]) == "string" and ot[i] ~= "" then lines[#lines + 1] = ot[i] end
+	end
+	return #lines > 0 and lines or nil
+end
+
+-- True when a quest in the Quest Log has all its objectives done and can be turned in
+function Core.isQuestComplete(qid)
+	if type(qid) ~= "number" then return false end
+	if C_QuestLog and C_QuestLog.IsComplete then
+		local ok, comp = pcall(C_QuestLog.IsComplete, qid)
+		if ok then return (not ns.isSecret(comp)) and comp == true end
+	end
+	if IsQuestComplete then
+		local ok, comp = pcall(IsQuestComplete, qid)
+		if ok and not ns.isSecret(comp) and comp then return true end
+	end
+	return false
+end
+
 -- Live Quest Log total active quests and cap (e.g. 40/40 on WoW Forever, 20/20 on Classic Era)
 function Core.getQuestLogCounts()
 	local cur, maxQ = 0, ns.isForever and 40 or 20
@@ -828,7 +1804,7 @@ function Core.getQuestTitle(questId)
 end
 
 -- Resolve the best live navigation coordinate for an active/selected quest (turn-in if complete,
--- Blizzard next-waypoint, nearest live Questie objective icon, or starter/finisher NPC fallback).
+-- preferred-map Questie objective pin, Blizzard next-waypoint, nearest live Questie pin, or static DB fallback).
 function Core.resolveActiveQuestNavTarget(questId, preferredMapID)
 	if type(questId) ~= "number" or questId <= 0 then return nil end
 	local title = Core.getQuestTitle(questId) or ("Quest #" .. tostring(questId))
@@ -839,6 +1815,63 @@ function Core.resolveActiveQuestNavTarget(questId, preferredMapID)
 	if C_QuestLog and C_QuestLog.IsComplete then
 		local okC, comp = pcall(C_QuestLog.IsComplete, questId)
 		if okC and not ns.isSecret(comp) and comp then isComplete = true end
+	end
+
+	-- Helper to pick best live Questie world-map pin (preferring explicit preferredMapID, then player's map)
+	local function findLiveQuestiePin(requireMap)
+		if not (QuestieLoader and QuestieLoader.ImportModule) then return nil end
+		local okM, QMap = pcall(QuestieLoader.ImportModule, QuestieLoader, "QuestieMap")
+		if not (okM and type(QMap) == "table" and type(QMap.questIdFrames) == "table") then return nil end
+		local frameMap = QMap.questIdFrames[questId]
+		if type(frameMap) ~= "table" then return nil end
+		local best, bestScore = nil, 1e12
+		for _, ref in pairs(frameMap) do
+			local f = (type(ref) == "string") and _G[ref] or ref
+			local tf = type(f)
+			if (tf == "table" or tf == "userdata") and not f.miniMapIcon and not f.hidden and type(f.data) == "table" then
+				local fx, fy = tonumber(f.x), tonumber(f.y)
+				local fMap = tonumber(f.UiMapID) or prefMap
+				if fMap and (not requireMap or fMap == requireMap) and fx and fy and fx > 0 and fx <= 100 and fy > 0 and fy <= 100 then
+					local typ = f.data.Type
+					local want = isComplete and (typ == "complete") or (typ ~= "available")
+					if want then
+						local nx, ny = fx / 100, fy / 100
+						local score
+						if preferredMapID and fMap == preferredMapID then
+							score = 0
+						elseif fMap == pMap then
+							score = 500
+						elseif fMap == prefMap then
+							score = 1000
+						else
+							score = 10000
+						end
+						if not isComplete and (typ == "incomplete" or typ == "complete") then
+							score = score + 50
+						end
+						if fMap == pMap and px and py then
+							local dx, dy = nx - px, ny - py
+							score = score + (dx * dx + dy * dy)
+						end
+						if score < bestScore then
+							bestScore = score
+							local dName = (type(f.data.Name) == "string" and f.data.Name ~= "" and f.data.Name ~= title) and f.data.Name or nil
+							local lbl = isComplete and (L("Teslim: ", "Turn in: ") .. title)
+								or (dName and (title .. " (" .. dName .. ")") or title)
+							best = { mapID = fMap, nx = nx, ny = ny, label = lbl }
+						end
+					end
+				end
+			end
+		end
+		return best
+	end
+
+	-- 0. When caller targets a specific map (e.g. clicking a multi-zone quest while viewing Feralas),
+	-- prefer a live Questie pin right on that map over a waypoint in a different zone.
+	if preferredMapID and not isComplete then
+		local onPref = findLiveQuestiePin(preferredMapID)
+		if onPref then return onPref end
 	end
 
 	-- 1. Blizzard native active-quest waypoint (WoW Forever 1.60+)
@@ -862,47 +1895,22 @@ function Core.resolveActiveQuestNavTarget(questId, preferredMapID)
 		end
 	end
 
-	-- 3. Live Questie world-map objective / turn-in icons for this quest (pick nearest on player's map first)
-	if QuestieLoader and QuestieLoader.ImportModule then
-		local okM, QMap = pcall(QuestieLoader.ImportModule, QuestieLoader, "QuestieMap")
-		if okM and type(QMap) == "table" and type(QMap.questIdFrames) == "table" then
-			local frameMap = QMap.questIdFrames[questId]
-			if type(frameMap) == "table" then
-				local best, bestScore = nil, 1e12
-				for _, ref in pairs(frameMap) do
-					local f = (type(ref) == "string") and _G[ref] or ref
-					local tf = type(f)
-					if (tf == "table" or tf == "userdata") and not f.miniMapIcon and not f.hidden and type(f.data) == "table" then
-						local fx, fy = tonumber(f.x), tonumber(f.y)
-						local fMap = tonumber(f.UiMapID) or prefMap
-						if fMap and fx and fy and fx > 0 and fx <= 100 and fy > 0 and fy <= 100 then
-							local typ = f.data.Type
-							local want = isComplete and (typ == "complete") or (typ ~= "available")
-							if want then
-								local nx, ny = fx / 100, fy / 100
-								local score = (fMap == pMap and 0 or (fMap == prefMap and 1000 or 10000))
-								if fMap == pMap and px and py then
-									local dx, dy = nx - px, ny - py
-									score = score + (dx * dx + dy * dy)
-								end
-								if score < bestScore then
-									bestScore = score
-									local dName = (type(f.data.Name) == "string" and f.data.Name ~= "" and f.data.Name ~= title) and f.data.Name or nil
-									local lbl = isComplete and (L("Teslim: ", "Turn in: ") .. title)
-										or (dName and (title .. " (" .. dName .. ")") or title)
-									best = { mapID = fMap, nx = nx, ny = ny, label = lbl }
-								end
-							end
-						end
-					end
-				end
-				if best then return best end
-			end
+	-- 3. Live Questie world-map objective / turn-in icons for this quest
+	local livePin = findLiveQuestiePin(nil)
+	if livePin then return livePin end
+
+	-- 4. Static Questie DB objective coordinates (for incomplete multi-zone/craft quests without live pins)
+	if not isComplete then
+		local m = getQuestieModules()
+		local objLoc = m and Special.resolveStaticObjectiveLocation(m, questId, prefMap) or nil
+		if objLoc then
+			local lbl = title .. (objLoc.giverName and (" (" .. objLoc.giverName .. ")") or "")
+			return { mapID = objLoc.mapID, nx = objLoc.nx, ny = objLoc.ny, label = lbl }
 		end
 	end
 
-	-- 4. Fallback: Turn-in or Quest Giver location from Questie DB
-	local loc = Core.resolveQuestStartLocation(questId, prefMap) or Core.resolveQuestFinishLocation(questId, prefMap)
+	-- 5. Fallback: Turn-in NPC first (active deliveries / Craftsman's Writs), then Quest Giver
+	local loc = Core.resolveQuestFinishLocation(questId, prefMap) or Core.resolveQuestStartLocation(questId, prefMap)
 	if loc then
 		local lbl = title .. (loc.giverName and (" (" .. loc.giverName .. ")") or "")
 		return { mapID = loc.mapID, nx = loc.nx, ny = loc.ny, label = lbl }
@@ -1268,25 +2276,6 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Waypoint & Auto-Next Explorer Routing
 
-local function setNativeBlizzWaypoint(mapID, nx, ny)
-	if not C_Map or not C_Map.SetUserWaypoint or not UiMapPoint or not UiMapPoint.CreateFromCoordinates then
-		return false
-	end
-	if C_Map.CanSetUserWaypointOnMap then
-		local ok, can = pcall(C_Map.CanSetUserWaypointOnMap, mapID)
-		if not ok or not can then return false end
-	end
-	local ok, pt = pcall(UiMapPoint.CreateFromCoordinates, mapID, nx, ny)
-	if not ok or not pt then return false end
-	local ok2 = pcall(C_Map.SetUserWaypoint, pt)
-	if not ok2 then return false end
-	if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
-		pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
-	end
-	ns.setBlizzWaypoint = true
-	return true
-end
-
 function Core.clearWaypoint(silent)
 	ns.activeTarget = nil
 	if ns.setBlizzWaypoint then
@@ -1317,7 +2306,12 @@ function Core.checkWaypointArrival(pMap, px, py)
 	local target = ns.activeTarget
 	if not target or target.isCorpse then return false end
 	if not ns.db or ns.db.autoClearOnArrival == false then return false end
-	if not pMap or not px or not py or pMap ~= target.mapID then return false end
+	-- The player can stand on a smaller map (a town, a cave) than the one the pin is on: read the position on the pin's map
+	if pMap ~= target.mapID then
+		px, py = Core.getPlayerPosOnMap(target.mapID)
+		pMap = target.mapID
+	end
+	if not px or not py then return false end
 
 	local ww, wh = Core.getMapWorldSize(target.mapID)
 	local yd = Explore.estimateYards(px, py, target.nx, target.ny, ww, wh)
@@ -1346,7 +2340,7 @@ function Core.checkWaypointArrival(pMap, px, py)
 	local label = target.label or Core.getMapName(target.mapID)
 	Core.clearWaypoint(true)
 	Core.print(string.format(
-		L("Hedefe ulaşıldı: %s - navigasyon ve pin temizlendi.", "Arrived at %s - navigation & pin cleared."),
+		L("Hedefe ulaşıldı: %s - navigasyon temizlendi.", "Arrived at %s - navigation cleared."),
 		label
 	))
 	return true
@@ -1393,7 +2387,7 @@ function Core.setWaypoint(mapID, nx, ny, label, overlayKey, silent)
 		overlayKey = overlayKey,
 		startedNear = isStartedNear(mapID, nx, ny),
 	}
-	setNativeBlizzWaypoint(mapID, nx, ny)
+	ns.setBlizzWaypoint = false
 	Core.syncTomTom()
 	if not silent then
 		Core.print(string.format(

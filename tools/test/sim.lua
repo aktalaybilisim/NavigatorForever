@@ -266,6 +266,13 @@ C_SkillInfo = {
 -- Mocked Questie runtime modules for per-zone quest completion & quest-giver routing tests
 local mockCompletedQuests = { [1001] = true }
 local mockReadyTurnIn = { [1008] = true }
+-- What the game reports for a quest's objectives (C_QuestLog.GetQuestObjectives)
+local mockQuestObjectives = {
+	[1102] = {
+		{ text = "0/4 Thick Leather", type = "item", finished = false, numFulfilled = 0, numRequired = 4 },
+		{ text = "12/12 Iron Bar", type = "item", finished = true, numFulfilled = 12, numRequired = 12 },
+	},
+}
 local mockQuestTitles = {
 	[1001] = "A Threat Within",
 	[1002] = "Kobold Camp Cleanup",
@@ -275,7 +282,8 @@ local mockQuestTitles = {
 }
 C_QuestLog = {
 	IsQuestFlaggedCompleted = function(id) return mockCompletedQuests[id] == true end,
-	IsOnQuest = function(id) return id == 1003 or id == 1008 end,
+	IsOnQuest = function(id) return id == 1003 or id == 1008 or id == 1102 end,
+	GetQuestObjectives = function(id) return mockQuestObjectives[id] end,
 	GetTitleForQuestID = function(id) return mockQuestTitles[id] end,
 	IsComplete = function(id) return mockReadyTurnIn[id] == true end,
 	GetNumQuestLogEntries = function() return 45, 40 end,
@@ -297,17 +305,29 @@ QuestMapFrame_ReturnFromQuestDetails = function()
 	if QuestMapFrame and QuestMapFrame.QuestsFrame then QuestMapFrame.QuestsFrame:Show() end
 end
 local mockOpenedQuestieDetail = nil
+-- Questie's dungeon table: [dungeon area] = { name, alternative areas, _, entrances { zone area, x, y } }
+local mockQuestieDungeons = {
+	[16842] = { "Krol'dok Stronghold", { 16843 }, nil, { { 16700, 37.5, 37.3 } } },
+	[1581] = { "The Deadmines", {}, nil, { { 40, 42.5, 71.7 } } },
+}
 local mockQuestieMods = {
 	QuestieSearchResults = {
 		GetDetailFrame = function(_, kind, id) mockOpenedQuestieDetail = kind .. ":" .. tostring(id) end,
 	},
 	ZoneDB = {
-		GetAreaIdByUiMapId = function(_, mid) if mid == 1429 then return 12 end return nil end,
+		GetAreaIdByUiMapId = function(_, mid) if mid == 1429 then return 12 elseif mid == 2548 then return 16700 end return nil end,
+		GetDungeons = function() return mockQuestieDungeons end,
+		GetDungeonLocation = function(_, aid) return mockQuestieDungeons[aid] and mockQuestieDungeons[aid][4] end,
+		GetLocalizedDungeonName = function(_, aid) return mockQuestieDungeons[aid] and mockQuestieDungeons[aid][1] end,
 		GetUiMapIdByAreaId = function(_, aid) if aid == 12 then return 1429 end return nil end,
 	},
 	QuestieJourney = {
 		zoneMap = {
 			[12] = { [1001] = true, [1002] = true, [1003] = true, [1004] = true, [1005] = true, [1006] = true },
+			[16700] = { [1101] = true, [1105] = true, [1106] = true, [1107] = true },
+			[16842] = { [1102] = true },
+			[16843] = { [1103] = true },
+			[1581] = { [1104] = true },
 		},
 	},
 	QuestieDB = {
@@ -317,26 +337,34 @@ local mockQuestieMods = {
 			NEXTQUESTINCHAIN_ACTIVE_OR_COMPLETED = 13, EXCLUSIVE_COMPLETED = 14, EXCLUSIVE_IN_QUEST_LOG = 15,
 			PARENT_ACTIVE = 5,
 		},
-		QuestPointers = { [1001] = 1, [1002] = 1, [1003] = 1, [1004] = 1, [1005] = 1, [1006] = 1 },
+		QuestPointers = { [1001] = 1, [1002] = 1, [1003] = 1, [1004] = 1, [1005] = 1, [1006] = 1, [1101] = 1, [1102] = 1, [1103] = 1, [1104] = 1, [1105] = 1, [1106] = 1, [1107] = 1 },
 		IsRepeatable = function(id) return id == 1005 end,
 		IsDailyQuest = function() return false end,
 		IsWeeklyQuest = function() return false end,
+		IsGroupQuest = function(id) return id == 1101 end, -- elite
+		IsRaidQuest = function() return false end,
 		IsDoableVerbose = function(id)
 			if mockCompletedQuests[id] then return false, nil, 1 end
 			if id == 1002 then return true, nil, 0 end -- available
 			if id == 1003 then return false, nil, 2 end -- active in log
 			if id == 1004 then return false, nil, 7 end -- prequest missing
 			if id == 1006 then return false, nil, 6 end -- wrong race (excluded)
+			if id == 1102 then return false, nil, 2 end -- Krol'dok Stronghold quest in the Quest Log
 			return false, nil, 0
 		end,
 		QueryQuestSingle = function(id, field)
-			local names = { [1001] = "A Threat Within", [1002] = "Kobold Camp Cleanup", [1003] = "Gold Dust Exchange", [1004] = "Bounty on Garrick Padfoot" }
-			local lvls = { [1001] = 1, [1002] = 3, [1003] = 7, [1004] = 5 }
+			local names = { [1001] = "A Threat Within", [1002] = "Kobold Camp Cleanup", [1003] = "Gold Dust Exchange", [1004] = "Bounty on Garrick Padfoot",
+				[1101] = "Not My Circus", [1102] = "Key Ingredients", [1103] = "Krol'dok No More", [1104] = "Red Silk Bandanas" }
+			local lvls = { [1001] = 1, [1002] = 3, [1003] = 7, [1004] = 5, [1101] = 38, [1102] = 41, [1103] = 44, [1104] = 17 }
 			if field == "name" then return names[id] end
 			if field == "questLevel" then return lvls[id] end
 			if field == "requiredLevel" then return id == 1004 and 4 or 1 end
 			if field == "objectivesText" and id == 1004 then return { "Kill Garrick Padfoot and bring his head to Deputy Willem." } end
+			if field == "objectivesText" and id == 1101 then return { "Bring 10 Briny Seafood Stew to Jasper Geartoggle in Powderfuse Landing." } end
 			if field == "startedBy" and id == 1002 then return { { 823 }, nil, nil } end
+			if field == "startedBy" and id == 1106 then return { { 900 }, nil, nil } end -- a Horde quest giver
+			if field == "startedBy" and id == 1107 then return { nil, nil, { 5001 } } end -- starts from an item
+			if field == "finishedBy" and id == 1107 then return { { 902 }, nil } end -- taken back by a Horde NPC
 			if field == "finishedBy" and id == 1002 then return { { 823 }, nil } end
 			if field == "nextQuestInChain" and id == 1002 then return 1004 end
 			if field == "preQuestSingle" and id == 1004 then return { 1002 } end
@@ -345,6 +373,7 @@ local mockQuestieMods = {
 		QueryNPCSingle = function(id, field)
 			if id == 823 and field == "name" then return "Deputy Willem" end
 			if id == 823 and field == "spawns" then return { [12] = { { 48.2, 42.6 } } } end
+			if (id == 900 or id == 902) and field == "friendlyToFaction" then return "H" end
 			return nil
 		end,
 		QueryObjectSingle = function() return nil end,
@@ -357,8 +386,18 @@ local mockQuestieMods = {
 		GetQuestRewardMoney = function(id) return id == 1002 and 3500 or 1200 end,
 	},
 	QuestieReputation = {
-		GetReputationReward = function(id) return id == 1002 and { { 72, 250 } } or {} end,
-		GetReputationRewardString = function() return "+250 Stormwind" end,
+		GetReputationReward = function(id)
+			if id == 1002 then return { { 72, 250 } } end
+			if id == 1102 then return { { 1, 1 } } end
+			if id == 1105 then return { { 76, 250 } } end -- +250 Orgrimmar
+			return {}
+		end,
+		GetReputationRewardString = function(tbl)
+			if tbl[1] and tbl[1][1] == 1 then
+				return "+37.5 Horde / +37.5 Undercity / +37.5 Orgrimmar / +37.5 Thunder Bluff / +150 Darkspear Trolls / +300 Earthen Ring"
+			end
+			return "+250 Stormwind"
+		end,
 	},
 	QuestieMap = {
 		questIdFrames = {},
@@ -523,9 +562,13 @@ UiMapPoint = {
 C_SuperTrack = {
 	SetSuperTrackedUserWaypoint = function(v) superTracked = v and true or false end,
 }
+playerOuterPos = nil
 C_Map = {
 	GetBestMapForUnit = function() return playerMapID end,
 	GetPlayerMapPosition = function(mapID)
+		-- The player on a smaller map inside mapID (a town or a cave) still has a position on mapID
+		local outer = playerOuterPos and playerOuterPos[mapID]
+		if outer then return { GetXY = function() return outer[1], outer[2] end } end
 		if mapID ~= playerMapID then return nil end
 		return { GetXY = function() return playerX, playerY end }
 	end,
@@ -656,11 +699,38 @@ mockCompletedQuests[1002] = nil
 fire("QUEST_REMOVED", 1002)
 runTimers()
 
--- Scenario 3: Guide to nearest unexplored point sets activeTarget + Blizzard UserWaypoint + shows Tracker HUD
+-- A dungeon's quests are listed in the zone of its entrance: Questie files them under the dungeon
+local rgSum = ns.Core.getZoneQuestSummary(2548)
+local rgById = {}
+for _, q in ipairs(rgSum and rgSum.missing or {}) do rgById[q.id] = q end
+expect(rgSum ~= nil and rgSum.total == 3 and rgSum.active == 1 and rgSum.available == 2
+	and rgById[1102] ~= nil and rgById[1102].status == "active" and rgById[1102].dungeon == "Krol'dok Stronghold"
+	and rgById[1103] ~= nil and rgById[1103].dungeon == "Krol'dok Stronghold"
+	and rgById[1101] ~= nil and rgById[1101].dungeon == nil and rgById[1104] == nil,
+	"Riverglades lists the quests of Krol'dok Stronghold, whose entrance is there, marked with the dungeon; other dungeons stay out")
+local ewSum = ns.Core.getZoneQuestSummary(1429)
+expect(ewSum ~= nil and ewSum.total == 4, "A zone with no dungeon entrance keeps only its own quests")
+
+-- The other faction's quests are left out of the zone's list: the test character is Alliance
+do
+	local rgSum = ns.Core.getZoneQuestSummary(2548)
+	local horde = {}
+	for _, q in ipairs(rgSum and rgSum.missing or {}) do
+		if q.id == 1105 or q.id == 1106 or q.id == 1107 then horde[#horde + 1] = q.id end
+	end
+	expect(rgSum ~= nil and #horde == 0,
+		"Horde quests (Orgrimmar reputation, a Horde quest giver, an item quest a Horde NPC takes back) are not listed for an Alliance character")
+	local elSum = ns.Core.getZoneQuestSummary(1429)
+	local hasStormwindQuest = false
+	for _, q in ipairs(elSum and elSum.missing or {}) do if q.id == 1002 then hasStormwindQuest = true end end
+	expect(hasStormwindQuest, "An Alliance character still sees a quest that raises Stormwind reputation")
+end
+
+-- Scenario 3: Guide to nearest unexplored point sets activeTarget + shows 3D Tracker HUD (no Blizzard Map Pin)
 SlashCmdList["NAVIGATORFOREVER"]("siradaki")
 runTimers()
 expect(ns.activeTarget ~= nil and ns.activeTarget.mapID == 1429, "Guide nearest set activeTarget on Elwynn Forest")
-expect(blizzWaypoint ~= nil and superTracked == true, "Blizzard native UserWaypoint and SuperTrack set on Forever")
+expect(blizzWaypoint == nil and superTracked == false, "Navigator Forever uses only its own 3D arrow without placing Blizzard Map Pin")
 expect(NavigatorForeverTrackerHUD:IsShown() == true, "Explorer Tracker HUD became visible")
 
 -- Scenario 4: Auto-Next Explorer Tour discovers active target -> announces & auto-guides to NEXT nearest point
@@ -1029,13 +1099,28 @@ ChatEdit_GetActiveWindow = nil
 expect(handledChat == false, "Shift+Click with the chat input open is left to the game (quest link)")
 mockShift = false
 
--- 7. Right-click and a plain click are never taken: right-click zooms out as in the game
-blizzQuestTurnInPin._hovered = true
-local handledRight = WorldMapFrame:ProcessCanvasClickHandlers("RightButton", 0.421, 0.659)
-local handledRightPin = WorldMapFrame:ProcessGlobalPinMouseActionHandlers(1, "RightButton")
-local handledPlain = WorldMapFrame:ProcessGlobalPinMouseActionHandlers(1, "LeftButton")
-blizzQuestTurnInPin._hovered = false
-expect(handledRight == false and handledRightPin == false and handledPlain == false, "Right-click and plain clicks on the map stay the game's")
+-- 7. Right-click over quest pins / Questie icons sets 3D arrow and blocks zoom-out (no Blizzard Map Pin);
+-- right-click on empty map terrain returns false so Blizzard zooms out normally; plain Left-Click stays the game's
+do
+	blizzQuestTurnInPin._hovered = true
+	local handledRightPin = WorldMapFrame:ProcessGlobalPinMouseActionHandlers(1, "RightButton")
+	local clickRightPin = WorldMapFrame:ProcessGlobalPinMouseActionHandlers(3, "RightButton")
+	local handledPlain = WorldMapFrame:ProcessGlobalPinMouseActionHandlers(1, "LeftButton")
+	blizzQuestTurnInPin._hovered = false
+	expect(handledRightPin == true and clickRightPin == true and handledPlain == false and blizzWaypoint == nil
+		and ns.activeTarget ~= nil and ns.activeTarget.label:find("Marshal Dughan") ~= nil,
+		"Right-click on Blizzard quest pin sets 3D arrow without Blizzard Map Pin and blocks zone zoom-out")
+
+	mockMouseFoci = { mockQuestieIcon }
+	local handledRightQuestie = WorldMapFrame:ProcessCanvasClickHandlers("RightButton", 0.324, 0.648)
+	mockMouseFoci = {}
+	expect(handledRightQuestie == true and blizzWaypoint == nil and ns.activeTarget ~= nil
+		and ns.activeTarget.mapID == 1434 and ns.activeTarget.label:find("Mok'thardin", 1, true) ~= nil,
+		"Right-click on Questie map icon sets 3D arrow and blocks zone zoom-out")
+
+	local handledRightEmpty = WorldMapFrame:ProcessCanvasClickHandlers("RightButton", 0.900, 0.900)
+	expect(handledRightEmpty == false, "Right-click on empty map terrain returns false so Blizzard zooms out normally")
+end
 
 -- 8. External Blizzard native map pin (USER_WAYPOINT_UPDATED) syncs 3D Compass Arrow; Ctrl+Click on the pin clears both
 blizzWaypoint = UiMapPoint.CreateFromCoordinates(1429, 0.77, 0.22)
@@ -1153,18 +1238,21 @@ expect(NavigatorForeverMenuFrame:IsShown() == false, "Clicking Quest Log count c
 
 local detailsNavBtn = QuestMapFrame.DetailsFrame._children[1]
 expect(detailsNavBtn ~= nil, "3D Navigation button added to Blizzard QuestMapFrame.DetailsFrame")
+blizzWaypoint = nil
+fire("USER_WAYPOINT_UPDATED")
+runTimers()
 QuestMapFrame.DetailsFrame.questID = 1003
 detailsNavBtn._OnClick(detailsNavBtn, "LeftButton")
 expect(ns.activeTarget ~= nil and ns.activeTarget.mapID == 1429 and ns.activeTarget.label == "Gold Dust Exchange" and math.abs(ns.activeTarget.nx - 0.56) < 0.001, "Clicking Quest Details 3D Navigation button points arrow to quest objective via GetNextWaypoint")
-expect(blizzWaypoint ~= nil and superTracked == true, "Quest Details 3D Navigation button also places native Blizzard map pin")
+expect(blizzWaypoint == nil and superTracked == false, "Quest Details 3D Navigation button drives only our 3D arrow without placing Blizzard Map Pin")
 
--- Arrive at destination (<= 18 yards) -> BOTH 3D navigation arrow AND Blizzard map pin auto-clear cleanly!
+-- Arrive at destination (<= 18 yards) -> 3D navigation arrow auto-clears cleanly!
 local arrOrigX, arrOrigY = playerX, playerY
 playerX, playerY = 0.561, 0.481
 if NavigatorForeverTrackerHUD._OnUpdate then
 	NavigatorForeverTrackerHUD._OnUpdate(NavigatorForeverTrackerHUD, 0.05)
 end
-expect(ns.activeTarget == nil and blizzWaypoint == nil and superTracked == false and NavigatorForeverTrackerHUD:IsShown() == false, "Arriving within 18 yd automatically clears 3D navigation arrow and Blizzard map pin")
+expect(ns.activeTarget == nil and blizzWaypoint == nil and superTracked == false and NavigatorForeverTrackerHUD:IsShown() == false, "Arriving within 18 yd automatically clears 3D navigation arrow")
 
 -- Setting a waypoint while ALREADY standing right next to it (<= 25 yd) does NOT insta-vanish; arms after walking away!
 ns.Core.setWaypoint(1429, 0.560, 0.480, "Yakin NPC")
@@ -1182,6 +1270,20 @@ if NavigatorForeverMinimapOverlay and NavigatorForeverMinimapOverlay._OnUpdate t
 	NavigatorForeverMinimapOverlay._OnUpdate(NavigatorForeverMinimapOverlay, 0.06)
 end
 expect(ns.activeTarget == nil and blizzWaypoint == nil, "Returning to armed waypoint auto-clears cleanly even via Minimap OnUpdate")
+
+-- A map pin the player placed (Ctrl+Click) clears on arrival too, also when the player stands on a smaller map inside it
+blizzWaypoint = UiMapPoint.CreateFromCoordinates(1429, 0.30, 0.30)
+fire("USER_WAYPOINT_UPDATED")
+runTimers()
+expect(ns.activeTarget ~= nil and ns.activeTarget.mapID == 1429 and ns.setBlizzWaypoint == true, "The player's own map pin is followed")
+local pinOrigMap = playerMapID
+playerMapID = 1453 -- a town map inside the zone
+playerOuterPos = { [1429] = { 0.301, 0.301 } }
+if NavigatorForeverTrackerHUD._OnUpdate then
+	NavigatorForeverTrackerHUD._OnUpdate(NavigatorForeverTrackerHUD, 0.05)
+end
+expect(ns.activeTarget == nil and blizzWaypoint == nil, "Arriving at the player's own map pin from a town map inside the zone clears the pin and the arrow")
+playerMapID, playerOuterPos = pinOrigMap, nil
 playerX, playerY = arrOrigX, arrOrigY
 
 WorldMapFrame:SetMapID(1429)
@@ -1531,7 +1633,7 @@ arrowBtns[1]._OnClick(arrowBtns[1]) -- restore default crest3d
 expect(nsC.db.arrowStyle == "crest3d" and arrowBtns[1]._glow:IsShown() == true and arrowBtns[6]._glow:IsShown() == false,
 	"Active arrow style highlight glow tracks the chosen navigation arrow")
 
--- Scenario 13: Quick Show/Hide Discovery Points right on Zone Info Plaque (Left-click = Show, Right-click = Hide)
+-- Scenario 13: Quick Toggle Discovery Points right on Zone Info Plaque (single Left-click toggle; no Right-click required!)
 WorldMapFrame:Show()
 WorldMapFrame:SetMapID(1429)
 runTimers()
@@ -1544,15 +1646,30 @@ local function countShownDiscPins()
 end
 local discBtn = NavigatorForeverZoneInfoBar._discBtn
 expect(discBtn ~= nil and discBtn:IsShown() == true, "Zone Info Plaque displays interactive discovery segment button on zones with exploration")
-expect(nsC.db.showDiscovery == true and countShownDiscPins() > 0, "Discovery pins are visible before right-clicking plaque discovery segment")
+expect(nsC.db.showDiscovery == true and countShownDiscPins() > 0, "Discovery pins are visible before toggling plaque discovery segment")
 discBtn._OnClick(discBtn, "RightButton")
-expect(nsC.db.showDiscovery == false and countShownDiscPins() == 0, "Right-clicking plaque discovery segment hides World Map discovery pins immediately")
+expect(nsC.db.showDiscovery == true and countShownDiscPins() > 0, "Right-clicking plaque discovery segment is ignored (no right-click required on map plaque)")
+discBtn._OnClick(discBtn, "LeftButton")
+expect(nsC.db.showDiscovery == false and countShownDiscPins() == 0, "Left-clicking plaque discovery segment toggles World Map discovery pins OFF immediately")
 expect(NavigatorForeverZoneInfoBar._text:GetText():find(":118:112:106|t", 1, true) ~= nil and NavigatorForeverZoneInfoBar._text:GetText():find("|cff8c8276", 1, true) ~= nil,
 	"Zone Info Plaque visibly dims discovery icon and percentage while pins are hidden")
 discBtn._OnClick(discBtn, "LeftButton")
-expect(nsC.db.showDiscovery == true and countShownDiscPins() > 0, "Left-clicking plaque discovery segment shows World Map discovery pins immediately")
+expect(nsC.db.showDiscovery == true and countShownDiscPins() > 0, "Left-clicking plaque discovery segment again toggles World Map discovery pins ON immediately")
 expect(NavigatorForeverZoneInfoBar._text:GetText():find(":118:112:106|t", 1, true) == nil,
 	"Zone Info Plaque restores bright discovery icon once pins are shown again")
+
+-- Discovery pin Left-click sets 3D arrow and clicking the active pin again clears it cleanly
+do
+	local firstDiscPin = nil
+	for _, ch in ipairs(NavigatorForeverCanvasOverlay._children) do
+		if ch:IsShown() and ch._point and not ch._explored then firstDiscPin = ch; break end
+	end
+	expect(firstDiscPin ~= nil, "Found a visible unexplored discovery pin on Elwynn Forest")
+	firstDiscPin._OnClick(firstDiscPin, "LeftButton")
+	expect(nsC.activeTarget ~= nil and nsC.activeTarget.overlayKey == firstDiscPin._point.key, "Left-clicking discovery pin sets 3D arrow target")
+	firstDiscPin._OnClick(firstDiscPin, "LeftButton")
+	expect(nsC.activeTarget == nil, "Left-clicking the active discovery pin again clears the 3D arrow cleanly")
+end
 
 -- Scenario 14: Quest rows use exact WoW difficulty colors (Gray / Green / Yellow / Orange / Red) for the whole title (including Active quests!)
 local origUnitLevel, origGetDiff = UnitLevel, GetQuestDifficultyColor
@@ -1604,5 +1721,384 @@ for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
 end
 expect(lockedDim == true, "Locked quest name stays dim; only its [level] shows the difficulty colour")
 UnitLevel, GetQuestDifficultyColor = origUnitLevel, origGetDiff
+
+-- Scenario 15: A dungeon's active quest shows in the Quests tab of the zone its entrance is in
+WorldMapFrame:SetMapID(2548)
+runTimers()
+-- openMenu toggles: it would close the panel Scenario 14 left open
+if not NavigatorForeverMenuFrame:IsShown() then nsC.UI.openMenu("quests") end
+expect(NavigatorForeverMenuFrame:IsShown() == true, "The Navigator panel is open on Riverglades")
+NavigatorForeverMenuFrame._subBars.quests._fltAll._OnClick(NavigatorForeverMenuFrame._subBars.quests._fltAll)
+local function findQuestRow(id)
+	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+		if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest.id == id then return ch end
+	end
+end
+local kiRow = findQuestRow(1102)
+expect(kiRow ~= nil and kiRow._item.right == "Aktif" and kiRow._item.display:find("[41] D Key Ingredients", 1, true) ~= nil
+	and (kiRow._item.sub == nil or kiRow._item.sub:find("Krol'dok", 1, true) == nil),
+	"Key Ingredients (Krol'dok Stronghold) is listed as Active in Riverglades as '[41] D Key Ingredients'")
+local npRow = findQuestRow(1101)
+expect(npRow ~= nil and npRow._item.display:find("[38+] Not My Circus", 1, true) ~= nil, "An elite zone quest shows [38+], as in Questie, and gets no D")
+local kiTip, kiTipColor = {}, {}
+GameTooltip.AddLine = function(_, line, r, g, b)
+	kiTip[#kiTip + 1] = tostring(line)
+	kiTipColor[#kiTip] = { r, g, b }
+end
+kiRow._OnEnter(kiRow)
+GameTooltip.AddLine = nil
+local kiTipDungeon = false
+for _, line in ipairs(kiTip) do if line == "Zindan: Krol'dok Stronghold" then kiTipDungeon = true end end
+expect(kiTipDungeon, "The dungeon quest's tooltip names its dungeon")
+local function tipHasLine(tip, text)
+	for _, line in ipairs(tip) do if line:find(text, 1, true) then return line end end
+end
+local leatherLine, ironLine = tipHasLine(kiTip, "0/4 Thick Leather"), tipHasLine(kiTip, "12/12 Iron Bar")
+expect(leatherLine ~= nil and leatherLine:find("- 0/4 Thick Leather", 1, true) == 1 and leatherLine:find("4 kald", 1, true) ~= nil
+	and ironLine ~= nil and ironLine:find("- 12/12 Iron Bar", 1, true) == 1 and ironLine:find("kald", 1, true) == nil,
+	"A quest in the log lists its objectives as the game does, '- 0/4 Thick Leather', with how many are left")
+local function tipLineIndex(tip, text)
+	for i, line in ipairs(tip) do if line:find(text, 1, true) then return i end end
+end
+local leatherColor = kiTipColor[tipLineIndex(kiTip, "0/4 Thick Leather")]
+local ironColor = kiTipColor[tipLineIndex(kiTip, "12/12 Iron Bar")]
+expect(leatherColor[1] == 1 and leatherColor[2] == 1 and ironColor[1] == 0.5 and ironColor[2] == 0.5,
+	"An unfinished objective is white and a finished one grey, as in the game's Quest Log tooltip")
+local repLines = {}
+for _, line in ipairs(kiTip) do if line:find("+37.5", 1, true) or line:find("Earthen Ring", 1, true) then repLines[#repLines + 1] = line end end
+local repLongest = 0
+for _, line in ipairs(repLines) do repLongest = math.max(repLongest, #line) end
+expect(#repLines >= 2 and repLongest <= 50 and repLines[1]:find("+37.5 Horde / +37.5 Undercity", 1, true) ~= nil
+	and repLines[#repLines]:find("+300 Earthen Ring$") ~= nil,
+	"A long reputation reward wraps between factions instead of making the tooltip very wide")
+local kiTitleColor = kiTipColor[1]
+expect(kiTip[1] == "Key Ingredients" and kiTitleColor[1] == 1 and kiTitleColor[2] > 0.8 and kiTitleColor[3] == 0,
+	"The tooltip's title is the quest's name in gold, as in the game's Quest Log tooltip")
+local hintIdx = tipLineIndex(kiTip, "Görev Günl")
+expect(hintIdx ~= nil and kiTip[hintIdx]:sub(1, 1) == "<" and kiTipColor[hintIdx][2] == 1 and kiTipColor[hintIdx][1] < 0.2
+	and tipLineIndex(kiTip, "Durum:") == nil and tipLineIndex(kiTip, "Hedefler:") == nil,
+	"The click hints are green <...> lines and the tooltip has no Status or Objectives header")
+-- The row's tooltip opens to the left of the row and downwards, and is lifted to stay inside the map window
+local tipPoints = {}
+GameTooltip.SetPoint = function(_, pt, rel, relPt, x, y) tipPoints[#tipPoints + 1] = { pt, rel, relPt, x, y } end
+GameTooltip.ClearAllPoints = function() tipPoints = {} end
+local geoFrames = { WorldMapFrame, NavigatorForeverMenuFrame }
+for _, f in ipairs(geoFrames) do
+	f.GetBottom = function() return 100 end
+	f.GetTop = function() return 750 end
+end
+local tipH = 230
+GameTooltip.GetHeight = function() return tipH end
+local rowTop = 600
+kiRow.GetTop = function() return rowTop end
+kiRow.GetLeft = function() return 112 end -- the row sits 12 px inside the panel's left edge (100)
+kiRow._OnEnter(kiRow)
+local p1 = tipPoints[1]
+expect(#tipPoints == 1 and p1[1] == "TOPRIGHT" and p1[2] == kiRow and p1[3] == "TOPLEFT" and p1[5] == 0,
+	"A row's tooltip opens beside the row, tops level, downwards inside the window")
+expect(p1[4] == -22, "The tooltip keeps a 10 px gap from the panel's left edge instead of touching the list")
+rowTop = 200
+kiRow._OnEnter(kiRow)
+expect(#tipPoints == 1 and tipPoints[1][5] == 136, "A tooltip that would run past the window's bottom is lifted just enough to stay inside")
+rowTop, tipH = 700, 700
+kiRow._OnEnter(kiRow)
+expect(#tipPoints == 1 and tipPoints[1][5] == 44, "A tooltip taller than the window is never lifted above the window's top")
+for _, f in ipairs(geoFrames) do f.GetBottom, f.GetTop = nil, nil end
+GameTooltip.SetPoint, GameTooltip.ClearAllPoints, GameTooltip.GetHeight, kiRow.GetTop, kiRow.GetLeft = nil, nil, nil, nil, nil
+local npTip = {}
+GameTooltip.AddLine = function(_, line) npTip[#npTip + 1] = tostring(line) end
+npRow._OnEnter(npRow)
+GameTooltip.AddLine = nil
+expect(tipHasLine(npTip, "Bring 10 Briny Seafood Stew") ~= nil and tipHasLine(npTip, "- 0/") == nil
+	and tipHasLine(npTip, "<Sol t") ~= nil and tipHasLine(npTip, "Görev detay") ~= nil,
+	"A quest not picked up yet shows Questie's objective summary instead")
+
+-- The dungeon's quests sit under a header with its name, after the zone's own quests, in every filter
+local function shownRows()
+	local out = {}
+	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+		if ch:IsShown() and ch._item then
+			out[#out + 1] = ch._item.kind == "quest" and ch._item.quest.id or (ch._item.kind .. ":" .. tostring(ch._item.plainName))
+		end
+	end
+	return table.concat(out, ",")
+end
+local subQ = NavigatorForeverMenuFrame._subBars.quests
+expect(shownRows() == "1101,dungeonHeader:Krol'dok Stronghold,1103,1102",
+	"All: the zone's quest, then a Krol'dok Stronghold header with its quests under it (" .. shownRows() .. ")")
+subQ._fltActive._OnClick(subQ._fltActive)
+runTimers()
+expect(shownRows() == "dungeonHeader:Krol'dok Stronghold,1102", "Active: the header with the active dungeon quest under it (" .. shownRows() .. ")")
+subQ._fltAvail._OnClick(subQ._fltAvail)
+runTimers()
+expect(shownRows() == "1101,dungeonHeader:Krol'dok Stronghold,1103", "Available: the header comes back with the dungeon's available quest (" .. shownRows() .. ")")
+subQ._fltLocked._OnClick(subQ._fltLocked)
+runTimers()
+expect(shownRows():find("dungeonHeader", 1, true) == nil, "A filter with no dungeon quest shows no dungeon header")
+local hdrRow
+subQ._fltAll._OnClick(subQ._fltAll)
+runTimers()
+for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+	if ch:IsShown() and ch._item and ch._item.kind == "dungeonHeader" then hdrRow = ch end
+end
+local targetBeforeHeader = nsC.activeTarget
+hdrRow._OnClick(hdrRow, "LeftButton")
+hdrRow._OnClick(hdrRow, "RightButton")
+expect(hdrRow ~= nil and nsC.activeTarget == targetBeforeHeader, "Clicking the dungeon header does nothing")
+
+-- An active quest whose objectives are done says Complete (Tamamlandı in Turkish), in green, and its tooltip says so
+mockReadyTurnIn[1102] = true
+subQ._fltActive._OnClick(subQ._fltActive)
+runTimers()
+local doneRow = findQuestRow(1102)
+local doneColor = doneRow and doneRow._right._textColor
+expect(doneRow ~= nil and doneRow._item.right == "Tamamlandı" and doneRow._item.complete == true
+	and doneColor ~= nil and doneColor[2] > 0.9 and doneColor[1] < 0.5,
+	"A completed quest's row says Tamamlandı in green instead of Aktif")
+local doneTip = {}
+GameTooltip.AddLine = function(_, line) doneTip[#doneTip + 1] = tostring(line) end
+doneRow._OnEnter(doneRow)
+GameTooltip.AddLine = nil
+local doneTipStatus = false
+for _, line in ipairs(doneTip) do if line:find("Teslim edilmeye haz", 1, true) then doneTipStatus = true end end
+expect(doneTipStatus, "The completed quest's tooltip says it is complete and ready to turn in")
+mockReadyTurnIn[1102] = nil
+nsC.UI.refreshMenu()
+local openRow = findQuestRow(1102)
+expect(openRow ~= nil and openRow._item.right == "Aktif" and openRow._item.complete == false, "An unfinished active quest still says Aktif")
+WorldMapFrame:SetMapID(1429)
+runTimers();
+
+-- Scenario 16: Collapsible Crafting / Profession / Class quest categories on every map
+(function()
+	local origIsOnQuest = C_QuestLog.IsOnQuest
+	local origIsDoable = mockQuestieMods.QuestieDB.IsDoableVerbose
+	local origQueryQ = mockQuestieMods.QuestieDB.QueryQuestSingle
+	local origQueryNPC = mockQuestieMods.QuestieDB.QueryNPCSingle
+	local origQueryObj = mockQuestieMods.QuestieDB.QueryObjectSingle
+	local origQueryItem = mockQuestieMods.QuestieDB.QueryItemSingle
+	local origUiByArea = mockQuestieMods.ZoneDB.GetUiMapIdByAreaId
+
+	-- Add Crafting (16941), Fishing (-101), Leatherworking (-182), Mage (-161) test quests
+	mockQuestieMods.QuestieJourney.zoneMap[16941] = { [94004] = true, [94005] = true }
+	mockQuestieMods.QuestieJourney.zoneMap[-101] = { [6607] = true }
+	mockQuestieMods.QuestieJourney.zoneMap[-182] = { [2847] = true }
+	mockQuestieMods.QuestieJourney.zoneMap[-161] = { [1951] = true }
+	mockQuestieMods.QuestieDB.QuestPointers[94004] = 1
+	mockQuestieMods.QuestieDB.QuestPointers[94005] = 1
+	mockQuestieMods.QuestieDB.QuestPointers[6607] = 1
+	mockQuestieMods.QuestieDB.QuestPointers[2847] = 1
+	mockQuestieMods.QuestieDB.QuestPointers[1951] = 1
+	mockQuestTitles[94004] = "Craftsman's Writ: Elixir of Ogre's Strength"
+	mockQuestTitles[6607] = "Nat Pagle, Angler Extreme"
+	mockQuestTitles[1951] = "Rituals of Power"
+	C_Map.GetMapInfo = (function(orig)
+		return function(id)
+			if id == 2548 then return { name = "Riverglades" } end
+			return orig(id)
+		end
+	end)(C_Map.GetMapInfo)
+
+	mockQuestieMods.ZoneDB.GetUiMapIdByAreaId = function(self, aid)
+		if aid == 16700 then return 2548 end
+		return origUiByArea(self, aid)
+	end
+	C_QuestLog.IsOnQuest = function(id)
+		if id == 94004 or id == 6607 or id == 1951 then return true end
+		return origIsOnQuest(id)
+	end
+	mockQuestieMods.QuestieDB.IsDoableVerbose = function(id, ...)
+		if id == 94004 or id == 6607 or id == 1951 then return false, nil, 2 end -- active
+		if id == 94005 or id == 2847 then return true, nil, 0 end -- available
+		return origIsDoable(id, ...)
+	end
+	mockQuestieMods.QuestieDB.QueryQuestSingle = function(id, field)
+		local names = {
+			[94004] = "Craftsman's Writ: Elixir of Ogre's Strength",
+			[94005] = "Craftsman's Writ: Unowned",
+			[6607]  = "Nat Pagle, Angler Extreme",
+			[2847]  = "Wild Leather Armor",
+			[1951]  = "Rituals of Power",
+		}
+		local lvls = { [94004] = 60, [94005] = 60, [6607] = 45, [2847] = 45, [1951] = 40 }
+		if names[id] then
+			if field == "name" then return names[id] end
+			if field == "questLevel" then return lvls[id] end
+			if field == "zoneOrSort" then
+				if id == 94004 or id == 94005 then return 16941 end
+				if id == 6607 then return -101 end
+				if id == 2847 then return -182 end
+				if id == 1951 then return -161 end
+			end
+			if field == "startedBy" then
+				if id == 94004 then return { nil, nil, { 264011 } } end -- item-started writ
+				if id == 94005 then return { nil, nil, { 264012 } } end -- unowned item-started writ
+				if id == 2847 then return { { 7852 }, nil, nil } end    -- NPC starter in Elwynn
+				if id == 6607 then return { { 12919 }, nil, nil } end
+				if id == 1951 then return { { 6548 }, nil, nil } end
+			end
+			if field == "finishedBy" then
+				if id == 94004 or id == 94005 then return { { 257281 }, nil } end -- Riverglades customer
+				if id == 1951 then return { { 6546 }, nil } end                    -- Riverglades Mage NPC
+				if id == 2847 then return { { 7852 }, nil } end
+			end
+			if field == "objectives" then
+				-- 94004 needs generic trade reagent 3391 (drops across 6 zones, class ~= 12 -> must NOT leak onto Elwynn!)
+				if id == 94004 then return { nil, nil, { { 3391 } } } end
+				-- 6607 needs Quest item 16968 (class == 12, fishing object in Elwynn)
+				if id == 6607 then return { nil, nil, { { 16968 } } } end
+			end
+			return nil
+		end
+		return origQueryQ(id, field)
+	end
+	mockQuestieMods.QuestieDB.QueryNPCSingle = function(id, field)
+		if id == 257281 then
+			if field == "name" then return "Riverglades Customer" end
+			if field == "spawns" then return { [16700] = { { 51.2, 28.4 } } } end
+		elseif id == 7852 then
+			if field == "name" then return "Pratt McGrubben" end
+			if field == "spawns" then return { [12] = { { 30.6, 42.8 } } } end
+		elseif id == 6546 then
+			if field == "name" then return "Tabetha" end
+			if field == "spawns" then return { [16700] = { { 46.0, 57.0 } } } end
+		elseif id == 99001 then
+			-- Generic mob spawning across 6 distinct areas (including Elwynn 12)
+			if field == "spawns" then
+				return { [12] = { { 50, 50 } }, [14] = { { 50, 50 } }, [15] = { { 50, 50 } }, [16] = { { 50, 50 } }, [17] = { { 50, 50 } }, [18] = { { 50, 50 } } }
+			end
+		end
+		return origQueryNPC(id, field)
+	end
+	mockQuestieMods.QuestieDB.QueryObjectSingle = function(id, field)
+		if id == 400008 then
+			if field == "name" then return "Elwynn Fishing Pool" end
+			if field == "spawns" then return { [12] = { { 62.5, 49.0 } } } end
+		end
+		return origQueryObj(id, field)
+	end
+	mockQuestieMods.QuestieDB.QueryItemSingle = function(id, field)
+		if id == 16968 then
+			if field == "class" then return 12 end -- Quest item
+			if field == "objectDrops" then return { 400008 } end
+		elseif id == 3391 then
+			if field == "class" then return 0 end -- Generic consumable/trade good
+			if field == "npcDrops" then return { 99001 } end
+		end
+		return origQueryItem and origQueryItem(id, field) or nil
+	end
+
+	nsC.Core.clearQuestCache(true)
+	WorldMapFrame:SetMapID(1429) -- Elwynn Forest
+	runTimers()
+	if not NavigatorForeverMenuFrame:IsShown() then nsC.UI.openMenu("quests") end
+	subQ._fltAll._OnClick(subQ._fltAll)
+	runTimers()
+
+	local function findCatHeader(catKey)
+		for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+			if ch:IsShown() and ch._item and ch._item.kind == "categoryHeader" and ch._item.catKey == catKey then return ch end
+		end
+	end
+	local function findRowByQuestId(qid)
+		for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+			if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest.id == qid then return ch end
+		end
+	end
+
+	-- Elwynn Forest (1429): Fishing (6607) & Leatherworking (2847) are HERE -> expanded (-);
+	-- Crafting (94004, Riverglades) & Mage (1951, Riverglades) are in OTHER zone -> collapsed (+) by default!
+	local fishHdr = findCatHeader("fishing")
+	local lwHdr = findCatHeader("leatherworking")
+	local craftHdr = findCatHeader("crafting")
+	local mageHdr = findCatHeader("mage")
+	expect(fishHdr ~= nil and fishHdr._item.hasHere == true and fishHdr._item.expanded == true and fishHdr._catToggle:GetText() == "-",
+		"Fishing category with quest objective in Elwynn Forest defaults to expanded (-) with bright header")
+	expect(findRowByQuestId(6607) ~= nil and findRowByQuestId(6607)._item.sub:find("Bu b", 1, true) ~= nil,
+		"Nat Pagle quest appears under Fishing on Elwynn Forest labeled 'Bu bolgede' (Here)")
+	expect(lwHdr ~= nil and lwHdr._item.hasHere == true and findRowByQuestId(2847) ~= nil,
+		"NPC-started Leatherworking quest appears under Leatherworking header on its starter zone")
+	expect(craftHdr ~= nil and craftHdr._item.hasHere == false and craftHdr._item.expanded == false and craftHdr._catToggle:GetText() == "+",
+		"Crafting category with quest in another zone (Riverglades) appears collapsed (+) on Elwynn Forest (generic trade good 3391 did not leak)")
+	expect(findRowByQuestId(94004) == nil, "Collapsed Crafting header hides its child quest rows until expanded")
+	expect(findRowByQuestId(94005) == nil, "Unowned item-started Craftsman's Writ is never falsely shown as Available")
+	expect(mageHdr ~= nil and mageHdr._item.hasHere == false and mageHdr._item.expanded == false and mageHdr._catToggle:GetText() == "+",
+		"Mage class category in another zone appears collapsed (+) on Elwynn Forest just like Blizzard Quest Log")
+
+	-- Click Crafting (+) header to expand it and verify Riverglades target zone badge + 1-click navigation jump
+	craftHdr._OnClick(craftHdr, "LeftButton")
+	runTimers()
+	local craftHdrOpen = findCatHeader("crafting")
+	local writRow = findRowByQuestId(94004)
+	expect(craftHdrOpen ~= nil and craftHdrOpen._item.expanded == true and craftHdrOpen._catToggle:GetText() == "-",
+		"Clicking collapsed Crafting (+) header expands it to (-)")
+	expect(writRow ~= nil and writRow._item.sub ~= nil and writRow._item.sub:find("Riverglades", 1, true) ~= nil,
+		"Expanded Crafting quest clearly shows its target zone (Riverglades) in the subtitle")
+
+	-- Tooltip on other-zone active Crafting quest names category, Riverglades coordinates, and Go-to-map right-click hint
+	local writTip = {}
+	GameTooltip.AddLine = function(_, line) writTip[#writTip + 1] = tostring(line) end
+	writRow._OnEnter(writRow)
+	GameTooltip.AddLine = nil
+	expect(tipHasLine(writTip, "Kategori: Zanaat") ~= nil
+		and tipHasLine(writTip, "Riverglades (51.2, 28.4)") ~= nil
+		and tipHasLine(writTip, "Haritaya git ve 3D ok") ~= nil,
+		"Active Crafting quest tooltip shows category, customer NPC coordinates in Riverglades, and Go-to-map 3D arrow hint")
+
+	-- Right-clicking the other-zone Crafting quest switches WorldMapFrame to Riverglades (2548) and sets 3D arrow!
+	writRow._OnClick(writRow, "RightButton")
+	runTimers()
+	expect(WorldMapFrame:GetMapID() == 2548 and nsC.activeTarget ~= nil and nsC.activeTarget.mapID == 2548,
+		"Right-clicking other-zone Crafting quest jumps World Map to Riverglades and activates 3D arrow to customer NPC")
+
+	-- On Riverglades (2548): Crafting (94004) & Mage (1951) are HERE; unowned 94005 & Elwynn LW 2847 are absent
+	local rivCraftHdr = findCatHeader("crafting")
+	expect(rivCraftHdr ~= nil and rivCraftHdr._item.hasHere == true and findRowByQuestId(94004) ~= nil
+		and findRowByQuestId(94004)._item.sub:find("Bu b", 1, true) ~= nil,
+		"On Riverglades, Crafting quest is marked 'Bu bolgede' (Here)")
+	expect(findRowByQuestId(94005) == nil and findRowByQuestId(2847) == nil,
+		"On Riverglades, unowned writ 94005 and Elwynn-only Leatherworking starter 2847 are not shown")
+
+	-- Collapse Crafting again, switch to Eastern Kingdoms continent map (1415): collapsible categories sit at top!
+	rivCraftHdr._OnClick(rivCraftHdr, "LeftButton")
+	runTimers()
+	WorldMapFrame:SetMapID(1415) -- Eastern Kingdoms
+	runTimers()
+	local contFirst = nil
+	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+		if ch:IsShown() and ch._item then contFirst = ch._item; break end
+	end
+	expect(contFirst ~= nil and contFirst.kind == "categoryHeader",
+		"Continent map (Eastern Kingdoms) displays collapsible Crafting/Profession/Class category headers right at the top")
+
+	-- Searching 'craft' auto-expands collapsed Crafting header even when user collapsed it
+	NavigatorForeverMenuFrame._searchBox:SetText("craft")
+	if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
+		NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
+	end
+	runTimers()
+	expect(findRowByQuestId(94004) ~= nil, "Searching 'craft' auto-expands collapsed Crafting header to reveal matching quests")
+	NavigatorForeverMenuFrame._searchBox:SetText("")
+	if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
+		NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
+	end
+	runTimers()
+
+	-- Restore mocks cleanly
+	C_QuestLog.IsOnQuest = origIsOnQuest
+	mockQuestieMods.QuestieDB.IsDoableVerbose = origIsDoable
+	mockQuestieMods.QuestieDB.QueryQuestSingle = origQueryQ
+	mockQuestieMods.QuestieDB.QueryNPCSingle = origQueryNPC
+	mockQuestieMods.QuestieDB.QueryObjectSingle = origQueryObj
+	mockQuestieMods.QuestieDB.QueryItemSingle = origQueryItem
+	mockQuestieMods.ZoneDB.GetUiMapIdByAreaId = origUiByArea
+	mockQuestieMods.QuestieJourney.zoneMap[16941] = nil
+	mockQuestieMods.QuestieJourney.zoneMap[-101] = nil
+	mockQuestieMods.QuestieJourney.zoneMap[-182] = nil
+	mockQuestieMods.QuestieJourney.zoneMap[-161] = nil
+	nsC.Core.clearQuestCache(true)
+	WorldMapFrame:SetMapID(1429)
+	runTimers()
+end)()
 
 print("SIM DONE")

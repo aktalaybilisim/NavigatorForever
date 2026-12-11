@@ -53,6 +53,7 @@ local S = {
 	profFilter = "mine",     -- "mine" | "tier150" | "tier225" | "all"
 	searchQuery = "",
 	hoverZoneID = nil,
+	catExpanded = {},        -- [catKey] = true/false explicit user toggle for collapsible quest categories
 }
 local Pools = {
 	discovery = {},
@@ -64,6 +65,34 @@ local Pools = {
 	texts = {},
 }
 local H = {}
+
+-- Splits a "a / b / c" (or "a, b, c") list into lines of at most maxLen characters, breaking only between items,
+-- so a long reward list wraps cleanly in a tooltip: { "+37.5 Horde / +37.5 Undercity", "+37.5 Orgrimmar / ..." }
+function H.packList(text, maxLen)
+	local items = {}
+	local sep = text:find(" / ", 1, true) and " / " or ", "
+	local pos = 1
+	while true do
+		local a, b = text:find(sep, pos, true)
+		if not a then
+			items[#items + 1] = text:sub(pos)
+			break
+		end
+		items[#items + 1] = text:sub(pos, a - 1)
+		pos = b + 1
+	end
+	local lines, cur = {}, nil
+	for _, item in ipairs(items) do
+		if cur and #cur + #sep + #item > maxLen then
+			lines[#lines + 1] = cur
+			cur = item
+		else
+			cur = cur and (cur .. sep .. item) or item
+		end
+	end
+	if cur then lines[#lines + 1] = cur end
+	return lines
+end
 
 function H.getDiscoveryIcon()
 	local key = ns.db and ns.db.discoveryIcon or "logo"
@@ -172,6 +201,56 @@ end
 local function num(v)
 	if v == nil or ns.isSecret(v) then return nil end
 	return tonumber(v)
+end
+
+-- Puts a panel row's tooltip beside the row with their tops level, a small gap away from the panel's left edge, so it
+-- opens downwards inside the map window; lifts it when it would run past the window's bottom (never above its top)
+local ROW_TIP_GAP = 10
+function H.placeRowTip(owner)
+	local tip = GameTooltip
+	if not tip or not owner or not tip.ClearAllPoints then return end
+	local tScale = num(tip.GetEffectiveScale and tip:GetEffectiveScale())
+	local oScale = num(owner.GetEffectiveScale and owner:GetEffectiveScale())
+	-- How far the row's left edge sits inside the panel, so the gap is measured from the panel's border
+	local x = -ROW_TIP_GAP
+	local menu = W.menu
+	if tScale and tScale > 0 and oScale and menu and menu.IsShown and menu:IsShown() then
+		local mLeft, mScale = num(menu:GetLeft()), num(menu:GetEffectiveScale())
+		local oLeft = num(owner.GetLeft and owner:GetLeft())
+		if mLeft and mScale and oLeft then
+			local inset = oLeft * oScale - mLeft * mScale
+			if inset > 0 then x = -(inset / tScale) - ROW_TIP_GAP end
+		end
+	end
+	tip:ClearAllPoints()
+	tip:SetPoint("TOPRIGHT", owner, "TOPLEFT", x, 0)
+	local oTop = num(owner.GetTop and owner:GetTop())
+	local h = num(tip.GetHeight and tip:GetHeight())
+	if not tScale or not oScale or not oTop or not h or tScale <= 0 then return end
+	local winBottom, winTop
+	for _, f in ipairs({ WorldMapFrame, W.menu }) do
+		if f and f.IsShown and f:IsShown() then
+			local fScale = num(f:GetEffectiveScale())
+			local b, t = num(f:GetBottom()), num(f:GetTop())
+			if fScale and b and t then
+				b, t = b * fScale, t * fScale
+				winBottom = winBottom and math.min(winBottom, b) or b
+				winTop = winTop and math.max(winTop, t) or t
+			end
+		end
+	end
+	if not winBottom then return end
+	local margin = 6 * tScale
+	local top = oTop * oScale
+	local bottom = top - h * tScale
+	if bottom < winBottom + margin then
+		local lift = (winBottom + margin) - bottom
+		lift = math.min(lift, math.max(0, winTop - margin - top))
+		if lift > 0 then
+			tip:ClearAllPoints()
+			tip:SetPoint("TOPRIGHT", owner, "TOPLEFT", x, lift / tScale)
+		end
+	end
 end
 
 local function rgbHex(r, g, b)
@@ -719,7 +798,7 @@ function H.populateDiscoveryTooltip(owner, anchor, pt, mapID, includeHoverHint)
 		end
 	end
 	GameTooltip:AddLine(" ")
-	GameTooltip:AddLine(T(L("Sol tık: Waypoint koy | Sağ tık: En yakın / Temizle", "Left-click: Set waypoint | Right-click: Nearest / Clear")), 0.65, 0.75, 0.85)
+	GameTooltip:AddLine(T(L("Sol tık: 3D ok koy / Kaldır | Shift+Tık: En yakın", "Left-click: Set / Clear 3D arrow | Shift-click: Nearest")), 0.65, 0.75, 0.85)
 	GameTooltip:Show()
 end
 
@@ -741,7 +820,7 @@ function H.populateFlightTooltip(owner, anchor, fl, mapID)
 			GameTooltip:AddLine(T(L("Mesafe: ~", "Distance: ~") .. (Explore.formatDistance(yd, ns.isTr()) or (tostring(yd) .. " yd"))), 0.75, 0.94, 0.75)
 		end
 	end
-	GameTooltip:AddLine(T(L("Sol/Sağ tık: Waypoint koy", "Click: Set waypoint")), 0.65, 0.75, 0.85)
+	GameTooltip:AddLine(T(L("Sol tık: 3D ok koy", "Left-click: Set 3D arrow")), 0.65, 0.75, 0.85)
 	GameTooltip:Show()
 end
 
@@ -764,10 +843,10 @@ function H.populateDungeonTooltip(owner, anchor, dg, mapID)
 		end
 	end
 	if Core.getDungeonJournalKey(dg[3]) then
-		GameTooltip:AddLine(T(L("Sol/Sağ tık: Waypoint koy", "Click: Set waypoint")), 0.65, 0.75, 0.85)
+		GameTooltip:AddLine(T(L("Sol tık: 3D ok koy", "Left-click: Set 3D arrow")), 0.65, 0.75, 0.85)
 		GameTooltip:AddLine(T(L("Shift+Tık: Dungeon Journal'da aç", "Shift-click: Open in Dungeon Journal")), 0.65, 0.75, 0.85)
 	else
-		GameTooltip:AddLine(T(L("Sol/Sağ tık: Waypoint koy", "Click: Set waypoint")), 0.65, 0.75, 0.85)
+		GameTooltip:AddLine(T(L("Sol tık: 3D ok koy", "Left-click: Set 3D arrow")), 0.65, 0.75, 0.85)
 	end
 	GameTooltip:Show()
 end
@@ -816,7 +895,7 @@ function H.populateProfessionTooltip(owner, anchor, pr, mapID, myProfs)
 		end
 	end
 	GameTooltip:AddLine(" ")
-	GameTooltip:AddLine(T(L("Sol/Sağ tık: 3D ok & Waypoint koy", "Click: Point 3D arrow & waypoint")), 0.65, 0.78, 0.92)
+	GameTooltip:AddLine(T(L("Sol tık: 3D ok koy", "Left-click: Point 3D arrow")), 0.65, 0.78, 0.92)
 	GameTooltip:Show()
 end
 
@@ -980,12 +1059,10 @@ local function acquireDiscoveryPin(idx)
 	pin:SetScript("OnClick", function(self, btn)
 		local pt = self._point
 		if not pt then return end
-		if btn == "RightButton" then
-			if ns.activeTarget and ns.activeTarget.overlayKey == pt.key and ns.activeTarget.mapID == self._mapID then
-				Core.clearWaypoint()
-			else
-				Core.guideNearest(self._mapID)
-			end
+		if btn == "LeftButton" and IsShiftKeyDown and IsShiftKeyDown() then
+			Core.guideNearest(self._mapID)
+		elseif ns.activeTarget and ns.activeTarget.overlayKey == pt.key and ns.activeTarget.mapID == self._mapID then
+			Core.clearWaypoint()
 		else
 			Core.setWaypoint(self._mapID, pt.nx, pt.ny, pt.areaName, pt.key)
 		end
@@ -1528,8 +1605,7 @@ local function buildZoneInfoBar()
 			end
 		end
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddLine(T(L("Sol tık: Keşif noktalarını göster", "Left-click: Show discovery points")), 0.78, 0.94, 0.78)
-		GameTooltip:AddLine(T(L("Sağ tık: Keşif noktalarını gizle", "Right-click: Hide discovery points")), 0.96, 0.76, 0.72)
+		GameTooltip:AddLine(T(L("Sol tık: Keşif noktalarını aç / gizle", "Left-click: Toggle discovery points")), 0.78, 0.94, 0.78)
 		GameTooltip:Show()
 	end
 
@@ -1540,12 +1616,9 @@ local function buildZoneInfoBar()
 	end)
 	discBtn:SetScript("OnDragStop", finishBarDrag)
 	discBtn:SetScript("OnClick", function(self, btn)
-		if not ns.db then return end
-		local wantShow = (btn ~= "RightButton")
-		if (ns.db.showDiscovery == true) ~= wantShow then
-			ns.db.showDiscovery = wantShow
-			UI.refreshAll()
-		end
+		if not ns.db or btn ~= "LeftButton" then return end
+		ns.db.showDiscovery = not (ns.db.showDiscovery ~= false)
+		UI.refreshAll()
 		if not self.IsMouseOver or self:IsMouseOver() then
 			showDiscTooltip(self)
 		end
@@ -1567,7 +1640,8 @@ local function buildZoneInfoBar()
 	end)
 	bar:SetScript("OnDragStop", finishBarDrag)
 	bar:SetScript("OnClick", function(_, btn)
-		if btn == "RightButton" then
+		if btn ~= "LeftButton" then return end
+		if IsShiftKeyDown and IsShiftKeyDown() then
 			Core.guideNearest()
 		else
 			UI.openMenu()
@@ -1638,9 +1712,9 @@ local function buildZoneInfoBar()
 		end
 
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddLine(T(L("Sol tık: Menü | Sağ tık: En yakın | Sürükle: Taşı", "Left-click: Menu | Right-click: Nearest | Drag: Move")), 0.65, 0.75, 0.85)
+		GameTooltip:AddLine(T(L("Sol tık: Menü | Shift+Tık: En yakın | Sürükle: Taşı", "Left-click: Menu | Shift-click: Nearest | Drag: Move")), 0.65, 0.75, 0.85)
 		if analysis or ns.CONTINENT_MAPS[mapID] then
-			GameTooltip:AddLine(T(L("Keşif simgesi: Sol tık Göster | Sağ tık Gizle", "Discovery icon: Left-click Show | Right-click Hide")), 0.78, 0.90, 0.78)
+			GameTooltip:AddLine(T(L("Keşif simgesi: Sol tık Aç / Gizle", "Discovery icon: Left-click Toggle")), 0.78, 0.90, 0.78)
 		end
 		GameTooltip:Show()
 	end)
@@ -1853,6 +1927,13 @@ end
 local function formatQuestSubtitle(q)
 	if not q then return nil end
 	local parts = {}
+	if q.specialCat then
+		if not q.onMap and q.targetZonesText and q.targetZonesText ~= "" then
+			parts[#parts + 1] = "|cff66c8ff" .. T(q.targetZonesText) .. "|r"
+		elseif q.onMap and q.status == "active" then
+			parts[#parts + 1] = "|cff5ce68a" .. T(L("Bu bölgede", "Here")) .. "|r"
+		end
+	end
 	if q.status == "locked" and q.preHintName then
 		local pl = (q.preHintLvl and q.preHintLvl > 0) and ("[" .. tostring(q.preHintLvl) .. "] ") or ""
 		parts[#parts + 1] = "|cffcbb998" .. T(L("Ön görev: ", "Requires: ") .. pl .. q.preHintName) .. "|r"
@@ -1878,6 +1959,90 @@ local function formatQuestSubtitle(q)
 	return " - " .. table.concat(parts, "  |cff776b5e|||r  ")
 end
 
+-- Style/reset Blizzard Quest Log style collapsible header bar chrome on a pooled list row
+function H.applyCategoryChrome(row, show, hasHere, expanded, hovered)
+	if not row then return end
+	if not show then
+		if row._catBg then row._catBg:Hide() end
+		if row._catEdges then
+			for i = 1, #row._catEdges do row._catEdges[i]:Hide() end
+		end
+		if row._catToggle then row._catToggle:Hide() end
+		if row._right then row._right:Show() end
+		if row._icon then
+			row._icon:ClearAllPoints()
+			row._icon:SetSize(15, 15)
+			row._icon:SetPoint("TOPLEFT", 4, -5)
+		end
+		if row._name and row._icon and row._right then
+			row._name:ClearAllPoints()
+			row._name:SetPoint("TOPLEFT", row._icon, "TOPRIGHT", 6, -1)
+			row._name:SetPoint("RIGHT", row._right, "LEFT", -6, 0)
+		end
+		return
+	end
+
+	if row._hl then row._hl:Hide() end
+	if row._right then row._right:Hide() end
+	if row._icon then
+		row._icon:ClearAllPoints()
+		row._icon:SetSize(14, 14)
+		row._icon:SetPoint("LEFT", row, "LEFT", 9, 0)
+	end
+	if row._name and row._icon and row._catToggle then
+		row._name:ClearAllPoints()
+		row._name:SetPoint("LEFT", row._icon, "RIGHT", 6, 0)
+		row._name:SetPoint("RIGHT", row._catToggle, "LEFT", -6, 0)
+	end
+
+	local bgR, bgG, bgB, bgA
+	local edR, edG, edB, edA
+	local nmR, nmG, nmB
+	local tgR, tgG, tgB
+	if hasHere then
+		if hovered then
+			bgR, bgG, bgB, bgA = 0.17, 0.13, 0.09, 0.96
+			edR, edG, edB, edA = 0.82, 0.64, 0.32, 0.98
+			nmR, nmG, nmB = 1.00, 1.00, 1.00
+			tgR, tgG, tgB = 1.00, 0.96, 0.28
+		else
+			bgR, bgG, bgB, bgA = 0.11, 0.08, 0.06, 0.92
+			edR, edG, edB, edA = 0.52, 0.40, 0.24, 0.85
+			nmR, nmG, nmB = 0.98, 0.94, 0.84
+			tgR, tgG, tgB = 1.00, 0.88, 0.12
+		end
+	else
+		if hovered then
+			bgR, bgG, bgB, bgA = 0.14, 0.11, 0.08, 0.94
+			edR, edG, edB, edA = 0.68, 0.53, 0.28, 0.95
+			nmR, nmG, nmB = 0.96, 0.94, 0.88
+			tgR, tgG, tgB = 1.00, 0.88, 0.15
+		else
+			bgR, bgG, bgB, bgA = 0.07, 0.06, 0.05, 0.88
+			edR, edG, edB, edA = 0.32, 0.26, 0.19, 0.72
+			nmR, nmG, nmB = 0.62, 0.60, 0.56
+			tgR, tgG, tgB = 0.88, 0.60, 0.08
+		end
+	end
+
+	if row._catBg then
+		row._catBg:SetVertexColor(bgR, bgG, bgB, bgA)
+		row._catBg:Show()
+	end
+	if row._catEdges then
+		for i = 1, #row._catEdges do
+			row._catEdges[i]:SetVertexColor(edR, edG, edB, edA)
+			row._catEdges[i]:Show()
+		end
+	end
+	if row._name then row._name:SetTextColor(nmR, nmG, nmB) end
+	if row._catToggle then
+		row._catToggle:SetText(expanded and "-" or "+")
+		row._catToggle:SetTextColor(tgR, tgG, tgB)
+		row._catToggle:Show()
+	end
+end
+
 local updateMenuContent
 local openInPanelQuestDetail
 local closeInPanelQuestDetail
@@ -1889,6 +2054,7 @@ local function acquireListRow(idx, parent)
 		if row.GetParent and row:GetParent() ~= parent and row.SetParent then
 			row:SetParent(parent)
 		end
+		H.applyCategoryChrome(row, false)
 		return row
 	end
 
@@ -1908,6 +2074,35 @@ local function acquireListRow(idx, parent)
 	end
 	hl:Hide()
 	row._hl = hl
+
+	-- Blizzard Quest Log style collapsible header bar chrome (shown only for categoryHeader rows)
+	local catBg = row:CreateTexture(nil, "BACKGROUND")
+	catBg:SetTexture(WHITE)
+	catBg:SetPoint("TOPLEFT", 2, -2)
+	catBg:SetPoint("BOTTOMRIGHT", -2, 2)
+	catBg:Hide()
+	row._catBg = catBg
+
+	local eTop = row:CreateTexture(nil, "BORDER")
+	eTop:SetTexture(WHITE); eTop:SetHeight(1)
+	eTop:SetPoint("TOPLEFT", catBg, "TOPLEFT", 0, 0); eTop:SetPoint("TOPRIGHT", catBg, "TOPRIGHT", 0, 0); eTop:Hide()
+	local eBot = row:CreateTexture(nil, "BORDER")
+	eBot:SetTexture(WHITE); eBot:SetHeight(1)
+	eBot:SetPoint("BOTTOMLEFT", catBg, "BOTTOMLEFT", 0, 0); eBot:SetPoint("BOTTOMRIGHT", catBg, "BOTTOMRIGHT", 0, 0); eBot:Hide()
+	local eLeft = row:CreateTexture(nil, "BORDER")
+	eLeft:SetTexture(WHITE); eLeft:SetWidth(1)
+	eLeft:SetPoint("TOPLEFT", catBg, "TOPLEFT", 0, 0); eLeft:SetPoint("BOTTOMLEFT", catBg, "BOTTOMLEFT", 0, 0); eLeft:Hide()
+	local eRight = row:CreateTexture(nil, "BORDER")
+	eRight:SetTexture(WHITE); eRight:SetWidth(1)
+	eRight:SetPoint("TOPRIGHT", catBg, "TOPRIGHT", 0, 0); eRight:SetPoint("BOTTOMRIGHT", catBg, "BOTTOMRIGHT", 0, 0); eRight:Hide()
+	row._catEdges = { eTop, eBot, eLeft, eRight }
+
+	local catToggle = makeText(row, 15, FONT, 1.0, 0.85, 0.10, "OUTLINE")
+	catToggle:SetPoint("RIGHT", row, "RIGHT", -9, 0)
+	catToggle:SetWidth(18)
+	catToggle:SetJustifyH("CENTER")
+	catToggle:Hide()
+	row._catToggle = catToggle
 
 	local ico = row:CreateTexture(nil, "ARTWORK")
 	ico:SetSize(15, 15)
@@ -1937,66 +2132,133 @@ local function acquireListRow(idx, parent)
 	row._sub = rsub
 
 	row:SetScript("OnEnter", function(self)
-		if self._hl then self._hl:Show() end
 		local it = self._item
-		if not it then return end
+		if not it or it.kind == "dungeonHeader" then return end
+		if it.kind == "categoryHeader" then
+			H.applyCategoryChrome(self, true, it.hasHere, it.expanded, true)
+			if GameTooltip then
+				GameTooltip:SetOwner(self, "ANCHOR_NONE")
+				GameTooltip:ClearAllPoints()
+				GameTooltip:SetPoint("TOPRIGHT", self, "TOPLEFT", -4, 0)
+				GameTooltip:ClearLines()
+				GameTooltip:AddLine(T(it.plainName), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+				local parts = {}
+				if (it.hereCount or 0) > 0 then
+					parts[#parts + 1] = string.format(L("%d görev bu bölgede", "%d in this zone"), it.hereCount)
+				end
+				if (it.otherCount or 0) > 0 then
+					parts[#parts + 1] = string.format(L("%d başka bölgede", "%d in other zones"), it.otherCount)
+				end
+				if #parts > 0 then
+					GameTooltip:AddLine(T(table.concat(parts, " | ")), 0.85, 0.85, 0.85)
+				end
+				GameTooltip:AddLine(
+					T(it.expanded and L("<Sol tık: Daralt>", "<Left-click: Collapse>") or L("<Sol tık: Genişlet>", "<Left-click: Expand>")),
+					0.10, 1.00, 0.10
+				)
+				GameTooltip:Show()
+				H.placeRowTip(self)
+			end
+			return
+		end
+		if self._hl then self._hl:Show() end
 		if it.kind == "point" then
 			showHoverRegion(it.point)
 		elseif it.kind == "quest" and GameTooltip then
 			local q = it.quest
+			local inLog = q.status == "active" or Core.isQuestInLog(q.id)
+			local navLoc = inLog and Core.resolveActiveQuestNavTarget(q.id, q.targetMapID or it.mapID) or nil
 			local loc = Core.resolveQuestStartLocation(q.id, it.mapID)
 			local det = Core.getQuestDetails(q.id, it.mapID)
-			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+			GameTooltip:SetOwner(self, "ANCHOR_NONE")
+			GameTooltip:ClearAllPoints()
+			GameTooltip:SetPoint("TOPRIGHT", self, "TOPLEFT", -4, 0)
 			GameTooltip:ClearLines()
-			GameTooltip:AddLine(T(it.plainName), it.diffR or C_TITLE[1], it.diffG or C_TITLE[2], it.diffB or C_TITLE[3])
-
-			local stText
-			if q.status == "active" then
-				stText = L("Durum: Görev Günlüğünde (Aktif)", "Status: Active in Quest Log")
-			elseif q.status == "locked" then
-				stText = L("Durum: Ön görev gerekiyor (Zincir)", "Status: Prerequisite quest required (Chain)")
-			elseif q.isChainStart then
-				stText = L("Durum: Alınabilir! (Zincir Başlangıcı)", "Status: Available! (Chain Starter)")
-			elseif q.isChain then
-				stText = L("Durum: Alınabilir! (Zincir Görevi)", "Status: Available! (Quest Chain)")
-			else
-				stText = L("Durum: Hemen alınabilir!", "Status: Ready to pick up!")
+			-- Laid out like the game's own Quest Log tooltip: the quest's name in gold, its objective summary in white,
+			-- the objectives as "- 0/5 ..." (grey once done), then our extras, then the click hints in green
+			local lastBlank = true
+			local function add(text, r, g, b, wrap)
+				GameTooltip:AddLine(text, r, g, b, wrap)
+				lastBlank = false
 			end
-			GameTooltip:AddLine(T(stText), 0.82, 0.94, 0.82)
+			local function gap()
+				if not lastBlank then
+					GameTooltip:AddLine(" ")
+					lastBlank = true
+				end
+			end
+			local GREEN = { 0.10, 1.00, 0.10 }
+			local GREY = { 0.50, 0.50, 0.50 }
+
+			add(T(q.name), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+			if q.dungeon then
+				add(T(L("Zindan: ", "Dungeon: ") .. q.dungeon), 1, 1, 1)
+			elseif q.specialCatName then
+				add(T(L("Kategori: ", "Category: ") .. q.specialCatName), 0.78, 0.88, 1.0)
+			end
+			if q.status == "locked" then
+				add(T(L("Önce bir ön görev gerekiyor", "Requires a prerequisite quest")), 1.00, 0.13, 0.13)
+			end
+			gap()
+
+			if inLog and Core.isQuestComplete(q.id) then
+				add(T(L("Teslim edilmeye hazır", "Ready for turn-in")), GREEN[1], GREEN[2], GREEN[3])
+				gap()
+			else
+				local objText = Core.getQuestObjectivesText(q.id)
+				if objText then
+					for _, s in ipairs(objText) do add(T(s), 1, 1, 1, true) end
+					gap()
+				end
+				-- The game's live progress for a quest in the log, with how many are left
+				local objs = inLog and Core.getQuestObjectives(q.id) or nil
+				if objs and #objs > 0 then
+					for _, o in ipairs(objs) do
+						local line = "- " .. T(o.text)
+						if not o.done and o.have and o.need and o.need > 1 and o.need > o.have then
+							line = line .. "  |cffffd100" .. T(string.format(L("(%d kaldı)", "(%d left)"), o.need - o.have)) .. "|r"
+						end
+						if o.done then
+							add(line, GREY[1], GREY[2], GREY[3], true)
+						else
+							add(line, 1, 1, 1, true)
+						end
+					end
+					gap()
+				end
+			end
 
 			-- Chain prerequisites & upcoming chain steps
 			if det and det.preQuests and #det.preQuests > 0 then
-				GameTooltip:AddLine(" ")
 				local reqHdr = (det.preMode == "all")
 					and L("Gerekli Ön Görevler (Hepsi):", "Requires All Pre-Quests:")
 					or L("Başlangıç / Ön Görev:", "Prerequisite / Chain Start:")
-				GameTooltip:AddLine(T(reqHdr), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+				add(T(reqHdr), C_TITLE[1], C_TITLE[2], C_TITLE[3])
 				for pi = 1, math.min(#det.preQuests, 4) do
 					local pq = det.preQuests[pi]
 					local mark = pq.done and "|cff47e66b[OK]|r "
-						or pq.active and "|cff5cc8ff[Aktif]|r "
+						or pq.active and ("|cff5cc8ff" .. T(L("[Aktif]", "[Active]")) .. "|r ")
 						or "|cffffd140[!]|r "
 					local pl = (pq.level and pq.level > 0) and ("[" .. tostring(pq.level) .. "] ") or ""
-					GameTooltip:AddLine("  " .. mark .. T(pl .. pq.name), C_PARCH[1], C_PARCH[2], C_PARCH[3])
+					add("  " .. mark .. T(pl .. pq.name), 1, 1, 1)
 				end
 			end
 			if det and det.nextChain and #det.nextChain > 0 then
-				if not (det.preQuests and #det.preQuests > 0) then GameTooltip:AddLine(" ") end
-				GameTooltip:AddLine(T(string.format(L("Zincir Devamı (%d görev):", "Next in Chain (%d quests):"), #det.nextChain)), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+				add(T(string.format(L("Zincir Devamı (%d görev):", "Next in Chain (%d quests):"), #det.nextChain)), C_TITLE[1], C_TITLE[2], C_TITLE[3])
 				for ni = 1, math.min(#det.nextChain, 3) do
 					local nq = det.nextChain[ni]
 					local nl = (nq.level and nq.level > 0) and ("[" .. tostring(nq.level) .. "] ") or ""
-					GameTooltip:AddLine("  -> " .. T(nl .. nq.name), 0.86, 0.80, 0.68)
+					add("  -> " .. T(nl .. nq.name), 1, 1, 1)
 				end
 				if #det.nextChain > 3 then
-					GameTooltip:AddLine(T(string.format(L("  ... +%d görev daha", "  ... +%d more quests"), #det.nextChain - 3)), C_MUTED[1], C_MUTED[2], C_MUTED[3])
+					add(T(string.format(L("  ... +%d görev daha", "  ... +%d more quests"), #det.nextChain - 3)), GREY[1], GREY[2], GREY[3])
 				end
 			end
+			gap()
 
-			-- Rewards block: XP, Coin, Reputation, Item rewards
+			-- Rewards: XP, coin, reputation, items
 			if det and ((det.xp and det.xp > 0) or (det.money and det.money > 0) or det.repText or (det.items and #det.items > 0)) then
-				GameTooltip:AddLine(" ")
-				GameTooltip:AddLine(T(L("Ödüller:", "Rewards:")), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+				add(T(L("Ödüller:", "Rewards:")), C_TITLE[1], C_TITLE[2], C_TITLE[3])
 				local rLine = {}
 				if det.xp and det.xp > 0 then rLine[#rLine + 1] = string.format("|cffb49cff%d XP|r", det.xp) end
 				if det.money and det.money > 0 then
@@ -2004,10 +2266,12 @@ local function acquireListRow(idx, parent)
 					if mStr then rLine[#rLine + 1] = mStr end
 				end
 				if #rLine > 0 then
-					GameTooltip:AddLine("  " .. table.concat(rLine, "   |   "), 1, 1, 1)
+					add("  " .. table.concat(rLine, "   "), 1, 1, 1)
 				end
 				if det.repText and det.repText ~= "" then
-					GameTooltip:AddLine("  " .. T(det.repText), 0.48, 0.72, 1.0)
+					for _, rl in ipairs(H.packList(T(det.repText), 46)) do
+						add("  " .. rl, 0.48, 0.72, 1.0)
+					end
 				end
 				if det.items and #det.items > 0 then
 					for ii = 1, #det.items do
@@ -2015,59 +2279,84 @@ local function acquireListRow(idx, parent)
 						local ic = rew.icon and ("|T" .. tostring(rew.icon) .. ":13:13:0:0|t ") or ""
 						local cnt = (rew.count and rew.count > 1) and (" x" .. tostring(rew.count)) or ""
 						local chTag = rew.isChoice and (" " .. T(L("(Seçim)", "(Choice)"))) or ""
-						GameTooltip:AddLine("  " .. ic .. T(rew.name) .. cnt .. chTag, 0.25, 0.92, 0.35)
+						add("  " .. ic .. T(rew.name) .. cnt .. chTag, 1, 1, 1)
 					end
 				end
+				gap()
 			end
 
-			-- Quest Giver or Chain Starter location
-			GameTooltip:AddLine(" ")
+			-- Who gives the quest and where (the chain's first quest for a locked one, or active target/turn-in)
+			local hints
+			local showLoc = (inLog and navLoc) or loc
 			if q.status == "locked" and det and det.chainRoot and det.chainRoot.loc then
 				local rl = det.chainRoot.loc
-				GameTooltip:AddLine(T(L("Zincir Başlangıcı: ", "Chain Starter: ") .. det.chainRoot.name), 1.0, 0.86, 0.42)
+				add(T(L("Zincir Başlangıcı: ", "Chain Starter: ") .. det.chainRoot.name), C_TITLE[1], C_TITLE[2], C_TITLE[3])
 				if rl.giverName then
-					GameTooltip:AddLine(T(L("Görev Veren: ", "Quest Giver: ") .. rl.giverName), C_PARCH[1], C_PARCH[2], C_PARCH[3])
+					add(T(L("Görev Veren: ", "Quest Giver: ") .. rl.giverName), 1, 1, 1)
 				end
-				GameTooltip:AddLine(T(L("Konum: ", "Location: ") .. Core.getMapName(rl.mapID) .. " (" .. Explore.formatCoords(rl.nx, rl.ny) .. ")"), 0.78, 0.88, 1.0)
-				GameTooltip:AddLine(T(L("Sol tık: Görev detayını aç | Sağ tık: Zincir başlangıcına Waypoint", "Left-click: Open quest details | Right-click: Waypoint to chain starter")), 0.65, 0.78, 0.92)
-			elseif loc then
-				if loc.giverName then
-					GameTooltip:AddLine(T(L("Görev Veren: ", "Quest Giver: ") .. loc.giverName), C_PARCH[1], C_PARCH[2], C_PARCH[3])
+				add(T(L("Konum: ", "Location: ") .. Core.getMapName(rl.mapID) .. " (" .. Explore.formatCoords(rl.nx, rl.ny) .. ")"), 0.80, 0.80, 0.80)
+				hints = {
+					L("<Sol tık: Görev detayını aç>", "<Left-click: Open quest details>"),
+					L("<Sağ tık: Zincir başlangıcına waypoint>", "<Right-click: Waypoint to chain starter>"),
+				}
+			elseif showLoc then
+				if not inLog and loc and loc.giverName then
+					add(T(L("Görev Veren: ", "Quest Giver: ") .. loc.giverName), 1, 1, 1)
+				elseif inLog and loc and loc.giverName and (not navLoc or navLoc.mapID == loc.mapID) then
+					add(T(L("Görev Veren: ", "Quest Giver: ") .. loc.giverName), 1, 1, 1)
 				end
-				GameTooltip:AddLine(T(L("Konum: ", "Location: ") .. Core.getMapName(loc.mapID) .. " (" .. Explore.formatCoords(loc.nx, loc.ny) .. ")"), 0.78, 0.88, 1.0)
-				local px, py = Core.getPlayerPosOnMap(loc.mapID)
+				local where = L("Konum: ", "Location: ") .. Core.getMapName(showLoc.mapID) .. " (" .. Explore.formatCoords(showLoc.nx, showLoc.ny) .. ")"
+				local px, py = Core.getPlayerPosOnMap(showLoc.mapID)
 				if px and py then
-					local ww, wh = Core.getMapWorldSize(loc.mapID)
-					local yd = Explore.estimateYards(px, py, loc.nx, loc.ny, ww, wh)
+					local ww, wh = Core.getMapWorldSize(showLoc.mapID)
+					local yd = Explore.estimateYards(px, py, showLoc.nx, showLoc.ny, ww, wh)
 					if yd then
-						GameTooltip:AddLine(T(L("Mesafe: ~", "Distance: ~") .. (Explore.formatDistance(yd, ns.isTr()) or (tostring(yd) .. " yd"))), 0.75, 0.95, 0.75)
+						where = where .. ", ~" .. (Explore.formatDistance(yd, ns.isTr()) or (tostring(yd) .. " yd"))
 					end
 				end
-				if q.status == "active" or Core.isQuestInLog(q.id) then
-					GameTooltip:AddLine(T(L("Sol tık: Görev Günlüğünde aç | Sağ tık: 3D ok & Waypoint", "Left-click: Open in Quest Log | Right-click: 3D arrow & waypoint")), 0.65, 0.78, 0.92)
+				add(T(where), 0.80, 0.80, 0.80)
+				if inLog then
+					local navHint = (showLoc.mapID ~= it.mapID)
+						and L("<Sağ tık: Haritaya git ve 3D ok>", "<Right-click: Go to map & 3D arrow>")
+						or L("<Sağ tık: 3D ok ve waypoint>", "<Right-click: 3D arrow & waypoint>")
+					hints = {
+						L("<Sol tık: Görev Günlüğünde aç>", "<Left-click: Open in Quest Log>"),
+						navHint,
+					}
 				else
-					GameTooltip:AddLine(T(L("Sol tık: Görev detayını aç | Sağ tık: Görev verene Waypoint", "Left-click: Open quest details | Right-click: Waypoint to quest giver")), 0.65, 0.78, 0.92)
+					hints = {
+						L("<Sol tık: Görev detayını aç>", "<Left-click: Open quest details>"),
+						L("<Sağ tık: Görev verene waypoint>", "<Right-click: Waypoint to quest giver>"),
+					}
 				end
 			else
-				GameTooltip:AddLine(T(L("Haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "No static map starter (may start from an item/drop).")), C_MUTED[1], C_MUTED[2], C_MUTED[3])
-				if q.status == "active" or Core.isQuestInLog(q.id) then
-					GameTooltip:AddLine(T(L("Sol tık: Blizzard Görev Günlüğünde aç", "Left-click: Open in Blizzard Quest Log")), 0.65, 0.78, 0.92)
-				else
-					GameTooltip:AddLine(T(L("Sol tık: Görev detayını aç", "Left-click: Open quest details")), 0.65, 0.78, 0.92)
-				end
+				add(T(L("Haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "No static map starter (may start from an item/drop).")), GREY[1], GREY[2], GREY[3], true)
+				hints = { inLog and L("<Sol tık: Görev Günlüğünde aç>", "<Left-click: Open in Quest Log>")
+					or L("<Sol tık: Görev detayını aç>", "<Left-click: Open quest details>") }
 			end
+			gap()
+			-- Click hints in green, like the game's "<Click to view Quest Details>"
+			for _, h in ipairs(hints) do add(T(h), GREEN[1], GREEN[2], GREEN[3]) end
 			GameTooltip:Show()
+			H.placeRowTip(self)
 		elseif it.kind == "profession" and GameTooltip then
-			H.populateProfessionTooltip(self, "ANCHOR_LEFT", it.prof, it.mapID, it.myProfs)
+			H.populateProfessionTooltip(self, "ANCHOR_NONE", it.prof, it.mapID, it.myProfs)
+			H.placeRowTip(self)
 		elseif it.kind == "zone" and GameTooltip then
-			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+			GameTooltip:SetOwner(self, "ANCHOR_NONE")
+			GameTooltip:ClearAllPoints()
+			GameTooltip:SetPoint("TOPRIGHT", self, "TOPLEFT", -4, 0)
 			GameTooltip:ClearLines()
 			GameTooltip:AddLine(T(it.plainName), it.diffR or C_TITLE[1], it.diffG or C_TITLE[2], it.diffB or C_TITLE[3])
 			GameTooltip:AddLine(T(L("Sol tık: Bölge haritasını aç", "Left-click: Open zone map")), 0.75, 0.88, 1.0)
 			GameTooltip:Show()
+			H.placeRowTip(self)
 		end
 	end)
 	row:SetScript("OnLeave", function(self)
+		if self._item and self._item.kind == "categoryHeader" then
+			H.applyCategoryChrome(self, true, self._item.hasHere, self._item.expanded, false)
+		end
 		if self._hl and not self._pinned then self._hl:Hide() end
 		hideHoverRegion()
 		if GameTooltip then GameTooltip:Hide() end
@@ -2075,7 +2364,13 @@ local function acquireListRow(idx, parent)
 	row:SetScript("OnClick", function(self, btn)
 		local it = self._item
 		if not it then return end
-		if it.kind == "point" then
+		if it.kind == "categoryHeader" then
+			if btn == "LeftButton" and it.catKey then
+				S.catExpanded[it.catKey] = not it.expanded
+				updateMenuContent()
+			end
+			return
+		elseif it.kind == "point" then
 			Core.setWaypoint(it.mapID, it.point.nx, it.point.ny, it.point.areaName, it.point.key)
 		elseif it.kind == "profession" and it.prof then
 			Core.setWaypoint(it.mapID, it.prof[1], it.prof[2], it.prof[3], nil)
@@ -2084,9 +2379,17 @@ local function acquireListRow(idx, parent)
 			end
 		elseif it.kind == "quest" then
 			if btn == "RightButton" then
-				-- Right-click: set 3D Compass Arrow & Waypoint to Quest Giver (or Chain Starter for locked quests)
+				-- Right-click: set 3D Compass Arrow & Waypoint (active target/turn-in, chain starter, or quest giver)
+				local inLog = (it.quest.status == "active") or Core.isQuestInLog(it.quest.id)
 				local loc, label = nil, it.quest.name
-				if it.quest.status == "locked" then
+				if inLog then
+					local nav = Core.resolveActiveQuestNavTarget(it.quest.id, it.quest.targetMapID or it.mapID)
+					if nav then
+						loc = nav
+						label = nav.label or it.quest.name
+					end
+				end
+				if not loc and it.quest.status == "locked" then
 					local det = Core.getQuestDetails(it.quest.id, it.mapID)
 					if det and det.chainRoot and det.chainRoot.loc then
 						loc = det.chainRoot.loc
@@ -2234,6 +2537,48 @@ local function setActiveTab(tabKey)
 	updateMenuContent()
 end
 
+function H.buildQuestListItem(q, mapID)
+	local tag
+	local isDone = q.status == "active" and Core.isQuestComplete(q.id)
+	if isDone then
+		tag = L("Tamamlandı", "Complete")
+	elseif q.status == "active" then
+		tag = L("Aktif", "Active")
+	elseif q.status == "locked" then
+		tag = L("Ön görev", "Locked")
+	elseif q.isChainStart then
+		tag = L("Zincir başı", "Chain 1+")
+	elseif q.isChain then
+		tag = L("Zincir", "Chain")
+	else
+		tag = L("Alınabilir", "Available")
+	end
+	local qr, qg, qb, isGray = H.getQuestDifficultyColor(q.level)
+	-- An elite (group) quest gets a "+" in its level, as in Questie: [46+] The Mind's Eye
+	local lvlPrefix = (q.level and q.level > 0) and ("[" .. tostring(q.level) .. (q.elite and "+" or "") .. "] ") or ""
+	-- A dungeon's quest gets a "D" after its level (a raid's an "R"): [41] D Key Ingredients
+	local dTag = q.dungeon and (q.raid and "R " or "D ") or ""
+	-- A locked quest keeps a dim name; only its level shows the difficulty colour
+	local display = lvlPrefix .. dTag .. T(q.name)
+	if q.status == "locked" and lvlPrefix ~= "" then
+		display = rgbHex(qr, qg, qb) .. lvlPrefix .. "|r" .. dTag .. T(q.name)
+	end
+	return {
+		kind = "quest",
+		mapID = mapID,
+		quest = q,
+		display = display,
+		plainName = lvlPrefix .. dTag .. q.name,
+		sub = formatQuestSubtitle(q),
+		right = tag,
+		complete = isDone,
+		diffR = qr,
+		diffG = qg,
+		diffB = qb,
+		isGray = isGray,
+	}
+end
+
 local function refreshQuestsList(mapID, qSum)
 	local m = W.menu
 	if not m then return end
@@ -2242,12 +2587,13 @@ local function refreshQuestsList(mapID, qSum)
 	local hideLow = ns.db and ns.db.hideLowLevelQuests == true
 	local pLvl = Core.getPlayerLevel()
 	local greenRange = H.getQuestGreenRange()
+	local specialGroups = Core.getSpecialQuestGroups and Core.getSpecialQuestGroups(mapID) or {}
 
 	-- Until the player picks a filter, show the quests they are on here; with none, the ones they can pick up
 	local flt = S.questFilter
 	if not flt then
 		flt = "all"
-		local hasAvail = false
+		local hasAvail, hasOtherActive = false, false
 		local list = qSum and qSum.missing or {}
 		for i = 1, #list do
 			local q = list[i]
@@ -2258,7 +2604,30 @@ local function refreshQuestsList(mapID, qSum)
 				hasAvail = true
 			end
 		end
-		if flt == "all" and hasAvail then flt = "available" end
+		if flt ~= "active" then
+			for gi = 1, #specialGroups do
+				local qs = specialGroups[gi].quests
+				for qi = 1, #qs do
+					local q = qs[qi]
+					if q.status == "active" then
+						if q.onMap then
+							flt = "active"
+							break
+						else
+							hasOtherActive = true
+						end
+					elseif q.status == "available" and q.onMap and not (hideLow and Explore.isLowLevelQuest(q.level, pLvl, greenRange)) then
+						hasAvail = true
+					end
+				end
+				if flt == "active" then break end
+			end
+		end
+		if flt == "all" and hasAvail then
+			flt = "available"
+		elseif flt == "all" and hasOtherActive and not (mapID and ns.CONTINENT_MAPS[mapID]) then
+			flt = "active"
+		end
 	end
 
 	if sub._hideLowCheck then
@@ -2267,6 +2636,8 @@ local function refreshQuestsList(mapID, qSum)
 
 	local visAvail, visActive, visLocked, lowCount = 0, 0, 0, 0
 	local items = {}
+	-- A dungeon's quests go under a header with its name, after the zone's own quests
+	local dungeonGroups, dungeonGroupByName = {}, {}
 	if qSum and qSum.missing and #qSum.missing > 0 then
 		for i = 1, #qSum.missing do
 			local q = qSum.missing[i]
@@ -2281,43 +2652,27 @@ local function refreshQuestsList(mapID, qSum)
 					local matchQ = (query == "")
 						or (q.name and q.name:lower():find(query, 1, true))
 						or (q.preHintName and q.preHintName:lower():find(query, 1, true))
+						or (q.dungeon and q.dungeon:lower():find(query, 1, true))
 						or (q.level and tostring(q.level):find(query, 1, true))
 					if matchQ then
-						local tag
-						if q.status == "active" then
-							tag = L("Aktif", "Active")
-						elseif q.status == "locked" then
-							tag = L("Ön görev", "Locked")
-						elseif q.isChainStart then
-							tag = L("Zincir başı", "Chain 1+")
-						elseif q.isChain then
-							tag = L("Zincir", "Chain")
-						else
-							tag = L("Alınabilir", "Available")
+						local list = items
+						if q.dungeon then
+							local grp = dungeonGroupByName[q.dungeon]
+							if not grp then
+								grp = { name = q.dungeon, items = {} }
+								dungeonGroupByName[q.dungeon] = grp
+								dungeonGroups[#dungeonGroups + 1] = grp
+							end
+							list = grp.items
 						end
-						local qr, qg, qb, isGray = H.getQuestDifficultyColor(q.level)
-						local lvlPrefix = (q.level and q.level > 0) and ("[" .. tostring(q.level) .. "] ") or ""
-						-- A locked quest keeps a dim name; only its level shows the difficulty colour
-						local display = lvlPrefix .. T(q.name)
-						if q.status == "locked" and lvlPrefix ~= "" then
-							display = rgbHex(qr, qg, qb) .. lvlPrefix .. "|r" .. T(q.name)
-						end
-						items[#items + 1] = {
-							kind = "quest",
-							mapID = mapID,
-							quest = q,
-							display = display,
-							plainName = lvlPrefix .. q.name,
-							sub = formatQuestSubtitle(q),
-							right = tag,
-							diffR = qr,
-							diffG = qg,
-							diffB = qb,
-							isGray = isGray,
-						}
+						list[#list + 1] = H.buildQuestListItem(q, mapID)
 					end
 				end
 			end
+		end
+		for _, grp in ipairs(dungeonGroups) do
+			items[#items + 1] = { kind = "dungeonHeader", display = T(grp.name), plainName = grp.name, right = "" }
+			for _, qi in ipairs(grp.items) do items[#items + 1] = qi end
 		end
 	elseif mapID and ns.CONTINENT_MAPS[mapID] then
 		local cz = Explore.getContinentZones(mapID, ns.isForever)
@@ -2343,7 +2698,86 @@ local function refreshQuestsList(mapID, qSum)
 		end
 	end
 
-	if qSum then
+	-- Collapsible non-zone category sections (Crafting, Camping, Professions, Class) on every map
+	local isContView = (not qSum) and mapID and ns.CONTINENT_MAPS and ns.CONTINENT_MAPS[mapID]
+	local specialRows = {}
+	for gi = 1, #specialGroups do
+		local sg = specialGroups[gi]
+		local sgItems = {}
+		local hereCount, otherCount = 0, 0
+		local catLow = (sg.name and sg.name:lower()) or ""
+		local catEnLow = (sg.enName and sg.enName:lower()) or ""
+		local isCraftCat = not sg.classToken
+		local catMatch = (query ~= "") and (
+			catLow:find(query, 1, true)
+			or catEnLow:find(query, 1, true)
+			or (isCraftCat and (query == "craft" or query == "zanaat" or query == "meslek"))
+		)
+		for qi = 1, #sg.quests do
+			local q = sg.quests[qi]
+			local isLow = (q.status ~= "active") and Explore.isLowLevelQuest(q.level, pLvl, greenRange)
+			if isLow then lowCount = lowCount + 1 end
+			if not (hideLow and isLow) then
+				if q.status == "available" then visAvail = visAvail + 1
+				elseif q.status == "active" then visActive = visActive + 1
+				else visLocked = visLocked + 1 end
+
+				if isContView or flt == "all" or q.status == flt then
+					local matchQ = (query == "")
+						or catMatch
+						or (q.name and q.name:lower():find(query, 1, true))
+						or (q.preHintName and q.preHintName:lower():find(query, 1, true))
+						or (q.targetZonesText and q.targetZonesText:lower():find(query, 1, true))
+						or (q.level and tostring(q.level):find(query, 1, true))
+					if matchQ then
+						if q.onMap then hereCount = hereCount + 1 else otherCount = otherCount + 1 end
+						sgItems[#sgItems + 1] = H.buildQuestListItem(q, mapID)
+					end
+				end
+			end
+		end
+		if #sgItems > 0 then
+			local hasHere = (not isContView) and (hereCount > 0) or (isContView and sg.hasHere)
+			local expanded
+			if query ~= "" then
+				expanded = true
+			elseif S.catExpanded[sg.catKey] ~= nil then
+				expanded = S.catExpanded[sg.catKey]
+			else
+				expanded = (not isContView) and (hereCount > 0)
+			end
+			specialRows[#specialRows + 1] = {
+				kind = "categoryHeader",
+				catKey = sg.catKey,
+				icon = sg.icon,
+				classToken = sg.classToken,
+				hasHere = hasHere,
+				expanded = expanded,
+				hereCount = hereCount,
+				otherCount = otherCount,
+				count = #sgItems,
+				display = T(sg.name) .. " (" .. tostring(#sgItems) .. ")",
+				plainName = sg.name,
+				right = "",
+			}
+			if expanded then
+				for si = 1, #sgItems do
+					specialRows[#specialRows + 1] = sgItems[si]
+				end
+			end
+		end
+	end
+	if #specialRows > 0 then
+		if isContView then
+			-- On continent maps, show collapsible Crafting/Profession/Class bars right at the top
+			for i = 1, #items do specialRows[#specialRows + 1] = items[i] end
+			items = specialRows
+		else
+			for i = 1, #specialRows do items[#items + 1] = specialRows[i] end
+		end
+	end
+
+	if qSum or #specialGroups > 0 then
 		setCamelotButtonText(sub._fltAll, L("Tümü", "All"))
 		setCamelotButtonText(sub._fltAvail, string.format(L("Alınabilir (%d)", "Avail (%d)"), visAvail))
 		setCamelotButtonText(sub._fltActive, string.format(L("Aktif (%d)", "Active (%d)"), visActive))
@@ -2380,7 +2814,7 @@ local function refreshQuestsList(mapID, qSum)
 	for i = 1, #items do
 		local it = items[i]
 		local row = acquireListRow(i, holder)
-		local rowH = (it.sub and it.sub ~= "") and 36 or 25
+		local rowH = (it.kind == "categoryHeader") and 25 or ((it.sub and it.sub ~= "") and 36 or 25)
 		row._item = it
 		row._pinned = false
 		if row._hl then row._hl:Hide() end
@@ -2430,7 +2864,11 @@ local function refreshQuestsList(mapID, qSum)
 					row._icon:SetVertexColor(1, 1, 1, 1)
 				end
 				row._name:SetTextColor(qr, qg, qb)
-				row._right:SetTextColor(0.68, 0.84, 0.92)
+				if it.complete then
+					row._right:SetTextColor(0.40, 0.95, 0.40)
+				else
+					row._right:SetTextColor(0.68, 0.84, 0.92)
+				end
 			else
 				row._icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
 				if row._icon.SetDesaturated then row._icon:SetDesaturated(true) end
@@ -2438,6 +2876,25 @@ local function refreshQuestsList(mapID, qSum)
 				row._name:SetTextColor(0.62, 0.58, 0.52)
 				row._right:SetTextColor(0.55, 0.51, 0.46)
 			end
+		elseif it.kind == "categoryHeader" then
+			if it.classToken and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[it.classToken] then
+				local tc = CLASS_ICON_TCOORDS[it.classToken]
+				row._icon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES")
+				if row._icon.SetTexCoord then
+					row._icon:SetTexCoord(tc[1] + 0.015, tc[2] - 0.015, tc[3] + 0.015, tc[4] - 0.015)
+				end
+			else
+				row._icon:SetTexture(it.icon or "Interface\\Icons\\Trade_BlackSmithing")
+				if row._icon.SetTexCoord then row._icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+			end
+			if row._icon.SetDesaturated then row._icon:SetDesaturated(not it.hasHere) end
+			row._icon:SetVertexColor(1, 1, 1, it.hasHere and 1 or 0.72)
+			H.applyCategoryChrome(row, true, it.hasHere, it.expanded, false)
+		elseif it.kind == "dungeonHeader" then
+			setTextureOrAtlas(row._icon, "Dungeon", "Interface\\Minimap\\Dungeon_Icon")
+			if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
+			row._icon:SetVertexColor(1, 1, 1, 1)
+			row._name:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
 		else
 			row._icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
 			if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
@@ -3776,8 +4233,8 @@ local function buildSettingsHolder(parent)
 		y = y - 23
 	end
 	addCheck("hideHudInCombat",             L("Savaşta Navigasyon Okunu Gizle", "Hide Navigation Arrow in Combat"))
-	addCheck("autoClearOnArrival",          L("Hedefe Gelince Ok ve Pini Otomatik Kaldır", "Auto-Clear Arrow & Pin on Arrival"))
-	addCheck("rightClickQuestNav",          L("Haritada Shift+Tık ile Navigasyon", "Shift-Click Map Quests to Navigate"))
+	addCheck("autoClearOnArrival",          L("Hedefe Gelince 3D Oku Otomatik Kaldır", "Auto-Clear 3D Arrow on Arrival"))
+	addCheck("rightClickQuestNav",          L("Haritada Görev/Pin Sağ Tık & Shift+Tık Navigasyon", "Right-Click / Shift-Click Map Quests to Navigate"))
 	addCheck("trackCorpse",                 L("Ölünce Cesedi Göster", "Track Corpse on Death"))
 	if ns.isClassicEra then
 		addCheck("showFlights",             L("Uçuş Noktaları (Flight Master)", "Flight Masters"))
@@ -5299,13 +5756,14 @@ local function buildMapButton()
 			GameTooltip:ClearLines()
 			GameTooltip:AddLine("Navigator Forever " .. ns.VERSION, C_TITLE[1], C_TITLE[2], C_TITLE[3])
 			GameTooltip:AddLine(T(L("Sol tık: Keşif Paneli & Ayarlar", "Left-click: Explorer Panel & Settings")), 0.92, 0.92, 0.92)
-			GameTooltip:AddLine(T(L("Sağ tık: En yakın keşif noktasına yönlendir", "Right-click: Guide to nearest discovery point")), 0.78, 0.92, 1.0)
+			GameTooltip:AddLine(T(L("Shift+Tık: En yakın keşif noktasına yönlendir", "Shift-click: Guide to nearest discovery point")), 0.78, 0.92, 1.0)
 			GameTooltip:Show()
 		end
 	end)
 	btn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	btn:SetScript("OnClick", function(_, b)
-		if b == "RightButton" then Core.guideNearest() else UI.openMenu() end
+		if b ~= "LeftButton" then return end
+		if IsShiftKeyDown and IsShiftKeyDown() then Core.guideNearest() else UI.openMenu() end
 	end)
 
 	W.mapBtn = btn
@@ -5313,10 +5771,11 @@ local function buildMapButton()
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Taint-free World Map Shift+Click Navigation (the game's quest icons, blue quest areas, dungeon entrances & POIs)
--- Uses Blizzard's official AddCanvasClickHandler / AddGlobalPinMouseActionHandler: a Shift+Click is taken ONLY
--- when the cursor is over such a target. Right-click stays the game's (zoom out). Questie's own icons are left
--- alone: Questie uses Shift+Click on them to hide a quest.
+-- Taint-free World Map Right-Click & Shift+Click Navigation (Blizzard quest icons, Questie icons, blue areas & POIs)
+-- Uses Blizzard's official AddCanvasClickHandler / AddGlobalPinMouseActionHandler:
+-- - Right-Click over a quest/Questie/POI target sets our 3D arrow and blocks zoom-out; empty map Right-Click still zooms out.
+-- - Shift+Click over Blizzard quest icons/blobs/POIs also sets our 3D arrow (or opens Dungeon Journal on dungeon entrances),
+--   while leaving Questie's own Shift+Click (hide quest) and chat-open Shift+Click (quest link) untouched.
 
 local BLIZZ_QUEST_PIN_TEMPLATES = {
 	"QuestPinTemplate",
@@ -5362,7 +5821,108 @@ local function isPinUnderCursor(pin)
 	return false
 end
 
-local function tryNavClickMapTarget(mapCanvas, cursorX, cursorY)
+function H.extractQuestieIconTarget(f, mapID)
+	local tf = type(f)
+	if tf ~= "table" and tf ~= "userdata" then return nil end
+	if f.miniMapIcon or f.hidden or type(f.data) ~= "table" then return nil end
+	if f.IsShown and not f:IsShown() then return nil end
+	if f.IsVisible and not f:IsVisible() then return nil end
+	local fx, fy = num(f.x), num(f.y)
+	if not fx or not fy then return nil end
+	if not f.IsMouseOver then return nil end
+	local okO, over = pcall(f.IsMouseOver, f)
+	if not okO or not over then return nil end
+
+	local targetMap = num(f.UiMapID) or mapID
+	local tx, ty = fx / 100, fy / 100
+	if not targetMap or tx < 0 or tx > 1 or ty < 0 or ty > 1 then return nil end
+
+	local d = f.data
+	local qid = num(d.Id)
+	local qName = (type(d.QuestData) == "table" and type(d.QuestData.name) == "string" and d.QuestData.name ~= "" and d.QuestData.name)
+		or (qid and Core.getQuestTitle(qid))
+		or nil
+	local dName = (type(d.Name) == "string" and d.Name ~= "") and d.Name or nil
+	local typ = d.Type
+	local label
+	if typ == "complete" then
+		label = L("Teslim: ", "Turn in: ") .. (qName or dName or L("Görev Teslimi", "Quest Turn-in"))
+	elseif typ == "available" then
+		label = L("Görev: ", "Quest: ") .. (qName or dName or L("Yeni Görev", "Available Quest"))
+	elseif typ == "manual" then
+		local mTitle = type(d.ManualTooltipData) == "table" and type(d.ManualTooltipData.Title) == "string" and d.ManualTooltipData.Title
+		label = mTitle or dName or L("Harita Noktası", "Map Point")
+	else
+		if qName and dName and dName ~= qName then
+			label = qName .. " (" .. dName .. ")"
+		else
+			label = qName or dName or L("Görev Hedefi", "Quest Objective")
+		end
+	end
+	return targetMap, tx, ty, label
+end
+
+function H.findHoveredQuestieTarget(mapID)
+	-- Fast O(1) check via WoW's mouse focus stack first
+	local getFoci = _G.GetMouseFoci
+	if type(getFoci) == "function" then
+		local okF, foci = pcall(getFoci)
+		if okF and type(foci) == "table" then
+			for i = 1, #foci do
+				local tm, tx, ty, lbl = H.extractQuestieIconTarget(foci[i], mapID)
+				if tm then return tm, tx, ty, lbl end
+			end
+		end
+	else
+		local getFocus = _G.GetMouseFocus
+		if type(getFocus) == "function" then
+			local okF, focus = pcall(getFocus)
+			if okF and focus then
+				local tm, tx, ty, lbl = H.extractQuestieIconTarget(focus, mapID)
+				if tm then return tm, tx, ty, lbl end
+			end
+		end
+	end
+
+	-- Fallback scan over QuestieMap's active world-map icon tables
+	local qLoader = _G.QuestieLoader
+	if not qLoader or not qLoader.ImportModule then return nil end
+	local okM, QMap = pcall(qLoader.ImportModule, qLoader, "QuestieMap")
+	if not okM or type(QMap) ~= "table" then return nil end
+
+	local function checkFrameRef(ref)
+		local f = (type(ref) == "string") and _G[ref] or ref
+		return H.extractQuestieIconTarget(f, mapID)
+	end
+
+	if type(QMap.questIdFrames) == "table" then
+		for _, frameMap in pairs(QMap.questIdFrames) do
+			if type(frameMap) == "table" then
+				for _, ref in pairs(frameMap) do
+					local tm, tx, ty, lbl = checkFrameRef(ref)
+					if tm then return tm, tx, ty, lbl end
+				end
+			end
+		end
+	end
+	if type(QMap.manualFrames) == "table" then
+		for _, byId in pairs(QMap.manualFrames) do
+			if type(byId) == "table" then
+				for _, frameMap in pairs(byId) do
+					if type(frameMap) == "table" then
+						for _, ref in pairs(frameMap) do
+							local tm, tx, ty, lbl = checkFrameRef(ref)
+							if tm then return tm, tx, ty, lbl end
+						end
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function tryNavClickMapTarget(mapCanvas, cursorX, cursorY, allowQuestie, allowDungeonJournal)
 	local wm = mapCanvas or WorldMapFrame
 	if not wm then return false end
 	local mapID = wm.GetMapID and wm:GetMapID()
@@ -5428,7 +5988,15 @@ local function tryNavClickMapTarget(mapCanvas, cursorX, cursorY)
 		end
 	end
 
-	-- 2. Blizzard Blue Quest Objective Area Blobs (QuestBlobPinTemplate)
+	-- 2. Questie World Map Icons (Right-click only, so Questie keeps its own Shift+Click hide feature)
+	if allowQuestie then
+		local qMap, qx, qy, qLabel = H.findHoveredQuestieTarget(mapID)
+		if qMap and qx and qy then
+			return Core.setWaypoint(qMap, qx, qy, qLabel, nil)
+		end
+	end
+
+	-- 3. Blizzard Blue Quest Objective Area Blobs (QuestBlobPinTemplate)
 	if wm.EnumeratePinsByTemplate and nx and ny and nx >= 0 and nx <= 1 and ny >= 0 and ny <= 1 then
 		local okB, iterB = pcall(wm.EnumeratePinsByTemplate, wm, "QuestBlobPinTemplate")
 		if okB and iterB then
@@ -5444,7 +6012,7 @@ local function tryNavClickMapTarget(mapCanvas, cursorX, cursorY)
 		end
 	end
 
-	-- 3. Blizzard Native Map POIs (Dungeon entrances open Dungeon Journal when it is loaded, Flight points, Area POIs)
+	-- 4. Blizzard Native Map POIs (Dungeon entrances open Dungeon Journal on Shift+Click, set 3D arrow on Right-click)
 	if wm.EnumeratePinsByTemplate then
 		for i = 1, #BLIZZ_POI_PIN_TEMPLATES do
 			local okE, iter = pcall(wm.EnumeratePinsByTemplate, wm, BLIZZ_POI_PIN_TEMPLATES[i])
@@ -5460,7 +6028,7 @@ local function tryNavClickMapTarget(mapCanvas, cursorX, cursorY)
 							local okN, dn = pcall(pin.GetDisplayName, pin)
 							if okN and type(dn) == "string" and dn ~= "" then name = dn end
 						end
-						if name and BLIZZ_POI_PIN_TEMPLATES[i] == "DungeonEntrancePinTemplate" and Core.openDungeonJournal(name) then
+						if allowDungeonJournal and name and BLIZZ_POI_PIN_TEMPLATES[i] == "DungeonEntrancePinTemplate" and Core.openDungeonJournal(name) then
 							return true
 						end
 						if px and py and name then
@@ -5483,30 +6051,40 @@ local function isChatInputOpen()
 	return ok and win ~= nil
 end
 
-local function isNavClick(button)
-	if button ~= "LeftButton" then return false end
-	if not ns.db or ns.db.rightClickQuestNav == false then return false end
-	if not (IsShiftKeyDown and IsShiftKeyDown()) then return false end
-	if (IsControlKeyDown and IsControlKeyDown()) or (IsAltKeyDown and IsAltKeyDown()) then return false end
-	return not isChatInputOpen()
+local function getNavClickMode(button)
+	if not ns.db or ns.db.rightClickQuestNav == false then return nil end
+	local ctrl = IsControlKeyDown and IsControlKeyDown()
+	local alt = IsAltKeyDown and IsAltKeyDown()
+	local shift = IsShiftKeyDown and IsShiftKeyDown()
+	if ctrl or alt then return nil end
+	if button == "RightButton" then
+		if shift then return nil end
+		return "right"
+	end
+	if button == "LeftButton" and shift and not isChatInputOpen() then
+		return "shift"
+	end
+	return nil
 end
 
 local function hookWorldMapShiftClickNav()
 	if not WorldMapFrame then return end
 
-	-- Shift+Click on the map itself: blue quest areas
+	-- Right-Click (quests, Questie icons, blue quest areas, POIs) & Shift+Click (blue quest areas)
 	if WorldMapFrame.AddCanvasClickHandler then
 		WorldMapFrame:AddCanvasClickHandler(function(mapCanvas, button, cursorX, cursorY)
-			if not isNavClick(button) then return false end
-			local ok, handled = pcall(tryNavClickMapTarget, mapCanvas, cursorX, cursorY)
+			local mode = getNavClickMode(button)
+			if not mode then return false end
+			local ok, handled = pcall(tryNavClickMapTarget, mapCanvas, cursorX, cursorY, mode == "right", mode == "shift")
 			return ok and handled == true
 		end, 100)
 	end
 
-	-- Shift+Click on the game's own pins, taken before the pin's own click (which would untrack the quest)
+	-- Right-Click & Shift+Click on the game's own pins, taken before zoom-out or untrack
 	if WorldMapFrame.AddGlobalPinMouseActionHandler then
 		WorldMapFrame:AddGlobalPinMouseActionHandler(function(mapCanvas, mouseAction, button)
-			if not isNavClick(button) then return false end
+			local mode = getNavClickMode(button)
+			if not mode then return false end
 			local upAct = (MapCanvasMixin and MapCanvasMixin.MouseAction and MapCanvasMixin.MouseAction.Up) or 1
 			local clickAct = (MapCanvasMixin and MapCanvasMixin.MouseAction and MapCanvasMixin.MouseAction.Click) or 3
 			if mouseAction ~= upAct and mouseAction ~= clickAct then return false end
@@ -5515,7 +6093,7 @@ local function hookWorldMapShiftClickNav()
 				S.lastPinUpTime = nil
 				return true
 			end
-			local ok, handled = pcall(tryNavClickMapTarget, mapCanvas, nil, nil)
+			local ok, handled = pcall(tryNavClickMapTarget, mapCanvas, nil, nil, mode == "right", mode == "shift")
 			if ok and handled then
 				if mouseAction == upAct and now > 0 then S.lastPinUpTime = now end
 				return true
@@ -5530,7 +6108,7 @@ local function hookWorldMapShiftClickNav()
 			if not ns.db or ns.db.rightClickQuestNav == false then return end
 			if GameTooltip and GameTooltip.IsShown and GameTooltip:IsShown() then
 				GameTooltip:AddLine(" ")
-				GameTooltip:AddLine(T(L("Shift+Tık: Navigator Forever navigasyon", "Shift-click: Navigator Forever navigation")), 0.55, 0.85, 1.0)
+				GameTooltip:AddLine(T(L("Sağ tık / Shift+Tık: Navigator Forever 3D ok", "Right-click / Shift-click: Navigator Forever 3D arrow")), 0.55, 0.85, 1.0)
 				GameTooltip:Show()
 			end
 		end, "NavigatorForeverQuestPinTip")
@@ -5543,9 +6121,9 @@ local function hookWorldMapShiftClickNav()
 			if not ns.db or ns.db.rightClickQuestNav == false then return end
 			if not (GameTooltip and GameTooltip:IsShown() and GameTooltip:GetOwner() == pin) then return end
 			if Core.getDungeonJournalKey(pin and pin.name) then
-				GameTooltip:AddLine(T(L("Shift+Tık: Dungeon Journal'da aç", "Shift-click: Open in Dungeon Journal")), 0.55, 0.85, 1.0)
+				GameTooltip:AddLine(T(L("Sağ tık: 3D ok | Shift+Tık: Dungeon Journal'da aç", "Right-click: 3D arrow | Shift-click: Open in Dungeon Journal")), 0.55, 0.85, 1.0)
 			else
-				GameTooltip:AddLine(T(L("Shift+Tık: Navigator Forever navigasyon", "Shift-click: Navigator Forever navigation")), 0.55, 0.85, 1.0)
+				GameTooltip:AddLine(T(L("Sağ tık / Shift+Tık: Navigator Forever 3D ok", "Right-click / Shift-click: Navigator Forever 3D arrow")), 0.55, 0.85, 1.0)
 			end
 			GameTooltip:Show()
 		end)

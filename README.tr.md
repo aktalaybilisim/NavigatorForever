@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Sürüm 0.3.5 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.3.6 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 0.2.3'e kadar adı **Map Forever** idi. CurseForge'da bu adı başka bir eklenti kullandığı için 0.3.0'dan itibaren klasör `NavigatorForever`, komut `/nf`.
 
@@ -25,11 +25,12 @@ Sürüm 0.3.5 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 
 ### 2. Görevler Sekmesi: Bölgede Ne Kaldı?
 - **[Questie](https://www.curseforge.com/wow/addons/questie) gerekir** (oyun içinde canlı okunur; Questie'nin kodu veya verisi eklentiye dahil değildir). Navigator Forever'ın geri kalanı Questie olmadan da çalışır.
-- **Bölgede henüz yapmadığın görevler, Görev Günlüğündeki aktif görevlerin ve görev zincirleri** (zincirin nereden başladığı ve kilitli görevlerin hangi görevi gerektirdiği); her satırda seviye, XP, para ve itibar ödülü. Filtrelerdeki sayılar ne kaldığını bir bakışta gösterir: `Tümü`, `Alınabilir (21)`, `Aktif (1)`, `Ön Görev (16)`. Harita `Aktif` ile, o bölgedeki görevlerinle açılır; bölgede aktif görevin yoksa `Alınabilir` ile açılır. Seçtiğin filtre harita kapanana kadar kalır.
+- **Bölgede henüz yapmadığın görevler, Görev Günlüğündeki aktif görevlerin ve görev zincirleri** (zincirin nereden başladığı ve kilitli görevlerin hangi görevi gerektirdiği); her satırda seviye, XP, para ve itibar ödülü. Yalnızca kendi fraksiyonunun görevleri ve iki fraksiyonun ortak görevleri listelenir. Filtrelerdeki sayılar ne kaldığını bir bakışta gösterir: `Tümü`, `Alınabilir (21)`, `Aktif (1)`, `Ön Görev (16)`. Hedefleri biten aktif görevde `Tamamlandı` yazar, elit görevin seviyesinde `+` olur (`[46+]`). Aldığın bir görevin üstüne gelince hedefleri ilerlemesiyle listelenir (`0/4 Thick Leather (4 kaldı)`); almadığın görevde hedef özeti görünür. Harita `Aktif` ile, o bölgedeki görevlerinle açılır; bölgede aktif görevin yoksa `Alınabilir` ile açılır. Seçtiğin filtre harita kapanana kadar kalır. Girişi bölgede olan zindanların görevleri de listelenir: bölgenin kendi görevlerinden sonra, zindanın adını taşıyan bir başlığın altında, seviyeden sonra `D` ile (Riverglades'te `Krol'dok Stronghold` başlığı altında `[41] D Key Ingredients`).
+- **Her haritada açılır-kapanır Zanaat, Meslek ve Sınıf kategorileri:** Zanaat (`Craftsman's Writ`), Kampçılık, Balıkçılık, Aşçılık, İlk Yardım, ana meslek ve kendi Sınıf görevlerin her bölge ve kıta haritasında Blizzard Görev Günlüğü görünümünde açılır-kapanır (`+` / `-`) ayrı kategorilerde listelenir. Baktığın haritada işi olan kategoriler açık gelir ve `Bu bölgede` diye işaretlenir; başka bölgelerdeki aktif görevler tıkla-aç (`+`) şeklinde derli toplu durur, alt satırda hedef bölgesini gösterir ve sağ tıkla Dünya Haritasını doğrudan o bölgeye geçirip 3D oku hedefe çevirir.
 - **Bölge başlığı:** seviye aralığı, balıkçılık (senin becerin ve bölgenin istediği), görev ilerlemesi (`1/39 (%3)`) ve keşif ilerlemesi (`3/20 (%15)`).
 - **Arama ve `Düşük seviye görevleri gizle`:** ada, ön göreve veya seviyeye göre arama; kutucuk gri görevleri WoW'un kendi eşiğiyle (`GetQuestGreenRange()`) gizler, Görev Günlüğündeki görevleri asla gizlemez ve kaç görev gizlediğini gösterir.
 - **Panel İçi Görev Detayı** (alınmamış görevler için): seviye ve en düşük seviye, ön görev durumu, kısa görev özeti, ödüller (XP, para, itibar), görev veren ve teslim NPC'si koordinatıyla ve görev zinciri (`Ön:` / `Sonraki:` satırları `Tamam`, `Aktif` veya `Eksik` olarak işaretli; tıklayınca o görev açılır, `< Back` ile geri dönülür).
-- **Tek tıkla navigasyon:** `Navigasyon Başlat`, `Zincir Başına Git` (zincirin ilk görevi eksikse) ve `Teslime Git` ekranın üstündeki 3D pusulayı NPC'ye çevirir ve haritaya Blizzard'ın kendi pinini koyar.
+- **Tek tıkla navigasyon:** `Navigasyon Başlat`, `Zincir Başına Git` (zincirin ilk görevi eksikse) ve `Teslime Git` ekranın üstündeki 3D navigasyon okunu doğrudan NPC'ye çevirir.
 - **Akıllı Tıklama:**
   - **Aktif göreve sol tık** → Blizzard Görev Detayları açılır (Blizzard'ın `< Back` butonuna basınca filtre ve kaydırma korunarak doğrudan Navigator Forever'a döner).
   - **Diğer görevlere sol tık** → Navigator Forever'ın panel içi Görev Detayı açılır.
@@ -40,18 +41,18 @@ Sürüm 0.3.5 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 
 <p align="center"><img src="media/shot_quest_detail.png" width="49%" alt="Panel içi görev detayı: özet, ödüller ve zincir"> <img src="media/shot_chains.png" width="49%" alt="Zincir filtresi: kilitli görevler ve gerektirdikleri"></p>
 
-### 3. Haritada Shift+Tık ile Navigasyon (Taint-Free)
-- Haritada oyunun görev teslimi (`?`), aktif hedef (`...`), mavi görev alanı (`QuestBlob`) ya da zindan/uçuş noktalarına **Shift+Tık** yapınca 3D Navigasyon Oku o noktaya döner, oyunun harita pini de yeri işaretler. Sağ tık oyunundur (haritayı uzaklaştırır).
-- **Questie'nin harita ikonlarında** Shift+Tık Questie'ye aittir (görevi gizler); o görevler için Görevler sekmesini kullanın. Sohbet satırı açıkken Shift+Tık her zamanki gibi görevi sohbete bağlar.
-- **Dungeon Journal:** WoW Forever'da Dungeon Journal eklentisi yüklüyse zindan girişine Shift+Tık o zindanın Dungeon Journal sayfasını açar (raid girişlerinde yine 3D ok konur). Ne Forever'da ne Classic Era'da oyunun kendi zindan haritaları var; bu yüzden Navigator Forever kendisi zindan haritası açamaz.
-- **Oyunun harita pini Navigator'ın hedefidir:** Ctrl+Tık ile konan pini 3D ok izler; pine Ctrl+Tık pini de oku da kaldırır. `/reload` sonrası korunur (`USER_WAYPOINT_UPDATED`).
+### 3. Haritada Sağ Tık & Shift+Tık ile Navigasyon (Taint-Free)
+- Haritada oyunun görev teslimi (`?`), aktif hedef (`...`), mavi görev alanı (`QuestBlob`), **Questie harita ikonu** (Sağ tık) ya da zindan/uçuş noktalarına **Sağ Tık** (veya **Shift+Tık**) yapınca **bölgeden çıkmadan** 3D Navigasyon Oku o noktaya döner. Boş haritada sağ tık yine normal şekilde bölgeden çıkar.
+- **Blizzard Map Pin koymaz:** Navigator Forever haritaya oyunun sarı/mavi harita iğnesini bırakmaz; yalnızca kendi 3D Navigasyon Okunu (veya seçildiyse TomTom'u) çalıştırır.
+- **Questie'nin harita ikonlarında** Sağ Tık 3D oku o noktaya çevirir; Shift+Tık Questie'ye aittir (görevi gizler). Sohbet satırı açıkken Shift+Tık her zamanki gibi görevi sohbete bağlar.
+- **Dungeon Journal:** WoW Forever'da Dungeon Journal eklentisi yüklüyse zindan girişine Shift+Tık o zindanın Dungeon Journal sayfasını açar (Sağ tık ve raid girişlerinde yine 3D ok konur). Ne Forever'da ne Classic Era'da oyunun kendi zindan haritaları var; bu yüzden Navigator Forever kendisi zindan haritası açamaz.
 
 ### 4. Harita Açma (Keşif) Noktaları & Doğal Harita Sisi
 - Resmi DB2 verileriyle doğrulanmış **45 WoW Forever bölgesi** (**Zephras Isle**, **Riverglades**, **Shen'dralas**, **Mount Hyjal** dahil) ve **41 Classic Era bölgesi**.
 - **4 Seçilebilir Özel Keşif İkonu** (Ayarlar sekmesinden veya `/nf ikon` ile `/reload` gerekmeden anında değiştirilebilir): **Pusula** (mavi-altın Logo Madalyonu, varsayılan — `DiscoveryPin.tga`), **Dürbün** (antika bronz — `DiscoverySpyglass.tga`), **Mavi** yıldız ve **Altın** yıldız (`DiscoveryStar.tga`); harita ve Questie'nin üstünde, oyuncu oku ve parti noktalarının altında doğru katmanda görünür.
 - **Orijinal Harita Sisi Korunur:** Varsayılan olarak Blizzard'ın keşif sisi bozulmaz (`revealFog = false`). Bir keşif noktasının üzerine gelindiğinde (ve aktif hedefte kalıcı olarak) kapalı araziyi açmadan yalnızca bölgenin gerçek sınırını gösteren **düz saydam mavi/yeşil silüet** çizilir. İstenirse Ayarlar'dan 5 renk tonuyla (*Mavi*, *Sepya*, *Koyu*, *Altın*, *Doğal*) tam sis kaldırma açılabilir.
 - **Otomatik Keşif Turu:** Bir alt bölge açıldığı anda seni kalan en yakın keşif noktasına otomatik yönlendirir.
-- **Bölge Bilgi Çubuğundan Hızlı Göster/Gizle:** Sağ alttaki çubuktaki keşif simgesine ve sayacına (`16/26 (62%)`) **sol tıklayarak** keşif pinlerini anında gösterebilir, **sağ tıklayarak** Ayarlar'a girmeden gizleyebilirsin (gizliyken simge ve yüzde soluklaşır).
+- **Bölge Bilgi Çubuğundan Hızlı Aç/Gizle:** Sağ alttaki çubuktaki keşif simgesine ve sayacına (`16/26 (62%)`) **tek sol tıkla** keşif pinlerini anında açıp gizleyebilirsin (gizliyken simge ve yüzde soluklaşır; sağ tık gerektirmez).
 
 <p align="center"><img src="media/shot_discovery_toggle.png" alt="Bölge Bilgi Çubuğundan sol tıkla keşif noktalarını göster, sağ tıkla gizle"></p>
 
@@ -72,7 +73,7 @@ Sürüm 0.3.5 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 
 ### 7. Tam 3D Navigasyon Oku (9 Stil), Varışta Otomatik Temizleme & Ceset Takibi
 - **8 Gerçek 3D Perspektifli Ok Stili + Klasik Pusula Halkası** (Ayarlar'dan veya `/nf stil` ile `/reload` gerekmeden anında değiştirilebilir): **Sancak 3D** *(varsayılan)*, **Altın 3D**, **Mızrak 3D**, **Kanat 3D**, **Kristal 3D**, **Obsidyen**, **Buzul 3D**, **Ejder 3D** (her biri 88 açılı gerçek 3D eğimli sprite-sheet ve yön açısına göre Zümrüt → Altın → Yakut renk değiştiren gömülü çekirdekle), ayrıca el boyaması bronz **Pusula** halkası (`CompassRing.tga` + `Arrow.tga` + `ArrowGem.tga`). Metre/kilometre mesafe ve canlı hıza göre ETA gösterir.
-- **Hedefe Gelince Otomatik Kaldırma (`autoClearOnArrival = true`):** Hedefe ~18 yard yaklaşınca hem 3D ok hem de Blizzard harita/minimap pini otomatik temizlenir (dibinde durduğun NPC'ye tıkladığında anında kaybolmama korumasıyla).
+- **Hedefe Gelince Otomatik Kaldırma (`autoClearOnArrival = true`):** Hedefe ~18 yard yaklaşınca 3D ok otomatik temizlenir (dibinde durduğun NPC'ye tıkladığında anında kaybolmama korumasıyla).
 - **Savaşta Otomatik Gizleme (`hideHudInCombat = true`):** Savaşta 3D oku gizler, savaş bitince hedefi kaybetmeden geri getirir; WoW Forever 12.x gizli (secret) değerlerine karşı korumalıdır.
 - **Otomatik Ceset Takibi (`trackCorpse = true`):** Ölünce kızıl pusula okuyla cesedini gösterir (kıta içi bölgeler arası dahil), canlanınca eski hedefine geri döner.
 - **TomTom:** TomTom yüklüyse Navigator Forever bir kez sorar: yolu kendi 3D pusulası mı göstersin, TomTom'un oku mu? TomTom seçilince her hedef (görevler, keşif noktaları, meslekler, zindanlar, uçuşlar, harita Shift+Tık, `/nf way`, ceset) tek bir TomTom hedefi olur ve pusula gizli kalır. Ayarlar'dan (`Pusula Yerine TomTom Okunu Kullan`) ya da `/nf ok` ile değiştirilir.
@@ -87,7 +88,7 @@ Sürüm 0.3.5 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 ### 9. Ayarlar Sekmesi: Her Özelliği Aç veya Kapat
 Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) açılıp kapatılabilir; sekmenin kendi arama kutusu vardır:
 - **Keşif ve Harita Sisi:** keşif pinleri, 4 keşif ikonu (*Pusula*, *Dürbün*, *Mavi*, *Altın*), keşfedilmiş noktaları da göster, üzerine gelince alanı vurgula, Otomatik Keşif Turu, keşfedilmemiş sisi kaldır, keşfedilmemiş alanları renklendir (*Mavi*, *Sepya*, *Koyu*, *Altın*, *Doğal*).
-- **Harita ve Pusula:** paneli haritayla birlikte aç, düşük seviye görevleri gizle, Bölge Bilgi Çubuğu, meslek NPC'leri, yalnızca öğrendiğim meslekler, karşı fraksiyonun meslek NPC'leri, Minimap pinleri, zindan ve raid girişleri, 3D Navigasyon oku + 9 seçilebilir ok stili (8 tam 3D + Pusula), pusula yerine TomTom okunu kullan (TomTom yüklüyse), savaşta gizle, varışta otomatik temizle, haritada Shift+Tık navigasyonu, ceset takibi.
+- **Harita ve Pusula:** paneli haritayla birlikte aç, düşük seviye görevleri gizle, Bölge Bilgi Çubuğu, meslek NPC'leri, yalnızca öğrendiğim meslekler, karşı fraksiyonun meslek NPC'leri, Minimap pinleri, zindan ve raid girişleri, 3D Navigasyon oku + 9 seçilebilir ok stili (8 tam 3D + Pusula), pusula yerine TomTom okunu kullan (TomTom yüklüyse), savaşta gizle, varışta otomatik temizle, haritada Sağ Tık & Shift+Tık navigasyonu, ceset takibi.
 - **Görünüm ve Araçlar:** harita ölçeği ve Bilgi Çubuğu boyutu (`%70–%140`) ile sıfırlama, dil (`TR / EN`), gerçek Türkçe harfler veya ASCII ve sohbete durum raporu.
 
 <p align="center"><img src="media/shot_settings.png" width="74%" alt="Ayarlar sekmesi"> <img src="media/shot_settings_2.png" width="22%" alt="Ayarlar sekmesi, pusula ve görünüm seçenekleri"></p>
@@ -101,17 +102,16 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 | **Dünya Haritası (`M`)** | Haritayı aç | WoW Forever'da Navigator Forever paneli sağda otomatik açılır |
 | **Üst `Görev: 40/40` kutusu** | Sol tık (veya `Esc`) | Blizzard'ın kendi Görev Günlüğüne geçiş yapar |
 | **Blizzard `[<?]` / `[>?]`** | Tıkla | Görev Günlüğü ve Navigator Forever panelini birlikte gizler/açar |
-| **Navigator Forever harita butonu** | Sol tık / Sağ tık | Navigator Forever ile Blizzard'ın orijinal Görev Günlüğü arasında geçiş / En yakın keşif noktasına yönlendir |
+| **Navigator Forever harita butonu** | Sol tık / Shift+Tık | Navigator Forever ile Blizzard'ın orijinal Görev Günlüğü arasında geçiş / En yakın keşif noktasına yönlendir |
 | **Aktif görev satırı** | Sol tık / Sağ tık | Blizzard Görev Detayı (`< Back` geri döner) / 3D ok koy |
 | **Alınabilir / Ön görev satırı** | Sol tık / Sağ tık | Panel içi Görev Detayı / Görev verene veya zincir başına 3D ok |
-| **Haritada görev / mavi alan / POI** | Shift+Tık | 3D ok koy (sağ tık yine uzaklaştırır) |
-| **Keşif pini (Harita / Minimap)** | Sol tık / Sağ tık | Waypoint koy / En yakın nokta veya hedefi temizle |
-| **Meslek / Zindan / Uçuş pini** | Sol veya Sağ tık | 3D ok ve harita pini koy |
+| **Haritada görev / Questie ikonu / mavi alan / POI** | Sağ tık (veya Shift+Tık) | Bölgeden çıkmadan 3D ok koy (boş haritada sağ tık yine uzaklaştırır) |
+| **Keşif pini (Dünya Haritası)** | Sol tık / Shift+Tık | 3D ok koy veya kaldır / En yakın keşif noktasına yönlendir |
+| **Meslek / Zindan / Uçuş pini** | Sol tık | 3D ok koy |
 | **Zindan girişi, Dungeon Journal yüklüyse (Forever)** | Shift+Tık | O zindanın Dungeon Journal sayfasını aç |
-| **Harita pini** | Ctrl+Tık / Pine Ctrl+Tık | Koy (ok oraya döner) / Pini ve oku kaldır |
 | **3D Navigasyon Oku (HUD)** | Sol tık / Shift+Tık / Sağ tık / Alt+Sürükle | Hedef haritası / En yakın keşif / Temizle / Taşı |
-| **Bölge Bilgi Çubuğu** | Sol tık / Sağ tık / Sürükle | Paneli aç-kapa / En yakın keşif / Çubuğu taşı |
-| **Çubuktaki Keşif simgesi (`16/26`)** | Sol tık / Sağ tık | Keşif noktalarını göster / Keşif noktalarını gizle (gizliyken soluklaşır) |
+| **Bölge Bilgi Çubuğu** | Sol tık / Shift+Tık / Sürükle | Paneli aç-kapa / En yakın keşif / Çubuğu taşı |
+| **Çubuktaki Keşif simgesi (`16/26`)** | Sol tık | Keşif noktalarını aç / gizle (gizliyken soluklaşır) |
 
 ---
 
