@@ -45,6 +45,7 @@ local HEAVY = {
 local W = {}
 local S = {
 	refreshPending = false,
+	pinsRefreshPending = false,
 	worldMapHooked = false,
 	lastMapID = nil,
 	fadeApplied = false,
@@ -54,6 +55,11 @@ local S = {
 	searchQuery = "",
 	hoverZoneID = nil,
 	catExpanded = {},        -- [catKey] = true/false explicit user toggle for collapsible quest categories
+	pendingScrollQuestId = nil,   -- one-shot scroll target when focused/selected externally
+	trackerSelectedQuestId = nil, -- transient quest selected from Questie Tracker (cleared on map hide)
+	forceQuestsTabOnce = false,   -- ensure Quests tab opens when jumping from Questie Tracker
+	suppressSearchUpdate = false,
+	contBatchGen = 0,             -- cancels in-flight progressive continent quest-count batches
 }
 local Pools = {
 	discovery = {},
@@ -1355,7 +1361,10 @@ end
 local function formatZoneInfoLine(mapID, includeName)
 	local info = Core.getZoneInfo(mapID)
 	local analysis = Core.getZoneAnalysis(mapID)
-	local qSum = ns.db.showQuestCounts and Core.getZoneQuestSummary(mapID) or nil
+	local qSum = nil
+	if ns.db.showQuestCounts then
+		qSum = Core.getZoneQuestCounts and Core.getZoneQuestCounts(mapID) or nil
+	end
 	local minL, maxL = Core.getZoneLevels(mapID)
 	local parts = {}
 
@@ -1655,7 +1664,7 @@ local function buildZoneInfoBar()
 		if not mapID then return end
 		local info = Core.getZoneInfo(mapID)
 		local analysis = Core.getZoneAnalysis(mapID)
-		local qSum = Core.getZoneQuestSummary(mapID)
+		local qSum = Core.getZoneQuestCounts and Core.getZoneQuestCounts(mapID) or nil
 		local minL, maxL = Core.getZoneLevels(mapID)
 
 		GameTooltip:SetOwner(self, getBarTipAnchor())
@@ -1962,6 +1971,10 @@ end
 -- Style/reset Blizzard Quest Log style collapsible header bar chrome on a pooled list row
 function H.applyCategoryChrome(row, show, hasHere, expanded, hovered)
 	if not row then return end
+	if row._focusBtn then row._focusBtn:Hide() end
+	if row._focusEdge then row._focusEdge:Hide() end
+	if row._menuBtn then row._menuBtn:Hide() end
+	if row._icon then row._icon:Show() end
 	if not show then
 		if row._catBg then row._catBg:Hide() end
 		if row._catEdges then
@@ -2137,6 +2150,137 @@ local function acquireListRow(idx, parent)
 	ico:SetPoint("TOPLEFT", 4, -5)
 	row._icon = ico
 
+	-- Left vertical focus/selection accent stripe (shown on focused or Questie Tracker-selected rows)
+	local fEdge = row:CreateTexture(nil, "OVERLAY")
+	fEdge:SetTexture(WHITE)
+	fEdge:SetWidth(3)
+	fEdge:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -2)
+	fEdge:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 2)
+	fEdge:Hide()
+	row._focusEdge = fEdge
+
+	-- Clickable Quest Focus badge on active quest rows (syncs two-way with Questie Tracker & Blizzard SuperTrack)
+	local fBtn = CreateFrame("Button", nil, row)
+	fBtn:SetSize(19, 19)
+	fBtn:SetPoint("TOPLEFT", 2, -3)
+	fBtn:SetFrameLevel(((row.GetFrameLevel and num(row:GetFrameLevel())) or 10) + 5)
+	fBtn:RegisterForClicks("LeftButtonUp")
+	local fGlow = fBtn:CreateTexture(nil, "BACKGROUND")
+	fGlow:SetSize(24, 24)
+	fGlow:SetPoint("CENTER", 0, 0)
+	fGlow:SetTexture(ns.COMPASS_RING_TEX or WHITE)
+	fGlow:SetBlendMode("ADD")
+	fGlow:SetVertexColor(1.0, 0.82, 0.20, 0.58)
+	fGlow:Hide()
+	fBtn._glow = fGlow
+
+	local fRing = fBtn:CreateTexture(nil, "BORDER")
+	fRing:SetSize(20, 20)
+	fRing:SetPoint("CENTER", 0, 0)
+	fRing:SetTexture(ns.COMPASS_RING_TEX or WHITE)
+	fBtn._ring = fRing
+
+	local fGlyph = fBtn:CreateTexture(nil, "ARTWORK")
+	fGlyph:SetSize(14, 14)
+	fGlyph:SetPoint("CENTER", 0, 0)
+	fGlyph:SetTexture("Interface\\GossipFrame\\ActiveQuestIcon")
+	fBtn._glyph = fGlyph
+
+	local fHl = fBtn:CreateTexture(nil, "HIGHLIGHT")
+	fHl:SetSize(22, 22)
+	fHl:SetPoint("CENTER", 0, 0)
+	fHl:SetTexture(ns.COMPASS_RING_TEX or WHITE)
+	fHl:SetBlendMode("ADD")
+	fHl:SetVertexColor(1.0, 0.90, 0.35, 0.65)
+
+	fBtn:SetScript("OnClick", function(self)
+		if self._questId and Core.toggleQuestFocus then
+			Core.toggleQuestFocus(self._questId)
+		end
+	end)
+	fBtn:SetScript("OnEnter", function(self)
+		if row._hl then row._hl:Show() end
+		if GameTooltip then
+			GameTooltip:SetOwner(self, "ANCHOR_NONE")
+			GameTooltip:ClearAllPoints()
+			GameTooltip:SetPoint("TOPRIGHT", row, "TOPLEFT", -4, 0)
+			GameTooltip:ClearLines()
+			if self._focused then
+				GameTooltip:AddLine(T(L("Odaktaki Görev", "Focused Quest")), 1.0, 0.86, 0.25)
+				GameTooltip:AddLine(T(L("Bu görev haritada ve Questie Tracker'da odakta.", "This quest is focused on the map and Questie Tracker.")), 0.90, 0.90, 0.90, true)
+				GameTooltip:AddLine(T(L("<Sol tık: Odaktan çık>", "<Left-click: Unfocus quest>")), 0.10, 1.00, 0.10)
+			else
+				GameTooltip:AddLine(T(L("Göreve Odaklan", "Focus Quest")), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+				GameTooltip:AddLine(T(L("Haritada ve Questie Tracker'da bu görevi öne çıkarır.", "Focuses this quest on the map and Questie Tracker.")), 0.90, 0.90, 0.90, true)
+				GameTooltip:AddLine(T(L("<Sol tık: Göreve odaklan>", "<Left-click: Focus quest>")), 0.10, 1.00, 0.10)
+			end
+			GameTooltip:Show()
+			H.placeRowTip(row)
+		end
+	end)
+	fBtn:SetScript("OnLeave", function()
+		if row._hl and not row._pinned then row._hl:Hide() end
+		if GameTooltip then GameTooltip:Hide() end
+	end)
+	fBtn:Hide()
+	row._focusBtn = fBtn
+
+	-- Hover "..." quick action menu pill on quest rows (zero clutter when idle; opens Camelot Quest Action Menu)
+	local mBtn = CreateFrame("Button", nil, row)
+	mBtn:SetSize(22, 16)
+	mBtn:SetPoint("TOPRIGHT", row, "TOPRIGHT", -2, -4)
+	mBtn:SetFrameLevel(((row.GetFrameLevel and num(row:GetFrameLevel())) or 10) + 6)
+	mBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	local mBg = mBtn:CreateTexture(nil, "BACKGROUND")
+	mBg:SetAllPoints(mBtn)
+	mBg:SetTexture(WHITE)
+	mBg:SetVertexColor(0.08, 0.06, 0.04, 0.94)
+	local mTop = mBtn:CreateTexture(nil, "BORDER")
+	mTop:SetTexture(WHITE); mTop:SetHeight(1); mTop:SetPoint("TOPLEFT"); mTop:SetPoint("TOPRIGHT"); mTop:SetVertexColor(0.65, 0.50, 0.26, 0.85)
+	local mBot = mBtn:CreateTexture(nil, "BORDER")
+	mBot:SetTexture(WHITE); mBot:SetHeight(1); mBot:SetPoint("BOTTOMLEFT"); mBot:SetPoint("BOTTOMRIGHT"); mBot:SetVertexColor(0.65, 0.50, 0.26, 0.85)
+	local mLeft = mBtn:CreateTexture(nil, "BORDER")
+	mLeft:SetTexture(WHITE); mLeft:SetWidth(1); mLeft:SetPoint("TOPLEFT"); mLeft:SetPoint("BOTTOMLEFT"); mLeft:SetVertexColor(0.65, 0.50, 0.26, 0.85)
+	local mRight = mBtn:CreateTexture(nil, "BORDER")
+	mRight:SetTexture(WHITE); mRight:SetWidth(1); mRight:SetPoint("TOPRIGHT"); mRight:SetPoint("BOTTOMRIGHT"); mRight:SetVertexColor(0.65, 0.50, 0.26, 0.85)
+	local mHl = mBtn:CreateTexture(nil, "HIGHLIGHT")
+	mHl:SetAllPoints(mBtn)
+	mHl:SetTexture(WHITE)
+	mHl:SetVertexColor(1.0, 0.85, 0.35, 0.22)
+	local mTxt = makeText(mBtn, 11, FONT, 1.0, 0.88, 0.32, "OUTLINE")
+	mTxt:SetPoint("CENTER", 0, 1)
+	mTxt:SetText("...")
+	mBtn:SetScript("OnClick", function()
+		if row._item and H.openQuestContextMenu then
+			H.openQuestContextMenu(row, row._item)
+		end
+	end)
+	mBtn:SetScript("OnEnter", function(self)
+		if row._hl then row._hl:Show() end
+		if GameTooltip then
+			GameTooltip:SetOwner(self, "ANCHOR_NONE")
+			GameTooltip:ClearAllPoints()
+			GameTooltip:SetPoint("TOPRIGHT", row, "TOPLEFT", -4, 0)
+			GameTooltip:ClearLines()
+			GameTooltip:AddLine(T(L("Görev Menüsü", "Quest Menu")), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+			GameTooltip:AddLine(T(L("Hedeflere 3D ok, odakla, paylaş, sohbete bağla veya bırak.", "Per-objective 3D arrow, focus, share, link to chat, or abandon.")), 0.90, 0.90, 0.90, true)
+			GameTooltip:AddLine(T(L("<Tıkla: Menüyü aç>", "<Click: Open menu>")), 0.10, 1.00, 0.10)
+			GameTooltip:Show()
+			H.placeRowTip(row)
+		end
+	end)
+	mBtn:SetScript("OnLeave", function()
+		if GameTooltip then GameTooltip:Hide() end
+		if not (row.IsMouseOver and row:IsMouseOver()) then
+			if not (W.questCtxMenu and W.questCtxMenu:IsShown() and W.questCtxMenu._anchorRow == row) then
+				mBtn:Hide()
+				if row._hl and not row._pinned then row._hl:Hide() end
+			end
+		end
+	end)
+	mBtn:Hide()
+	row._menuBtn = mBtn
+
 	local rright = makeText(row, 11, FONT, 0.72, 0.82, 0.72)
 	rright:SetPoint("TOPRIGHT", -4, -6)
 	rright:SetWidth(72)
@@ -2193,9 +2337,11 @@ local function acquireListRow(idx, parent)
 		if self._hl then self._hl:Show() end
 		if it.kind == "point" then
 			showHoverRegion(it.point)
-		elseif it.kind == "quest" and GameTooltip then
+		elseif (it.kind == "quest" or it.kind == "focusedQuest") and GameTooltip then
+			if self._menuBtn then self._menuBtn:Show() end
 			local q = it.quest
-			local inLog = q.status == "active" or Core.isQuestInLog(q.id)
+			local inLog = (it.kind == "focusedQuest") or q.status == "active" or Core.isQuestInLog(q.id)
+			local isFocusedRow = inLog and Core.getFocusedQuestID and (Core.getFocusedQuestID() == q.id) or false
 			local navLoc = inLog and Core.resolveActiveQuestNavTarget(q.id, q.targetMapID or it.mapID) or nil
 			local loc = Core.resolveQuestStartLocation(q.id, it.mapID)
 			local det = Core.getQuestDetails(q.id, it.mapID)
@@ -2354,10 +2500,13 @@ local function acquireListRow(idx, parent)
 					local navHint = (showLoc.mapID ~= it.mapID)
 						and L("<Sağ tık: Haritaya git ve 3D ok>", "<Right-click: Go to map & 3D arrow>")
 						or L("<Sağ tık: 3D ok ve waypoint>", "<Right-click: 3D arrow & waypoint>")
-					hints = {
-						L("<Sol tık: Görev Günlüğünde aç>", "<Left-click: Open in Quest Log>"),
-						navHint,
-					}
+					local leftHint = (it.kind == "focusedQuest" and q.targetMapID and q.targetMapID ~= it.mapID)
+						and L("<Sol tık: Görev bölgesine git>", "<Left-click: Go to quest zone>")
+						or L("<Sol tık: Görev Günlüğünde aç>", "<Left-click: Open in Quest Log>")
+					local focusHint = isFocusedRow
+						and L("<Shift+Sol tık veya simge: Odaktan çık>", "<Shift+Left-click or icon: Unfocus>")
+						or L("<Shift+Sol tık veya simge: Göreve odaklan>", "<Shift+Left-click or icon: Focus quest>")
+					hints = { leftHint, navHint, focusHint }
 				else
 					hints = {
 						L("<Sol tık: Görev detayını aç>", "<Left-click: Open quest details>"),
@@ -2366,10 +2515,19 @@ local function acquireListRow(idx, parent)
 				end
 			else
 				add(T(L("Haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "No static map starter (may start from an item/drop).")), GREY[1], GREY[2], GREY[3], true)
-				hints = { inLog and L("<Sol tık: Görev Günlüğünde aç>", "<Left-click: Open in Quest Log>")
-					or L("<Sol tık: Görev detayını aç>", "<Left-click: Open quest details>") }
+				if inLog then
+					hints = {
+						L("<Sol tık: Görev Günlüğünde aç>", "<Left-click: Open in Quest Log>"),
+						isFocusedRow
+							and L("<Shift+Sol tık veya simge: Odaktan çık>", "<Shift+Left-click or icon: Unfocus>")
+							or L("<Shift+Sol tık veya simge: Göreve odaklan>", "<Shift+Left-click or icon: Focus quest>"),
+					}
+				else
+					hints = { L("<Sol tık: Görev detayını aç>", "<Left-click: Open quest details>") }
+				end
 			end
 			gap()
+			hints[#hints + 1] = L("<Ctrl+Sağ tık veya ...: Görev menüsü>", "<Ctrl+Right-click or ...: Quest menu>")
 			-- Click hints in green, like the game's "<Click to view Quest Details>"
 			for _, h in ipairs(hints) do add(T(h), GREEN[1], GREEN[2], GREEN[3]) end
 			GameTooltip:Show()
@@ -2392,6 +2550,13 @@ local function acquireListRow(idx, parent)
 		if self._item and self._item.kind == "categoryHeader" then
 			H.applyCategoryChrome(self, true, self._item.hasHere, self._item.expanded, false)
 		end
+		if (self._menuBtn and self._menuBtn.IsMouseOver and self._menuBtn:IsMouseOver())
+			or (self._focusBtn and self._focusBtn.IsMouseOver and self._focusBtn:IsMouseOver()) then
+			return
+		end
+		if self._menuBtn and not (W.questCtxMenu and W.questCtxMenu:IsShown() and W.questCtxMenu._anchorRow == self) then
+			self._menuBtn:Hide()
+		end
 		if self._hl and not self._pinned then self._hl:Hide() end
 		hideHoverRegion()
 		if GameTooltip then GameTooltip:Hide() end
@@ -2412,7 +2577,42 @@ local function acquireListRow(idx, parent)
 			if WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame.SetMapID and it.mapID ~= WorldMapFrame:GetMapID() then
 				WorldMapFrame:SetMapID(it.mapID)
 			end
+		elseif it.kind == "focusedQuest" then
+			if btn == "RightButton" and IsControlKeyDown and IsControlKeyDown() and H.openQuestContextMenu then
+				H.openQuestContextMenu(self, it)
+				return
+			end
+			if btn == "RightButton" then
+				local nav = Core.resolveActiveQuestNavTarget(it.quest.id, it.quest.targetMapID)
+				if nav then
+					Core.setWaypoint(nav.mapID, nav.nx, nav.ny, nav.label or it.quest.name, nil)
+					if WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame.SetMapID and nav.mapID ~= WorldMapFrame:GetMapID() then
+						WorldMapFrame:SetMapID(nav.mapID)
+					end
+				else
+					Core.print(L("Bu görev için harita koordinatı bulunamadı.", "No map coordinates found for this quest."))
+				end
+			elseif IsShiftKeyDown and IsShiftKeyDown() then
+				if Core.clearQuestFocus then Core.clearQuestFocus() end
+			elseif it.quest.targetMapID and WorldMapFrame and WorldMapFrame.SetMapID
+				and it.quest.targetMapID ~= (WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()) then
+				S.pendingScrollQuestId = it.quest.id
+				WorldMapFrame:SetMapID(it.quest.targetMapID)
+			else
+				local prevTab = S.activeTab or "quests"
+				local prevScroll = (W.menu and W.menu._scroll and W.menu._scroll.GetVerticalScroll)
+					and (num(W.menu._scroll:GetVerticalScroll()) or 0) or 0
+				if W.menu then W.menu:Hide() end
+				local opened = Core.openQuestDetails(it.quest.id)
+				if opened then
+					S.returnToMenu = { tab = prevTab, scroll = prevScroll }
+				end
+			end
 		elseif it.kind == "quest" then
+			if btn == "RightButton" and IsControlKeyDown and IsControlKeyDown() and H.openQuestContextMenu then
+				H.openQuestContextMenu(self, it)
+				return
+			end
 			if btn == "RightButton" then
 				-- Right-click: set 3D Compass Arrow & Waypoint (active target/turn-in, chain starter, or quest giver)
 				local inLog = (it.quest.status == "active") or Core.isQuestInLog(it.quest.id)
@@ -2446,9 +2646,12 @@ local function acquireListRow(idx, parent)
 					Core.print(L("Bu görevin haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "This quest has no static map start location (may start from an item/drop)."))
 				end
 			else
-				-- Left-click: active quests open Blizzard's Quest Log Details (Back returns here);
-				-- unaccepted/locked quests open Navigator Forever's own native in-panel Quest Detail view!
+				-- Shift+Left-click on active quest toggles Focus; plain Left-click opens details
 				local inLog = (it.quest.status == "active") or Core.isQuestInLog(it.quest.id)
+				if inLog and IsShiftKeyDown and IsShiftKeyDown() and Core.toggleQuestFocus then
+					Core.toggleQuestFocus(it.quest.id)
+					return
+				end
 				local prevTab = S.activeTab or "quests"
 				local prevScroll = (W.menu and W.menu._scroll and W.menu._scroll.GetVerticalScroll)
 					and (num(W.menu._scroll:GetVerticalScroll()) or 0) or 0
@@ -2534,6 +2737,8 @@ function H.layoutSubArea(tall)
 end
 
 local function setActiveTab(tabKey)
+	S.contBatchGen = (S.contBatchGen or 0) + 1
+	if H.closeQuestContextMenu then H.closeQuestContextMenu() end
 	if tabKey ~= "quests" and tabKey ~= "explore" and tabKey ~= "professions" and tabKey ~= "settings" then
 		tabKey = Core.hasQuestTracker() and "quests" or "explore"
 	end
@@ -2667,6 +2872,48 @@ function H.buildQuestListItem(q, mapID)
 	}
 end
 
+function H.clearSearchBoxSilently()
+	S.searchQuery = ""
+	local eb = W.menu and W.menu._searchBox
+	if not eb then return end
+	S.suppressSearchUpdate = true
+	if eb.SetText then eb:SetText("") end
+	if eb._placeholder and eb._placeholder.Show then eb._placeholder:Show() end
+	S.suppressSearchUpdate = false
+end
+
+function H.styleFocusButton(btn, isFocused, isSelected, isComplete, isGray)
+	if not btn then return end
+	btn._focused = isFocused and true or false
+	btn._complete = isComplete and true or false
+	btn._isGray = isGray and true or false
+	if btn._glow then
+		btn._glow:SetShown(isFocused and true or false)
+	end
+	if btn._ring then
+		if isFocused then
+			btn._ring:SetVertexColor(1.0, 0.88, 0.24, 1.0)
+		elseif isSelected then
+			btn._ring:SetVertexColor(0.38, 0.86, 1.0, 0.90)
+		else
+			btn._ring:SetVertexColor(0.76, 0.66, 0.44, 0.36)
+		end
+	end
+	if btn._glyph then
+		btn._glyph:SetTexture("Interface\\GossipFrame\\ActiveQuestIcon")
+		if btn._glyph.SetDesaturated then
+			btn._glyph:SetDesaturated((not isFocused) and (isGray == true))
+		end
+		if isFocused then
+			btn._glyph:SetVertexColor(1.0, 0.96, 0.55, 1.0)
+		elseif isGray then
+			btn._glyph:SetVertexColor(0.72, 0.72, 0.72, 0.90)
+		else
+			btn._glyph:SetVertexColor(1, 1, 1, 1)
+		end
+	end
+end
+
 local function refreshQuestsList(mapID, qSum)
 	local m = W.menu
 	if not m then return end
@@ -2676,6 +2923,41 @@ local function refreshQuestsList(mapID, qSum)
 	local pLvl = Core.getPlayerLevel()
 	local greenRange = H.getQuestGreenRange()
 	local specialGroups = Core.getSpecialQuestGroups and Core.getSpecialQuestGroups(mapID) or {}
+	local focusedId = Core.getFocusedQuestID and Core.getFocusedQuestID() or nil
+	local scrollTargetId = S.pendingScrollQuestId
+
+	-- Pre-check whether the focused or pending-scroll quest lives on this map (or in a collapsible category):
+	-- auto-expand its category, ensure active filter reveals it, and clear any blocking search filter.
+	local focusedOnThisMap = false
+	if focusedId or scrollTargetId then
+		local function scanMatch(q, sg)
+			if focusedId and q.id == focusedId then
+				focusedOnThisMap = true
+			end
+			if scrollTargetId and q.id == scrollTargetId then
+				if sg and sg.catKey then
+					S.catExpanded[sg.catKey] = true
+				end
+				if q.status == "active" and (S.questFilter == "available" or S.questFilter == "locked") then
+					S.questFilter = "active"
+				end
+				if query ~= "" then
+					local nm = (q.name and q.name:lower()) or ""
+					local cn = (sg and sg.name and sg.name:lower()) or ""
+					if not nm:find(query, 1, true) and not (cn ~= "" and cn:find(query, 1, true)) then
+						query = ""
+						H.clearSearchBoxSilently()
+					end
+				end
+			end
+		end
+		local list = qSum and qSum.missing or {}
+		for i = 1, #list do scanMatch(list[i], nil) end
+		for gi = 1, #specialGroups do
+			local sg = specialGroups[gi]
+			for qi = 1, #sg.quests do scanMatch(sg.quests[qi], sg) end
+		end
+	end
 
 	-- Until the player picks a filter, show the quests they are on here; with none, the ones they can pick up
 	local flt = S.questFilter
@@ -2765,10 +3047,28 @@ local function refreshQuestsList(mapID, qSum)
 	elseif mapID and ns.CONTINENT_MAPS[mapID] then
 		local cz = Explore.getContinentZones(mapID, ns.isForever)
 		if cz then
+			local profFn = _G.debugprofilestop
+			local t0 = type(profFn) == "function" and profFn() or nil
+			local computed, pending = 0, false
 			for i = 1, #cz do
 				local zid = cz[i][1]
-				local zq = Core.getZoneQuestSummary(zid)
-				if zq and zq.remaining > 0 then
+				local zq, hit = nil, false
+				if Core.peekZoneQuestCounts then
+					zq, hit = Core.peekZoneQuestCounts(zid)
+				else
+					zq, hit = Core.getZoneQuestSummary(zid), true
+				end
+				if not hit then
+					local withinTime = (not t0) or ((profFn() - t0) < 3.5)
+					if computed < 6 and withinTime then
+						zq = Core.getZoneQuestCounts(zid)
+						hit = true
+						computed = computed + 1
+					else
+						pending = true
+					end
+				end
+				if hit and zq and zq.remaining > 0 then
 					local zName = Core.getMapName(zid)
 					if query == "" or zName:lower():find(query, 1, true) then
 						items[#items + 1] = {
@@ -2780,9 +3080,32 @@ local function refreshQuestsList(mapID, qSum)
 							sortKey = zq.percent,
 						}
 					end
+				elseif not hit then
+					local zName = Core.getMapName(zid)
+					if query == "" or zName:lower():find(query, 1, true) then
+						items[#items + 1] = {
+							kind = "zone",
+							zoneID = zid,
+							display = T(zName),
+							plainName = zName,
+							right = "...",
+							sortKey = 200 + i,
+						}
+					end
 				end
 			end
 			table.sort(items, function(a, b) return a.sortKey < b.sortKey end)
+			if pending and C_Timer and C_Timer.After then
+				local gen = (S.contBatchGen or 0) + 1
+				S.contBatchGen = gen
+				local targetMap = mapID
+				C_Timer.After(0.01, function()
+					if S.contBatchGen ~= gen then return end
+					if not W.menu or not W.menu:IsShown() or S.activeTab ~= "quests" then return end
+					if WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID() ~= targetMap then return end
+					updateMenuContent()
+				end)
+			end
 		end
 	end
 
@@ -2865,6 +3188,43 @@ local function refreshQuestsList(mapID, qSum)
 		end
 	end
 
+	-- Cross-zone Focused Quest pinned card: when the focused quest belongs to another zone (or is absent from this map's list),
+	-- surface it right at the top so the player always knows what is focused and can jump to its zone or unfocus in 1 click.
+	if focusedId and not focusedOnThisMap and Core.getQuestFocusMeta then
+		local fmeta = Core.getQuestFocusMeta(focusedId)
+		if fmeta then
+			local matchF = (query == "")
+				or (fmeta.name and fmeta.name:lower():find(query, 1, true))
+				or (fmeta.zoneName and fmeta.zoneName:lower():find(query, 1, true))
+				or (fmeta.level and tostring(fmeta.level):find(query, 1, true))
+			if matchF then
+				local fqr, fqg, fqb, fisGray = H.getQuestDifficultyColor(fmeta.level)
+				local flvlPrefix = (fmeta.level and fmeta.level > 0) and ("[" .. tostring(fmeta.level) .. "] ") or ""
+				local fSub = "|cffffd140" .. T(L("Odaktaki görev", "Focused quest")) .. "|r"
+				if fmeta.zoneName and fmeta.zoneName ~= "" then
+					fSub = fSub .. " |cff776b5e|||r |cffedd9ad" .. T(fmeta.zoneName) .. "|r"
+				end
+				local fTag = fmeta.timeLeft and H.formatQuestTimerTag(fmeta.timeLeft)
+					or (fmeta.complete and L("Odak | Tamam", "Focus | Done") or L("Odakta", "Focused"))
+				table.insert(items, 1, {
+					kind = "focusedQuest",
+					mapID = fmeta.targetMapID or mapID,
+					quest = fmeta,
+					display = flvlPrefix .. T(fmeta.name),
+					plainName = flvlPrefix .. fmeta.name,
+					sub = fSub,
+					right = fTag,
+					complete = fmeta.complete,
+					timerQid = fmeta.timeLeft and fmeta.id or nil,
+					diffR = fqr,
+					diffG = fqg,
+					diffB = fqb,
+					isGray = fisGray,
+				})
+			end
+		end
+	end
+
 	if qSum or #specialGroups > 0 then
 		setCamelotButtonText(sub._fltAll, L("Tümü", "All"))
 		setCamelotButtonText(sub._fltAvail, string.format(L("Alınabilir (%d)", "Avail (%d)"), visAvail))
@@ -2899,6 +3259,7 @@ local function refreshQuestsList(mapID, qSum)
 	local holder = m._listHolder
 	local y = -2
 	local totalH = 4
+	local scrollTargetTop, scrollTargetH = nil, nil
 	for i = 1, #items do
 		local it = items[i]
 		local row = acquireListRow(i, holder)
@@ -2920,9 +3281,14 @@ local function refreshQuestsList(mapID, qSum)
 			row._sub:Hide()
 		end
 
+		if scrollTargetId and it.quest and it.quest.id == scrollTargetId then
+			scrollTargetTop = -y
+			scrollTargetH = rowH
+		end
+
 		if row._icon.SetTexCoord then row._icon:SetTexCoord(0, 1, 0, 1) end
-		if it.kind == "quest" then
-			local st = it.quest.status
+		if it.kind == "quest" or it.kind == "focusedQuest" then
+			local st = (it.kind == "focusedQuest") and "active" or it.quest.status
 			local qr = it.diffR or C_TITLE[1]
 			local qg = it.diffG or C_TITLE[2]
 			local qb = it.diffB or C_TITLE[3]
@@ -2945,21 +3311,52 @@ local function refreshQuestsList(mapID, qSum)
 					row._right:SetTextColor(0.54, 0.84, 0.54)
 				end
 			elseif st == "active" then
+				local isFocused = (it.kind == "focusedQuest") or (focusedId ~= nil and it.quest.id == focusedId)
+				local isSelected = (not isFocused) and (S.trackerSelectedQuestId ~= nil and it.quest.id == S.trackerSelectedQuestId)
 				row._icon:SetTexture("Interface\\GossipFrame\\ActiveQuestIcon")
-				if row._icon.SetDesaturated then row._icon:SetDesaturated(it.isGray == true) end
-				if it.isGray then
+				if row._icon.SetDesaturated then row._icon:SetDesaturated((not isFocused) and (it.isGray == true)) end
+				if it.isGray and not isFocused then
 					row._icon:SetVertexColor(0.72, 0.72, 0.72, 0.90)
 				else
 					row._icon:SetVertexColor(1, 1, 1, 1)
+				end
+				if row._focusBtn then
+					row._icon:Hide()
+					row._focusBtn._questId = it.quest.id
+					H.styleFocusButton(row._focusBtn, isFocused, isSelected, it.complete, it.isGray)
+					row._focusBtn:Show()
 				end
 				row._name:SetTextColor(qr, qg, qb)
 				local secs = it.timerQid and Core.getQuestTimeLeft(it.timerQid)
 				if secs then
 					H.setQuestTimerTag(row, it, secs)
+				elseif isFocused then
+					row._right:SetText(T(it.complete and L("Odak | Tamam", "Focus | Done") or L("Odakta", "Focused")))
+					H.fitRightTag(row)
+					if it.complete then
+						row._right:SetTextColor(0.50, 0.98, 0.45)
+					else
+						row._right:SetTextColor(1.0, 0.86, 0.25)
+					end
 				elseif it.complete then
 					row._right:SetTextColor(0.40, 0.95, 0.40)
 				else
 					row._right:SetTextColor(0.68, 0.84, 0.92)
+				end
+				if isFocused then
+					row._pinned = true
+					if row._hl then row._hl:Show() end
+					if row._focusEdge then
+						row._focusEdge:SetVertexColor(1.0, 0.84, 0.22, 0.98)
+						row._focusEdge:Show()
+					end
+				elseif isSelected then
+					row._pinned = true
+					if row._hl then row._hl:Show() end
+					if row._focusEdge then
+						row._focusEdge:SetVertexColor(0.38, 0.84, 1.0, 0.92)
+						row._focusEdge:Show()
+					end
 				end
 			else
 				row._icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
@@ -3024,8 +3421,21 @@ local function refreshQuestsList(mapID, qSum)
 		m._emptyText:Hide()
 	end
 
-	m._scrollChild:SetHeight(math.max(10, totalH + 6))
+	local contentH = math.max(10, totalH + 6)
+	m._scrollChild:SetHeight(contentH)
 	m._syncScrollBar()
+
+	-- Smoothly bring newly focused or Questie Tracker-selected quest row into view (one-shot, never fights manual scrolling)
+	if scrollTargetTop and m._scroll and m._scroll.SetVerticalScroll then
+		local viewH = (m._scroll.GetHeight and num(m._scroll:GetHeight())) or 300
+		if viewH <= 20 then viewH = 300 end
+		local maxScroll = math.max(0, contentH - viewH)
+		local desired = scrollTargetTop - math.floor(math.max(0, (viewH - (scrollTargetH or 36)) * 0.35))
+		desired = math.max(0, math.min(maxScroll, desired))
+		m._scroll:SetVerticalScroll(desired)
+		m._syncScrollBar()
+		S.pendingScrollQuestId = nil
+	end
 end
 
 local function refreshExploreList(mapID, analysis)
@@ -3772,7 +4182,8 @@ updateMenuContent = function()
 	if not m or not m:IsShown() then return end
 
 	local analysis = mapID and Core.getZoneAnalysis(mapID) or nil
-	local qSum = mapID and Core.getZoneQuestSummary(mapID) or nil
+	local isContMap = mapID and ns.CONTINENT_MAPS and ns.CONTINENT_MAPS[mapID] or false
+	local qSum = (mapID and not isContMap) and Core.getZoneQuestSummary(mapID) or nil
 	local info = mapID and Core.getZoneInfo(mapID) or nil
 	local minL, maxL = Core.getZoneLevels(mapID)
 
@@ -3980,6 +4391,7 @@ local function buildTopToolbar(m)
 			if eb.SetMaxLetters then eb:SetMaxLetters(48) end
 			if eb.HookScript then
 				eb:HookScript("OnTextChanged", function(self)
+					if S.suppressSearchUpdate then return end
 					S.searchQuery = self:GetText() or ""
 					updateMenuContent()
 				end)
@@ -4004,6 +4416,7 @@ local function buildTopToolbar(m)
 		ph:SetPoint("LEFT", 6, 0)
 		eb._placeholder = ph
 		eb:SetScript("OnTextChanged", function(self)
+			if S.suppressSearchUpdate then return end
 			local t = self:GetText() or ""
 			S.searchQuery = t
 			ph:SetShown(t == "")
@@ -4466,6 +4879,7 @@ local function buildMenu()
 	end
 
 	m:HookScript("OnHide", function()
+		if H.closeQuestContextMenu then H.closeQuestContextMenu() end
 		hideHoverRegion()
 		if m._searchBox and m._searchBox.ClearFocus then m._searchBox:ClearFocus() end
 		if W.mapBtn and W.mapBtn._activeGlow then W.mapBtn._activeGlow:Hide() end
@@ -4795,6 +5209,385 @@ end
 
 function UI.refreshMenu()
 	updateMenuContent()
+end
+
+-- Called by Core when Quest Focus changes (via Blizzard SuperTrack, Questie Tracker, or our own Focus button)
+function UI.onQuestFocused(questId, source)
+	local qid = tonumber(questId)
+	if qid and qid > 0 then
+		S.trackerSelectedQuestId = nil
+		if source ~= "panel" then
+			S.pendingScrollQuestId = qid
+		end
+		if source == "trackerFocus" then
+			S.forceQuestsTabOnce = true
+		end
+		if W.menu and W.menu:IsShown() then
+			if source == "trackerFocus" then
+				if S.detailQuest or S.activeTab ~= "quests" then
+					S.detailQuest = nil
+					S.detailHistory = nil
+					setActiveTab("quests")
+				else
+					updateMenuContent()
+				end
+			elseif source == "supertrack" then
+				if S.activeTab == "quests" and not S.detailQuest then
+					updateMenuContent()
+				end
+			else
+				updateMenuContent()
+			end
+		end
+	else
+		S.pendingScrollQuestId = nil
+		if W.menu and W.menu:IsShown() and S.activeTab == "quests" and not S.detailQuest then
+			updateMenuContent()
+		end
+	end
+end
+
+-- Called by Core when player clicks/selects a quest from Questie Tracker (ShowQuestLog / ShowQuestOnMap / etc.)
+function UI.onQuestSelectedFromTracker(questId)
+	local qid = tonumber(questId)
+	if not qid or qid <= 0 then return end
+	S.trackerSelectedQuestId = qid
+	S.pendingScrollQuestId = qid
+	S.forceQuestsTabOnce = true
+	if W.menu and W.menu:IsShown() then
+		if S.detailQuest or S.activeTab ~= "quests" then
+			S.detailQuest = nil
+			S.detailHistory = nil
+			setActiveTab("quests")
+		else
+			updateMenuContent()
+		end
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Native Camelot Quest Action Menu (zero UIDropDownMenu taint, per-objective 3D arrow, Focus, Share, Link, Abandon)
+
+function H.closeQuestContextMenu()
+	local prevRow = W.questCtxMenu and W.questCtxMenu._anchorRow
+	if W.questCtxMenu then
+		W.questCtxMenu._anchorRow = nil
+		W.questCtxMenu:Hide()
+	end
+	if W.questCtxCatcher then
+		W.questCtxCatcher:Hide()
+	end
+	if prevRow then
+		if prevRow._menuBtn and not (prevRow.IsMouseOver and prevRow:IsMouseOver()) then
+			prevRow._menuBtn:Hide()
+		end
+		if prevRow._hl and not prevRow._pinned and not (prevRow.IsMouseOver and prevRow:IsMouseOver()) then
+			prevRow._hl:Hide()
+		end
+	end
+end
+
+function H.buildQuestContextMenu()
+	if W.questCtxMenu then return W.questCtxMenu end
+
+	local catcher = CreateFrame("Button", nil, UIParent)
+	catcher:SetAllPoints(UIParent)
+	catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+	catcher:SetFrameLevel(10)
+	catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	catcher:SetScript("OnClick", H.closeQuestContextMenu)
+	catcher:Hide()
+	W.questCtxCatcher = catcher
+
+	local menu = CreateFrame("Frame", "NavigatorForeverQuestMenu", UIParent, BD)
+	menu:SetSize(228, 120)
+	menu:SetFrameStrata("FULLSCREEN_DIALOG")
+	menu:SetFrameLevel(20)
+	menu:SetClampedToScreen(true)
+	menu:EnableMouse(true)
+	styleCamelotWindow(menu)
+	local bg = menu:CreateTexture(nil, "BACKGROUND")
+	bg:SetPoint("TOPLEFT", 4, -4)
+	bg:SetPoint("BOTTOMRIGHT", -4, 4)
+	bg:SetTexture(WHITE)
+	bg:SetVertexColor(0.06, 0.05, 0.04, 0.96)
+	menu._rows = {}
+	menu:SetScript("OnHide", function()
+		if W.questCtxCatcher and W.questCtxCatcher:IsShown() then W.questCtxCatcher:Hide() end
+	end)
+	menu:Hide()
+	if UISpecialFrames then
+		tinsert(UISpecialFrames, "NavigatorForeverQuestMenu")
+	end
+	W.questCtxMenu = menu
+	return menu
+end
+
+function H.openQuestContextMenu(anchorRow, item)
+	if not item or not item.quest then return end
+	local q = item.quest
+	local qid = q.id
+	if not qid then return end
+
+	if W.questCtxMenu and W.questCtxMenu:IsShown() and W.questCtxMenu._anchorRow == anchorRow then
+		H.closeQuestContextMenu()
+		return
+	end
+	H.closeQuestContextMenu()
+
+	local menu = H.buildQuestContextMenu()
+	local inLog = (item.kind == "focusedQuest") or (q.status == "active") or Core.isQuestInLog(qid)
+	local isFocused = inLog and Core.getFocusedQuestID and (Core.getFocusedQuestID() == qid) or false
+	local curMapID = WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID() or item.mapID
+	local entries = {}
+
+	local titlePrefix = (q.level and q.level > 0) and ("[" .. tostring(q.level) .. "] ") or ""
+	entries[#entries + 1] = {
+		kind = "title",
+		text = titlePrefix .. (q.name or Core.getQuestTitle(qid) or ("Quest #" .. tostring(qid))),
+		r = C_TITLE[1], g = C_TITLE[2], b = C_TITLE[3],
+	}
+
+	if inLog then
+		entries[#entries + 1] = {
+			key = "nav",
+			text = L("3D Ok Koy", "Point 3D Arrow"),
+			r = 0.35, g = 0.85, b = 1.0,
+			func = function()
+				Core.navigateToQuest(qid, q.targetMapID or item.mapID, true)
+			end,
+		}
+		local objs = Core.getNavigableQuestObjectives and Core.getNavigableQuestObjectives(qid, q.targetMapID or item.mapID) or {}
+		if #objs > 0 then
+			entries[#entries + 1] = {
+				kind = "section",
+				text = L("Hedeflere 3D Ok:", "Objective 3D Arrow:"),
+				r = C_MUTED[1], g = C_MUTED[2], b = C_MUTED[3],
+			}
+			for oi = 1, #objs do
+				local o = objs[oi]
+				entries[#entries + 1] = {
+					key = "obj_" .. tostring(oi),
+					text = "  > " .. o.text,
+					r = 0.82, g = 0.92, b = 0.98,
+					func = function()
+						Core.navigateToQuestObjective(qid, o.objective, q.targetMapID or item.mapID, true)
+					end,
+				}
+			end
+		end
+		entries[#entries + 1] = { kind = "sep" }
+		entries[#entries + 1] = {
+			key = "focus",
+			text = isFocused and L("Odaktan Çık", "Unfocus Quest") or L("Göreve Odaklan", "Focus Quest"),
+			r = 1.0, g = 0.86, b = 0.28,
+			func = function()
+				if Core.toggleQuestFocus then Core.toggleQuestFocus(qid) end
+			end,
+		}
+		local destMap = q.targetMapID
+		if not destMap and Core.getQuestFocusMeta then
+			local fm = Core.getQuestFocusMeta(qid)
+			destMap = fm and fm.targetMapID or nil
+		end
+		if destMap and destMap ~= curMapID and WorldMapFrame and WorldMapFrame.SetMapID then
+			entries[#entries + 1] = {
+				key = "showMap",
+				text = L("Bölgeye Git: ", "Show on Map: ") .. Core.getMapName(destMap),
+				r = C_PARCH[1], g = C_PARCH[2], b = C_PARCH[3],
+				func = function()
+					S.pendingScrollQuestId = qid
+					WorldMapFrame:SetMapID(destMap)
+				end,
+			}
+		end
+		entries[#entries + 1] = {
+			key = "openLog",
+			text = L("Görev Günlüğünde Aç", "Open in Quest Log"),
+			r = C_PARCH[1], g = C_PARCH[2], b = C_PARCH[3],
+			func = function()
+				local prevTab = S.activeTab or "quests"
+				local prevScroll = (W.menu and W.menu._scroll and W.menu._scroll.GetVerticalScroll)
+					and (num(W.menu._scroll:GetVerticalScroll()) or 0) or 0
+				if W.menu then W.menu:Hide() end
+				if Core.openQuestDetails(qid) then
+					S.returnToMenu = { tab = prevTab, scroll = prevScroll }
+				end
+			end,
+		}
+		entries[#entries + 1] = {
+			key = "link",
+			text = L("Sohbete Bağla", "Link Quest to Chat"),
+			r = C_PARCH[1], g = C_PARCH[2], b = C_PARCH[3],
+			func = function()
+				if Core.linkQuestToChat then Core.linkQuestToChat(qid) end
+			end,
+		}
+		if Core.canShareQuest and Core.canShareQuest(qid) then
+			entries[#entries + 1] = {
+				key = "share",
+				text = L("Görevi Paylaş", "Share Quest"),
+				r = 0.55, g = 0.94, b = 0.58,
+				func = function()
+					Core.shareQuest(qid)
+				end,
+			}
+		end
+		entries[#entries + 1] = {
+			key = "abandon",
+			text = L("Görevi Bırak", "Abandon Quest"),
+			r = 1.0, g = 0.44, b = 0.40,
+			func = function()
+				if Core.abandonQuest then Core.abandonQuest(qid) end
+			end,
+		}
+	else
+		entries[#entries + 1] = {
+			key = "nav",
+			text = (q.status == "locked")
+				and L("3D Ok: Zincir Başı", "3D Arrow: Chain Starter")
+				or L("3D Ok: Görev Veren", "3D Arrow: Quest Giver"),
+			r = 0.35, g = 0.85, b = 1.0,
+			func = function()
+				local loc, label = nil, q.name
+				if q.status == "locked" then
+					local det = Core.getQuestDetails(qid, item.mapID)
+					if det and det.chainRoot and det.chainRoot.loc then
+						loc = det.chainRoot.loc
+						label = loc.giverName and (det.chainRoot.name .. " (" .. loc.giverName .. ")") or det.chainRoot.name
+					end
+				end
+				if not loc then
+					loc = Core.resolveQuestStartLocation(qid, item.mapID)
+					if loc and loc.giverName then label = q.name .. " (" .. loc.giverName .. ")" end
+				end
+				if loc then
+					Core.setWaypoint(loc.mapID, loc.nx, loc.ny, label, nil)
+					if loc.mapID ~= curMapID and WorldMapFrame and WorldMapFrame.SetMapID then
+						WorldMapFrame:SetMapID(loc.mapID)
+					end
+				else
+					Core.print(L("Bu görevin haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "This quest has no static map start location (may start from an item/drop)."))
+				end
+			end,
+		}
+		entries[#entries + 1] = {
+			key = "details",
+			text = L("Görev Detayını Aç", "Open Quest Details"),
+			r = C_PARCH[1], g = C_PARCH[2], b = C_PARCH[3],
+			func = function()
+				local prevScroll = (W.menu and W.menu._scroll and W.menu._scroll.GetVerticalScroll)
+					and (num(W.menu._scroll:GetVerticalScroll()) or 0) or 0
+				openInPanelQuestDetail(qid, item.mapID, q.status, false, prevScroll)
+			end,
+		}
+		if Core.getQuestChatLink and Core.getQuestChatLink(qid) then
+			entries[#entries + 1] = {
+				key = "link",
+				text = L("Sohbete Bağla", "Link Quest to Chat"),
+				r = C_PARCH[1], g = C_PARCH[2], b = C_PARCH[3],
+				func = function()
+					Core.linkQuestToChat(qid)
+				end,
+			}
+		end
+	end
+
+	entries[#entries + 1] = { kind = "sep" }
+	entries[#entries + 1] = {
+		key = "cancel",
+		text = L("Kapat", "Cancel"),
+		r = C_MUTED[1], g = C_MUTED[2], b = C_MUTED[3],
+		func = function() end,
+	}
+
+	-- Hide previous pooled rows
+	for i = 1, #menu._rows do menu._rows[i]:Hide() end
+
+	local y = -8
+	local maxW = 196
+	for i = 1, #entries do
+		local e = entries[i]
+		local b = menu._rows[i]
+		if not b then
+			b = CreateFrame("Button", nil, menu)
+			b:RegisterForClicks("LeftButtonUp")
+			local hl = b:CreateTexture(nil, "BACKGROUND")
+			hl:SetAllPoints(b)
+			hl:SetTexture(WHITE)
+			hl:SetVertexColor(1.0, 0.84, 0.32, 0.18)
+			hl:Hide()
+			b._hl = hl
+			local sep = b:CreateTexture(nil, "ARTWORK")
+			sep:SetPoint("LEFT", 6, 0)
+			sep:SetPoint("RIGHT", -6, 0)
+			sep:SetHeight(1)
+			sep:SetTexture(WHITE)
+			sep:SetVertexColor(0.55, 0.44, 0.26, 0.45)
+			sep:Hide()
+			b._sep = sep
+			local fs = makeText(b, 11, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+			fs:SetPoint("LEFT", 10, 0)
+			fs:SetPoint("RIGHT", -10, 0)
+			fs:SetJustifyH("LEFT")
+			if fs.SetWordWrap then fs:SetWordWrap(false) end
+			b._label = fs
+			b:SetScript("OnEnter", function(self)
+				if self._clickable and self._hl then self._hl:Show() end
+			end)
+			b:SetScript("OnLeave", function(self)
+				if self._hl then self._hl:Hide() end
+			end)
+			b:SetScript("OnClick", function(self)
+				if not self._clickable then return end
+				local fn = self._fn
+				H.closeQuestContextMenu()
+				if type(fn) == "function" then fn() end
+			end)
+			menu._rows[i] = b
+		end
+
+		b._entryKey = e.key
+		b._fn = e.func
+		b._hl:Hide()
+		b:ClearAllPoints()
+		if e.kind == "sep" then
+			b._clickable = false
+			b._label:Hide()
+			b._sep:Show()
+			b:SetHeight(7)
+			b:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, y)
+			b:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -6, y)
+			y = y - 7
+		else
+			local isHdr = (e.kind == "title" or e.kind == "section")
+			b._clickable = not isHdr
+			b._sep:Hide()
+			b._label:SetText(T(e.text or ""))
+			b._label:SetTextColor(e.r or C_PARCH[1], e.g or C_PARCH[2], e.b or C_PARCH[3])
+			b._label:Show()
+			local rowH = (e.kind == "title") and 22 or ((e.kind == "section") and 17 or 20)
+			b:SetHeight(rowH)
+			b:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, y)
+			b:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -6, y)
+			local sw = b._label.GetStringWidth and num(b._label:GetStringWidth()) or 0
+			if sw and (sw + 32) > maxW then maxW = sw + 32 end
+			y = y - rowH
+		end
+		b:Show()
+	end
+
+	menu:SetSize(math.min(276, math.max(198, maxW)), math.abs(y) + 8)
+	menu._anchorRow = anchorRow
+	menu:ClearAllPoints()
+	if anchorRow then
+		menu:SetPoint("TOPRIGHT", anchorRow, "TOPLEFT", -4, 4)
+	else
+		menu:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+	end
+	if GameTooltip then GameTooltip:Hide() end
+	if W.questCtxCatcher then W.questCtxCatcher:Show() end
+	menu:Show()
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -6459,6 +7252,10 @@ local function hookWorldMapShiftClickNav()
 	end
 end
 
+function UI.updateTimersOnly()
+	H.updateQuestTimerFrame()
+end
+
 function UI.refreshAll()
 	if W.coordsBar and ns.db then
 		W.coordsBar:SetShown(ns.isClassicEra and ns.db.showCoords == true)
@@ -6468,11 +7265,16 @@ function UI.refreshAll()
 		W.miniBtn:SetShown(ns.db.showMinimapButton ~= false)
 	end
 	S.miniDirty = true
-	positionMapButton()
-	positionZoneInfoBar()
-	refreshCanvasPins()
+	local wmOpen = WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()
+	if wmOpen then
+		positionMapButton()
+		positionZoneInfoBar()
+		refreshCanvasPins()
+	end
 	pcall(H.updateMinimapPins, true)
-	updateMenuContent()
+	if wmOpen or (W.menu and W.menu:IsShown()) then
+		updateMenuContent()
+	end
 	if W.hud then H.applyHudArrowStyle(W.hud) end
 	updateTrackerHUDVisibility()
 	H.updateQuestTimerFrame()
@@ -6484,6 +7286,25 @@ function UI.scheduleRefresh()
 	local run = function()
 		S.refreshPending = false
 		local ok, err = pcall(UI.refreshAll)
+		if not ok then
+			Core.print("Error (UI): " .. tostring(err))
+		end
+	end
+	if C_Timer and C_Timer.After then
+		C_Timer.After(0, run)
+	else
+		run()
+	end
+end
+
+-- Zooming calls OnCanvasScaleChanged on every frame of the zoom; only the map pins follow the scale, so only they are
+-- redrawn (once a frame), not the panel. A full refresh already waiting redraws them anyway.
+function H.schedulePinsRefresh()
+	if S.refreshPending or S.pinsRefreshPending then return end
+	S.pinsRefreshPending = true
+	local run = function()
+		S.pinsRefreshPending = false
+		local ok, err = pcall(refreshCanvasPins)
 		if not ok then
 			Core.print("Error (UI): " .. tostring(err))
 		end
@@ -6674,7 +7495,9 @@ function H.autoOpenPanelWithMap()
 	local m = buildMenu()
 	positionMenu()
 	m:Show()
-	setActiveTab(S.activeTab or (Core.hasQuestTracker() and "quests" or "explore"))
+	local tab = S.forceQuestsTabOnce and "quests" or (S.activeTab or (Core.hasQuestTracker() and "quests" or "explore"))
+	S.forceQuestsTabOnce = false
+	setActiveTab(tab)
 end
 
 function UI.init()
@@ -6708,6 +7531,10 @@ function UI.init()
 	WorldMapFrame:HookScript("OnShow", function()
 		H.refreshFonts()
 		Core.hookFogOfWar()
+		if not S.pendingScrollQuestId and Core.getFocusedQuestID then
+			local fqid = Core.getFocusedQuestID()
+			if fqid then S.pendingScrollQuestId = fqid end
+		end
 		UI.applyMapScale()
 		UI.scheduleRefresh()
 		if C_Timer and C_Timer.After then
@@ -6717,9 +7544,14 @@ function UI.init()
 		end
 	end)
 	WorldMapFrame:HookScript("OnHide", function()
+		S.contBatchGen = (S.contBatchGen or 0) + 1
+		if H.closeQuestContextMenu then H.closeQuestContextMenu() end
 		S.returnToMenu = nil
 		S.reopenWithQuestLog = nil
 		S.questFilter = nil -- the next map opening starts on the active quests again
+		S.trackerSelectedQuestId = nil
+		S.pendingScrollQuestId = nil
+		S.forceQuestsTabOnce = false
 		if W.menu then W.menu:Hide() end
 		if S.fadeApplied then
 			WorldMapFrame:SetAlpha(1.0)
@@ -6747,18 +7579,26 @@ function UI.init()
 				if qmf and qmf.DetailsFrame and qmf.DetailsFrame.IsShown and qmf.DetailsFrame:IsShown() then return end
 				if W.menu and W.menu:IsShown() then
 					positionMenu()
-					updateMenuContent()
+					UI.scheduleRefresh()
 				elseif S.reopenWithQuestLog or (ns.db and ns.db.openPanelWithMap) then
 					S.reopenWithQuestLog = nil
 					local m = buildMenu()
 					positionMenu()
 					m:Show()
-					setActiveTab(S.activeTab or (Core.hasQuestTracker() and "quests" or "explore"))
+					local tab = S.forceQuestsTabOnce and "quests" or (S.activeTab or (Core.hasQuestTracker() and "quests" or "explore"))
+					S.forceQuestsTabOnce = false
+					setActiveTab(tab)
 				end
 			end
 			syncOnQuestLogShow()
 			if C_Timer and C_Timer.After then
-				C_Timer.After(0, function() pcall(syncOnQuestLogShow) end)
+				C_Timer.After(0, function()
+					if not (W.menu and W.menu:IsShown()) then
+						pcall(syncOnQuestLogShow)
+					else
+						pcall(positionMenu)
+					end
+				end)
 			end
 		end)
 	end
@@ -6766,6 +7606,7 @@ function UI.init()
 	if hooksecurefunc then
 		if WorldMapFrame.OnMapChanged then
 			hooksecurefunc(WorldMapFrame, "OnMapChanged", function()
+				S.contBatchGen = (S.contBatchGen or 0) + 1
 				if W.menu and W.menu._scroll and W.menu._scroll.SetVerticalScroll then
 					W.menu._scroll:SetVerticalScroll(0)
 				end
@@ -6775,7 +7616,7 @@ function UI.init()
 		end
 		if WorldMapFrame.OnCanvasScaleChanged then
 			hooksecurefunc(WorldMapFrame, "OnCanvasScaleChanged", function()
-				UI.scheduleRefresh()
+				H.schedulePinsRefresh()
 			end)
 		end
 		if WorldMapFrame.Maximize then

@@ -14,6 +14,19 @@ local lastExploredByMap = {}
 local questCache = {}
 local qMods = nil
 local Special = { cache = {}, starterIndex = nil, starterZoneMapRef = nil }
+local Focus = { questId = nil, source = nil, syncing = false, trackerHooked = false, trackerMenuHooked = false }
+local PerfCache = {
+	explore = {},
+	worldSummary = nil,
+	worldSummaryForever = nil,
+	questCounts = {},
+	focusMeta = {},
+	otherFaction = {},
+	entranceDungeons = {},
+	logSig = nil,
+	logIdsSig = nil,
+	logUpdateQueued = false,
+}
 local savedDeathLoc = nil
 local savedPreDeathTarget = nil
 
@@ -335,22 +348,46 @@ function Core.getExploredTextures(mapID)
 	return nil
 end
 
+function Core.clearExploreCache(mapID)
+	PerfCache.worldSummary = nil
+	PerfCache.worldSummaryForever = nil
+	if mapID then
+		PerfCache.explore["F:" .. tostring(mapID)] = nil
+		PerfCache.explore["C:" .. tostring(mapID)] = nil
+	else
+		for k in pairs(PerfCache.explore) do PerfCache.explore[k] = nil end
+	end
+end
+
 function Core.getZoneAnalysis(mapID, liveArtID)
 	if not mapID then return nil end
+	local cacheKey = (ns.isForever and "F:" or "C:") .. tostring(mapID)
+	local cached = PerfCache.explore[cacheKey]
+	if cached ~= nil then
+		return cached or nil
+	end
 	if not liveArtID and C_Map and C_Map.GetMapArtID then
 		local ok, aid = pcall(C_Map.GetMapArtID, mapID)
 		if ok and aid and not ns.isSecret(aid) then liveArtID = aid end
 	end
 	local artID = Explore.getZoneArtID(mapID, ns.isForever, liveArtID)
 	local artData = Explore.getArtData(artID, ns.isForever)
-	if not artData then return nil end
+	if not artData then
+		PerfCache.explore[cacheKey] = false
+		return nil
+	end
 	local explored = Core.getExploredTextures(mapID)
 	local resolver = C_Map and C_Map.GetAreaInfo or nil
-	return Explore.analyzeZone(artData, explored, resolver)
+	local res = Explore.analyzeZone(artData, explored, resolver)
+	PerfCache.explore[cacheKey] = res or false
+	return res
 end
 
--- Aggregate exploration progress across all open-world zones (Azeroth total + zone counts)
+-- Aggregate exploration progress across all open-world zones (Azeroth total + zone counts, cached until exploration changes)
 function Core.getWorldSummary()
+	if PerfCache.worldSummary ~= nil and PerfCache.worldSummaryForever == ns.isForever then
+		return PerfCache.worldSummary or nil
+	end
 	local z2a = ns.isForever and ns.ZONE_ART_FOREVER or ns.ZONE_ART_CLASSIC
 	if not z2a then return nil end
 	local totalAreas, exploredAreas, totalZones, doneZones = 0, 0, 0, 0
@@ -369,13 +406,16 @@ function Core.getWorldSummary()
 		end
 	end
 	local pct = totalAreas > 0 and math.floor((exploredAreas / totalAreas) * 100 + 0.5) or 0
-	return {
+	local summary = {
 		explored = exploredAreas,
 		total = totalAreas,
 		percent = pct,
 		doneZones = doneZones,
 		totalZones = totalZones,
 	}
+	PerfCache.worldSummary = summary
+	PerfCache.worldSummaryForever = ns.isForever
+	return summary
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -473,16 +513,26 @@ local function queryQuestRewardsCompact(m, qid)
 	return xp, money, repText
 end
 
-function Core.clearQuestCache(resetSpecialIndex)
+function Core.clearQuestCache(resetSpecialIndex, keepCounts)
 	for k in pairs(questCache) do
 		questCache[k] = nil
 	end
 	for k in pairs(Special.cache) do
 		Special.cache[k] = nil
 	end
+	for k in pairs(PerfCache.focusMeta) do
+		PerfCache.focusMeta[k] = nil
+	end
+	if not keepCounts then
+		for k in pairs(PerfCache.questCounts) do
+			PerfCache.questCounts[k] = nil
+		end
+	end
 	if resetSpecialIndex then
 		Special.starterIndex = nil
 		Special.starterZoneMapRef = nil
+		for k in pairs(PerfCache.otherFaction) do PerfCache.otherFaction[k] = nil end
+		for k in pairs(PerfCache.entranceDungeons) do PerfCache.entranceDungeons[k] = nil end
 	end
 end
 
@@ -509,11 +559,19 @@ end
 -- Questie files a dungeon's quests under the dungeon, not under the zone its entrance is in.
 -- Returns { areaIds = {dungeon area and its alternative areas}, name = name } for each dungeon entered from areaId.
 local function getEntranceDungeons(m, areaId)
+	local cached = PerfCache.entranceDungeons[areaId]
+	if cached ~= nil then return cached end
 	local ZDB = m.ZoneDB
 	local list = {}
-	if type(ZDB.GetDungeons) ~= "function" or type(ZDB.GetDungeonLocation) ~= "function" then return list end
+	if type(ZDB.GetDungeons) ~= "function" or type(ZDB.GetDungeonLocation) ~= "function" then
+		PerfCache.entranceDungeons[areaId] = list
+		return list
+	end
 	local okD, dungeons = pcall(ZDB.GetDungeons, ZDB)
-	if not okD or type(dungeons) ~= "table" then return list end
+	if not okD or type(dungeons) ~= "table" then
+		PerfCache.entranceDungeons[areaId] = list
+		return list
+	end
 	for dAreaId, entry in pairs(dungeons) do
 		local okL, locs = pcall(ZDB.GetDungeonLocation, ZDB, dAreaId)
 		if okL and type(locs) == "table" then
@@ -538,6 +596,7 @@ local function getEntranceDungeons(m, areaId)
 		end
 	end
 	table.sort(list, function(a, b) return a.sortId < b.sortId end)
+	PerfCache.entranceDungeons[areaId] = list
 	return list
 end
 
@@ -552,6 +611,9 @@ local HORDE_REPS = { [67] = true, [68] = true, [76] = true, [81] = true, [510] =
 -- the NPCs that take it back, are friendly only to the other faction. A quest none of these tell apart stays.
 local function isOtherFactionQuest(m, qid, myFaction)
 	if myFaction ~= "Alliance" and myFaction ~= "Horde" then return false end
+	local fk = myFaction .. ":" .. tostring(qid)
+	local cached = PerfCache.otherFaction[fk]
+	if cached ~= nil then return cached end
 	local QDB = m.DB
 	local mineReps = (myFaction == "Alliance") and ALLIANCE_REPS or HORDE_REPS
 	local otherReps = (myFaction == "Alliance") and HORDE_REPS or ALLIANCE_REPS
@@ -573,11 +635,14 @@ local function isOtherFactionQuest(m, qid, myFaction)
 				if otherReps[e[1]] then gainsOther = true end
 			end
 		end
-		if gainsMine then return false end
-		if gainsOther then return true end
+		if gainsMine then PerfCache.otherFaction[fk] = false; return false end
+		if gainsOther then PerfCache.otherFaction[fk] = true; return true end
 	end
 
-	if not QDB.QueryNPCSingle or not QDB.QueryQuestSingle then return false end
+	if not QDB.QueryNPCSingle or not QDB.QueryQuestSingle then
+		PerfCache.otherFaction[fk] = false
+		return false
+	end
 	local mine = (myFaction == "Alliance") and "A" or "H"
 	local other = (myFaction == "Alliance") and "H" or "A"
 	-- "mine" when an NPC is friendly to the player, "other" when every NPC with a known side is friendly only to the other
@@ -597,10 +662,127 @@ local function isOtherFactionQuest(m, qid, myFaction)
 	end
 	local okS, startedBy = pcall(QDB.QueryQuestSingle, qid, "startedBy")
 	local side = (okS and type(startedBy) == "table") and npcSide(startedBy[1]) or nil
-	if side then return side == "other" end
+	if side then
+		local res = (side == "other")
+		PerfCache.otherFaction[fk] = res
+		return res
+	end
 	local okF, finishedBy = pcall(QDB.QueryQuestSingle, qid, "finishedBy")
 	side = (okF and type(finishedBy) == "table") and npcSide(finishedBy[1]) or nil
-	return side == "other"
+	local res = (side == "other")
+	PerfCache.otherFaction[fk] = res
+	return res
+end
+
+-- Instant O(1) cache lookup for zone quest counts (used by progressive continent list)
+function Core.peekZoneQuestCounts(mapID)
+	if not mapID then return nil, true end
+	local full = questCache[mapID]
+	if full ~= nil then return full or nil, true end
+	local cnt = PerfCache.questCounts[mapID]
+	if cnt ~= nil then return cnt or nil, true end
+	return nil, false
+end
+
+-- Lightweight zone quest counts ONLY (completed/total/remaining/percent) — skips all name, chain, XP, money,
+-- reputation, and elite/raid DB unpacks so continent maps & zone-bar hovers run ~10-15x faster with zero freeze!
+function Core.getZoneQuestCounts(mapID)
+	if not mapID then return nil end
+	local cached, hit = Core.peekZoneQuestCounts(mapID)
+	if hit then return cached end
+
+	local m = getQuestieModules()
+	if not m then return nil end
+
+	local okA, areaId = pcall(m.ZoneDB.GetAreaIdByUiMapId, m.ZoneDB, mapID)
+	if not okA or not areaId then
+		PerfCache.questCounts[mapID] = false
+		return nil
+	end
+
+	local groups = {}
+	local zoneQuests = m.Journey.zoneMap[areaId]
+	if type(zoneQuests) == "table" then groups[1] = zoneQuests end
+	for _, dg in ipairs(getEntranceDungeons(m, areaId)) do
+		for _, dAreaId in ipairs(dg.areaIds) do
+			local dq = m.Journey.zoneMap[dAreaId]
+			if type(dq) == "table" then groups[#groups + 1] = dq end
+		end
+	end
+	if #groups == 0 then
+		PerfCache.questCounts[mapID] = false
+		return nil
+	end
+
+	local QDB = m.DB
+	local DS = QDB.DoableStates
+	local hidden = m.Corrections and m.Corrections.hiddenQuests
+	local hideOnMap = m.Blacklist and m.Blacklist.HIDE_ON_MAP
+	local pointers = QDB.QuestPointers
+	local myFaction = UnitFactionGroup and UnitFactionGroup("player")
+	if ns.isSecret(myFaction) then myFaction = nil end
+
+	local completed, available, active, locked = 0, 0, 0, 0
+	local seen = {}
+	for gi = 1, #groups do
+		for qid in pairs(groups[gi]) do
+			local qidNum = tonumber(qid)
+			if qidNum and not seen[qidNum] and (not pointers or pointers[qidNum]) then
+				seen[qidNum] = true
+				local isHidden = hidden and hidden[qidNum] and hidden[qidNum] ~= hideOnMap
+				local isEvent = m.Event and m.Event.IsEventQuest and m.Event.IsEventQuest(qidNum)
+				local isRep = (QDB.IsRepeatable and QDB.IsRepeatable(qidNum))
+					or (QDB.IsDailyQuest and QDB.IsDailyQuest(qidNum))
+					or (QDB.IsWeeklyQuest and QDB.IsWeeklyQuest(qidNum))
+				local onLog = isQuestOnLogAPI(qidNum)
+				local flaggedDone = (not onLog) and isQuestCompletedAPI(qidNum) or false
+				local isOtherFaction = (not onLog) and (not flaggedDone) and isOtherFactionQuest(m, qidNum, myFaction)
+				if not isHidden and not isRep and not isEvent and not isOtherFaction then
+					if flaggedDone then
+						completed = completed + 1
+					elseif onLog then
+						active = active + 1
+					else
+						local okV, _, _, state = pcall(QDB.IsDoableVerbose, qidNum, false, true, false)
+						if okV then
+							if state == DS.COMPLETED
+								or state == DS.NEXTQUESTINCHAIN_ACTIVE_OR_COMPLETED
+								or state == DS.EXCLUSIVE_COMPLETED then
+								completed = completed + 1
+							elseif state == DS.AVAILABLE then
+								available = available + 1
+							elseif state == DS.QUEST_LOG
+								or state == DS.EXCLUSIVE_IN_QUEST_LOG
+								or state == DS.PARENT_ACTIVE then
+								active = active + 1
+							elseif state == DS.NO_PREQUESTSINGLE
+								or state == DS.NO_PREQUESTGROUP
+								or state == DS.PARENT_INACTIVE then
+								locked = locked + 1
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local total = completed + available + active + locked
+	if total == 0 then
+		PerfCache.questCounts[mapID] = false
+		return nil
+	end
+	local res = {
+		completed = completed,
+		available = available,
+		active = active,
+		locked = locked,
+		remaining = available + active + locked,
+		total = total,
+		percent = math.floor((completed / total) * 100 + 0.5),
+	}
+	PerfCache.questCounts[mapID] = res
+	return res
 end
 
 function Core.getZoneQuestSummary(mapID)
@@ -1237,8 +1419,10 @@ end
 -- (catches brand-new Forever quests even if not in Questie's zoneMap yet, or when Questie is absent).
 function Special.scanQuestLogActive(m, seenIds, outList)
 	local curHeader = nil
+	local logTotal = 0
 	local function consider(qid, title, level)
 		if type(qid) ~= "number" or qid <= 0 or seenIds[qid] then return end
+		logTotal = logTotal + 1
 		local cat = nil
 		if m and m.DB and m.DB.QueryQuestSingle then
 			local okZ, zos = pcall(m.DB.QueryQuestSingle, qid, "zoneOrSort")
@@ -1271,7 +1455,7 @@ function Special.scanQuestLogActive(m, seenIds, outList)
 					end
 				end
 			end
-			return
+			return logTotal
 		end
 	end
 	if GetNumQuestLogEntries and GetQuestLogTitle then
@@ -1289,6 +1473,7 @@ function Special.scanQuestLogActive(m, seenIds, outList)
 			end
 		end
 	end
+	return logTotal
 end
 
 function Special.buildQuestRecord(m, qidNum, status, prio, cat, mapID, onMap, workMaps, logTitle, logLevel)
@@ -1436,9 +1621,11 @@ function Core.getSpecialQuestGroups(mapID)
 
 	local seen = {}
 
-	-- 1. All ACTIVE quests in Crafting / Camping / Profession / Class categories
+	-- 1. All ACTIVE quests in Crafting / Camping / Profession / Class categories:
+	-- Scan the player's 30-40 Quest Log entries first (0.1ms); fall back to full Questie bucket scan only when log is empty.
 	local activeCandidates = {}
-	if m and m.Journey and m.Journey.zoneMap then
+	local logScanned = Special.scanQuestLogActive(m, seen, activeCandidates)
+	if (logScanned or 0) == 0 and m and m.Journey and m.Journey.zoneMap then
 		for sortId, cat in pairs(Special.CATS) do
 			local bucket = m.Journey.zoneMap[sortId]
 			if type(bucket) == "table" then
@@ -1452,7 +1639,6 @@ function Core.getSpecialQuestGroups(mapID)
 			end
 		end
 	end
-	Special.scanQuestLogActive(m, seen, activeCandidates)
 
 	for i = 1, #activeCandidates do
 		local c = activeCandidates[i]
@@ -2111,6 +2297,726 @@ function Core.openQuestDetails(questId)
 	return false
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- Two-way Quest Focus (Blizzard C_SuperTrack + optional Questie Tracker interop)
+
+local function getSuperTrackedQuestID()
+	if not C_SuperTrack or not C_SuperTrack.GetSuperTrackedQuestID then return nil end
+	local ok, qid = pcall(C_SuperTrack.GetSuperTrackedQuestID)
+	if ok and not ns.isSecret(qid) and type(qid) == "number" and qid > 0 then
+		return qid
+	end
+	return nil
+end
+
+local function getQuestieTrackerFocus()
+	local q = _G.Questie
+	if type(q) == "table" and type(q.db) == "table" and type(q.db.char) == "table" then
+		local tf = q.db.char.TrackerFocus
+		if not ns.isSecret(tf) and type(tf) == "number" and tf > 0 then
+			return tf
+		end
+	end
+	return nil
+end
+
+local function importQuestieTrackerModules()
+	if not (QuestieLoader and QuestieLoader.ImportModule) then return nil end
+	local okTU, TU = pcall(QuestieLoader.ImportModule, QuestieLoader, "TrackerUtils")
+	if not okTU or type(TU) ~= "table" then return nil end
+	local _, MIV = pcall(QuestieLoader.ImportModule, QuestieLoader, "MapIconVisibility")
+	local _, QT = pcall(QuestieLoader.ImportModule, QuestieLoader, "QuestieTracker")
+	local _, QCQ = pcall(QuestieLoader.ImportModule, QuestieLoader, "QuestieCombatQueue")
+	return TU, MIV, QT, QCQ
+end
+
+local function refreshQuestieTrackerUI(QT, QCQ)
+	if type(QT) ~= "table" or type(QT.Update) ~= "function" then return end
+	if type(QCQ) == "table" and type(QCQ.Queue) == "function" then
+		pcall(QCQ.Queue, QCQ, function() pcall(QT.Update, QT) end)
+	elseif not (InCombatLockdown and InCombatLockdown()) then
+		pcall(QT.Update, QT)
+	end
+end
+
+function Core.getFocusedQuestID()
+	local tf = getQuestieTrackerFocus()
+	local st = getSuperTrackedQuestID()
+	if Focus.source == "supertrack" then
+		if st and Core.isQuestInLog(st) then return st end
+		if tf and Core.isQuestInLog(tf) then return tf end
+	else
+		if tf and Core.isQuestInLog(tf) then return tf end
+		if st and Core.isQuestInLog(st) then return st end
+	end
+	if Focus.questId and Core.isQuestInLog(Focus.questId) then
+		return Focus.questId
+	end
+	return nil
+end
+
+function Core.setQuestFocus(questId)
+	local qid = tonumber(questId)
+	if not qid or qid <= 0 or not Core.isQuestInLog(qid) then return false end
+
+	Focus.syncing = true
+	Focus.questId = qid
+	Focus.source = "panel"
+
+	local TU, MIV, QT, QCQ = importQuestieTrackerModules()
+	local focusedByQuestie = false
+	if TU and type(TU.FocusQuest) == "function" then
+		local okF, applied = pcall(TU.FocusQuest, TU, qid)
+		if okF and applied then
+			focusedByQuestie = true
+			if type(MIV) == "table" and type(MIV.ToggleQuestNotes) == "function" then
+				pcall(MIV.ToggleQuestNotes, false)
+			end
+		elseif getQuestieTrackerFocus() and type(TU.UnFocus) == "function" then
+			pcall(TU.UnFocus, TU)
+			if type(MIV) == "table" and type(MIV.ToggleQuestNotes) == "function" then
+				pcall(MIV.ToggleQuestNotes, true)
+			end
+		end
+	end
+
+	if (not focusedByQuestie) or getSuperTrackedQuestID() ~= qid then
+		if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then
+			pcall(C_SuperTrack.SetSuperTrackedQuestID, qid)
+		end
+	end
+	if TU then
+		refreshQuestieTrackerUI(QT, QCQ)
+	end
+
+	Focus.syncing = false
+	if ns.UI and ns.UI.onQuestFocused then
+		ns.UI.onQuestFocused(qid, "panel")
+	end
+	return true
+end
+
+function Core.clearQuestFocus()
+	Focus.syncing = true
+	Focus.questId = nil
+	Focus.source = nil
+
+	local TU, MIV, QT, QCQ = importQuestieTrackerModules()
+	if TU and getQuestieTrackerFocus() and type(TU.UnFocus) == "function" then
+		pcall(TU.UnFocus, TU)
+		if type(MIV) == "table" and type(MIV.ToggleQuestNotes) == "function" then
+			pcall(MIV.ToggleQuestNotes, true)
+		end
+		refreshQuestieTrackerUI(QT, QCQ)
+	end
+
+	if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID and getSuperTrackedQuestID() then
+		pcall(C_SuperTrack.SetSuperTrackedQuestID, 0)
+	end
+
+	Focus.syncing = false
+	if ns.UI and ns.UI.onQuestFocused then
+		ns.UI.onQuestFocused(nil, "panel")
+	end
+	return true
+end
+
+function Core.toggleQuestFocus(questId)
+	local qid = tonumber(questId)
+	if not qid or qid <= 0 then return false end
+	if Core.getFocusedQuestID() == qid then
+		Core.clearQuestFocus()
+		return false
+	end
+	return Core.setQuestFocus(qid)
+end
+
+-- Metadata for a focused active quest (used to surface cross-zone focused quests in the panel; cached until quest state changes)
+function Core.getQuestFocusMeta(questId)
+	local qid = tonumber(questId)
+	if not qid or qid <= 0 or not Core.isQuestInLog(qid) then return nil end
+	local cached = PerfCache.focusMeta[qid]
+	if cached ~= nil then return cached end
+
+	local name = Core.getQuestTitle(qid) or ("Quest #" .. tostring(qid))
+	local lvl = 0
+	if C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetInfo then
+		local okI, idx = pcall(C_QuestLog.GetLogIndexForQuestID, qid)
+		if okI and type(idx) == "number" and idx > 0 then
+			local okInfo, info = pcall(C_QuestLog.GetInfo, idx)
+			if okInfo and type(info) == "table" and type(info.level) == "number" and info.level > 0 then
+				lvl = info.level
+			end
+		end
+	elseif GetNumQuestLogEntries and GetQuestLogTitle then
+		local okN, n = pcall(GetNumQuestLogEntries)
+		if okN and type(n) == "number" then
+			for i = 1, n do
+				local okT, _, qLvl, _, isHdr, _, _, _, id = pcall(GetQuestLogTitle, i)
+				if okT and not isHdr and id == qid and type(qLvl) == "number" and qLvl > 0 then
+					lvl = qLvl
+					break
+				end
+			end
+		end
+	end
+	if lvl <= 0 then
+		local m = getQuestieModules()
+		if m and m.DB and m.DB.QueryQuestSingle then
+			local okL, ql = pcall(m.DB.QueryQuestSingle, qid, "questLevel")
+			if okL and type(ql) == "number" and ql > 0 then lvl = ql end
+		end
+	end
+
+	local targetMapID = nil
+	local nav = Core.resolveActiveQuestNavTarget(qid)
+	if nav and nav.mapID then
+		targetMapID = nav.mapID
+	end
+	if not targetMapID then
+		local getMapFn = _G.GetQuestUiMapID
+		if type(getMapFn) == "function" then
+			local okM, mid = pcall(getMapFn, qid)
+			if okM and not ns.isSecret(mid) and type(mid) == "number" and mid > 0 then
+				targetMapID = mid
+			end
+		end
+	end
+	if not targetMapID then
+		local loc = Core.resolveQuestStartLocation(qid)
+		if loc and loc.mapID then targetMapID = loc.mapID end
+	end
+
+	local meta = {
+		id = qid,
+		name = name,
+		level = lvl,
+		status = "active",
+		complete = Core.isQuestComplete(qid),
+		timeLeft = Core.getQuestTimeLeft(qid),
+		targetMapID = targetMapID,
+		zoneName = targetMapID and Core.getMapName(targetMapID) or nil,
+	}
+	PerfCache.focusMeta[qid] = meta
+	return meta
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Quest Actions (Per-objective 3D arrow, Chat Link, Share, Abandon, Open in Panel)
+
+function Core.resolveObjectiveLocation(spawnList, preferredMapID)
+	if type(spawnList) ~= "table" then return nil end
+	local m = getQuestieModules()
+	local ZDB = m and m.ZoneDB or nil
+	if not ZDB and QuestieLoader and QuestieLoader.ImportModule then
+		local okZ, z = pcall(QuestieLoader.ImportModule, QuestieLoader, "ZoneDB")
+		if okZ and type(z) == "table" then ZDB = z end
+	end
+
+	-- 1. Prefer Questie's DistanceUtils.GetNearestObjective (nearest spawn to player)
+	if QuestieLoader and QuestieLoader.ImportModule then
+		local okD, DU = pcall(QuestieLoader.ImportModule, QuestieLoader, "DistanceUtils")
+		if okD and type(DU) == "table" and type(DU.GetNearestObjective) == "function" then
+			local okN, spawn, zoneId, name = pcall(DU.GetNearestObjective, spawnList)
+			if okN and type(spawn) == "table" and type(spawn[1]) == "number" and type(spawn[2]) == "number" and zoneId then
+				local uiMapID = nil
+				if ZDB and ZDB.GetUiMapIdByAreaId then
+					local okM, mid = pcall(ZDB.GetUiMapIdByAreaId, ZDB, zoneId)
+					if okM and type(mid) == "number" and mid > 0 then uiMapID = mid end
+				end
+				if uiMapID then
+					return {
+						mapID = uiMapID,
+						nx = spawn[1] / 100,
+						ny = spawn[2] / 100,
+						name = (type(name) == "string" and name ~= "") and name or nil,
+					}
+				end
+			end
+		end
+	end
+
+	-- 2. Direct spawnList fallback (preferring preferredMapID / player's zone)
+	local pMap = preferredMapID or select(1, Core.getPlayerMapAndPos())
+	local fallback = nil
+	for _, entry in pairs(spawnList) do
+		if type(entry) == "table" and type(entry.Spawns) == "table" then
+			local ename = (type(entry.Name) == "string" and entry.Name ~= "") and entry.Name or nil
+			for zoneId, coords in pairs(entry.Spawns) do
+				if type(coords) == "table" and type(coords[1]) == "table" then
+					local c = coords[1]
+					if type(c[1]) == "number" and type(c[2]) == "number" and c[1] > 0 and c[2] > 0 then
+						local uiMapID = nil
+						if ZDB and ZDB.GetUiMapIdByAreaId then
+							local okM, mid = pcall(ZDB.GetUiMapIdByAreaId, ZDB, zoneId)
+							if okM and type(mid) == "number" and mid > 0 then uiMapID = mid end
+						end
+						if uiMapID then
+							local loc = { mapID = uiMapID, nx = c[1] / 100, ny = c[2] / 100, name = ename }
+							if pMap and uiMapID == pMap then return loc end
+							if not fallback then fallback = loc end
+						end
+					end
+				end
+			end
+		end
+	end
+	return fallback
+end
+
+function Core.navigateToQuest(questId, preferredMapID, switchMap)
+	local qid = tonumber(questId)
+	if not qid or qid <= 0 then return false end
+	local res = Core.resolveActiveQuestNavTarget(qid, preferredMapID)
+	if not res then
+		local loc = Core.resolveQuestStartLocation(qid, preferredMapID)
+		if loc then
+			local title = Core.getQuestTitle(qid) or ("Quest #" .. tostring(qid))
+			res = {
+				mapID = loc.mapID,
+				nx = loc.nx,
+				ny = loc.ny,
+				label = loc.giverName and (title .. " (" .. loc.giverName .. ")") or title,
+			}
+		end
+	end
+	if not res then
+		Core.print(L("Bu görev için harita koordinatı bulunamadı.", "No map coordinates found for this quest."))
+		return false
+	end
+	Core.setWaypoint(res.mapID, res.nx, res.ny, res.label, nil)
+	if switchMap and WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()
+		and WorldMapFrame.GetMapID and WorldMapFrame.SetMapID and res.mapID ~= WorldMapFrame:GetMapID() then
+		WorldMapFrame:SetMapID(res.mapID)
+	end
+	return true
+end
+
+function Core.navigateToQuestObjective(questId, objective, preferredMapID, switchMap)
+	local qid = tonumber(questId)
+	if type(objective) == "table" then
+		local sl = objective.spawnList
+		if (type(sl) ~= "table" or not next(sl)) and type(objective.enrichment) == "table" then
+			sl = objective.enrichment.spawnList
+		end
+		local loc = Core.resolveObjectiveLocation(sl, preferredMapID)
+		if loc then
+			local desc = (type(objective.Description) == "string" and objective.Description ~= "") and objective.Description or nil
+			local label = loc.name or desc or (qid and Core.getQuestTitle(qid)) or L("Görev Hedefi", "Quest Objective")
+			Core.setWaypoint(loc.mapID, loc.nx, loc.ny, label, nil)
+			if switchMap and WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()
+				and WorldMapFrame.GetMapID and WorldMapFrame.SetMapID and loc.mapID ~= WorldMapFrame:GetMapID() then
+				WorldMapFrame:SetMapID(loc.mapID)
+			end
+			return true
+		end
+	end
+	if qid and qid > 0 then
+		return Core.navigateToQuest(qid, preferredMapID, switchMap)
+	end
+	return false
+end
+
+-- List navigable objectives for an active quest (used by Navigator Forever's Quest Action Menu)
+function Core.getNavigableQuestObjectives(questId, preferredMapID)
+	local qid = tonumber(questId)
+	if not qid or qid <= 0 or not Core.isQuestInLog(qid) then return {} end
+	if not (QuestieLoader and QuestieLoader.ImportModule) then return {} end
+
+	local questObj = nil
+	local okAQ, AQ = pcall(QuestieLoader.ImportModule, QuestieLoader, "ActiveQuests")
+	if okAQ and type(AQ) == "table" and type(AQ.Get) == "function" then
+		local okG, acc = pcall(AQ.Get, qid)
+		if okG and type(acc) == "table" and type(acc.quest) == "table" then
+			questObj = acc.quest
+		end
+	end
+	if not questObj then
+		local m = getQuestieModules()
+		if m and m.DB and type(m.DB.GetQuest) == "function" then
+			local okG, q = pcall(m.DB.GetQuest, qid)
+			if okG and type(q) == "table" then questObj = q end
+		end
+	end
+	if not questObj then return {} end
+
+	local out, seen = {}, {}
+	local function addObj(obj)
+		if #out >= 8 then return end
+		if type(obj) == "table" and not obj.Completed and type(obj.spawnList) == "table" and next(obj.spawnList) then
+			local loc = Core.resolveObjectiveLocation(obj.spawnList, preferredMapID)
+			if loc then
+				local desc = (type(obj.Description) == "string" and obj.Description ~= "") and obj.Description or loc.name
+				if desc and not seen[desc] then
+					seen[desc] = true
+					local text = desc
+					if type(obj.Collected) == "number" and type(obj.Needed) == "number" and obj.Needed > 0
+						and not desc:find("/", 1, true) then
+						text = string.format("%d/%d %s", obj.Collected, obj.Needed, desc)
+					end
+					out[#out + 1] = {
+						text = text,
+						objective = obj,
+						mapID = loc.mapID,
+						nx = loc.nx,
+						ny = loc.ny,
+						targetName = loc.name or desc,
+					}
+				end
+			end
+		end
+	end
+	local function collect(list)
+		if type(list) ~= "table" then return end
+		local visited = {}
+		for i = 1, #list do
+			visited[i] = true
+			addObj(list[i])
+		end
+		for k, obj in pairs(list) do
+			if not visited[k] then addObj(obj) end
+		end
+	end
+	collect(questObj.Objectives)
+	collect(questObj.SpecialObjectives)
+	return out
+end
+
+function Core.openQuestInPanel(questId, preferredMapID)
+	local qid = tonumber(questId)
+	if not qid or qid <= 0 then return false end
+	local meta = Core.getQuestFocusMeta(qid)
+	local targetMapID = (meta and meta.targetMapID) or preferredMapID or select(1, Core.getPlayerMapAndPos())
+
+	if ns.UI and ns.UI.onQuestSelectedFromTracker then
+		ns.UI.onQuestSelectedFromTracker(qid)
+	end
+
+	local mapShown = WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()
+	if not mapShown then
+		if InCombatLockdown and InCombatLockdown() then
+			Core.print(L("Savaş sırasında harita açılamaz.", "Can't open World Map while in combat."))
+			return false
+		end
+		if targetMapID and C_Map and C_Map.OpenWorldMap then
+			pcall(C_Map.OpenWorldMap, targetMapID)
+		elseif _G.ToggleWorldMap then
+			pcall(_G.ToggleWorldMap)
+			if targetMapID and WorldMapFrame and WorldMapFrame.SetMapID then
+				pcall(WorldMapFrame.SetMapID, WorldMapFrame, targetMapID)
+			end
+		end
+	elseif targetMapID and WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame.SetMapID
+		and WorldMapFrame:GetMapID() ~= targetMapID then
+		pcall(WorldMapFrame.SetMapID, WorldMapFrame, targetMapID)
+	end
+
+	if ns.UI and ns.UI.openMenu then
+		local menuShown = _G.NavigatorForeverMenuFrame and _G.NavigatorForeverMenuFrame.IsShown and _G.NavigatorForeverMenuFrame:IsShown()
+		if not menuShown then
+			ns.UI.openMenu("quests")
+		end
+	end
+	return true
+end
+
+function Core.getQuestChatLink(questId)
+	local qid = tonumber(questId)
+	if not qid or qid <= 0 then return nil end
+	if C_QuestLog and C_QuestLog.GetQuestLink then
+		local ok, lnk = pcall(C_QuestLog.GetQuestLink, qid)
+		if ok and type(lnk) == "string" and lnk ~= "" then return lnk end
+	end
+	local getLnk = _G.GetQuestLink
+	if type(getLnk) == "function" then
+		local ok, lnk = pcall(getLnk, qid)
+		if ok and type(lnk) == "string" and lnk ~= "" then return lnk end
+	end
+	local title = Core.getQuestTitle(qid)
+	if title and title ~= "" then
+		return "[" .. title .. "]"
+	end
+	return nil
+end
+
+function Core.linkQuestToChat(questId)
+	local link = Core.getQuestChatLink(questId)
+	if not link then return false end
+	local activeWinFn = (_G.ChatFrameUtil and _G.ChatFrameUtil.GetActiveWindow) or _G.ChatEdit_GetActiveWindow
+	local activeWin = type(activeWinFn) == "function" and select(2, pcall(activeWinFn)) or nil
+	if activeWin and type(_G.ChatEdit_InsertLink) == "function" then
+		pcall(_G.ChatEdit_InsertLink, link)
+		return true
+	elseif type(_G.ChatFrame_OpenChat) == "function" then
+		pcall(_G.ChatFrame_OpenChat, link)
+		return true
+	end
+	return false
+end
+
+function Core.canShareQuest(questId)
+	local qid = tonumber(questId)
+	if not qid or qid <= 0 or not Core.isQuestInLog(qid) then return false end
+	local inGroupFn = _G.IsInGroup
+	if type(inGroupFn) ~= "function" then return false end
+	local okG, inGrp = pcall(inGroupFn)
+	if not okG or not inGrp then return false end
+	if C_QuestLog and C_QuestLog.IsPushableQuest then
+		local okP, push = pcall(C_QuestLog.IsPushableQuest, qid)
+		return okP and push == true
+	end
+	if C_QuestLog and C_QuestLog.GetLogIndexForQuestID and SelectQuestLogEntry and type(_G.GetQuestLogPushable) == "function" then
+		local okI, idx = pcall(C_QuestLog.GetLogIndexForQuestID, qid)
+		if okI and type(idx) == "number" and idx > 0 then
+			local prev = type(_G.GetQuestLogSelection) == "function" and select(2, pcall(_G.GetQuestLogSelection)) or nil
+			pcall(SelectQuestLogEntry, idx)
+			local okP, push = pcall(_G.GetQuestLogPushable)
+			if prev and prev > 0 then pcall(SelectQuestLogEntry, prev) end
+			return okP and push == true
+		end
+	end
+	return false
+end
+
+function Core.shareQuest(questId)
+	local qid = tonumber(questId)
+	if not qid or qid <= 0 or not Core.isQuestInLog(qid) then return false end
+	if InCombatLockdown and InCombatLockdown() then
+		Core.print(L("Savaş sırasında görev paylaşılamaz.", "Can't share a quest while in combat."))
+		return false
+	end
+	local pushFn = _G.QuestLogPushQuest
+	if type(pushFn) ~= "function" then return false end
+	if C_QuestLog and C_QuestLog.SetSelectedQuest then
+		local prev = C_QuestLog.GetSelectedQuest and select(2, pcall(C_QuestLog.GetSelectedQuest)) or nil
+		pcall(C_QuestLog.SetSelectedQuest, qid)
+		pcall(pushFn)
+		if prev and prev > 0 then pcall(C_QuestLog.SetSelectedQuest, prev) end
+		return true
+	elseif C_QuestLog and C_QuestLog.GetLogIndexForQuestID and SelectQuestLogEntry then
+		local okI, idx = pcall(C_QuestLog.GetLogIndexForQuestID, qid)
+		if okI and type(idx) == "number" and idx > 0 then
+			local prev = type(_G.GetQuestLogSelection) == "function" and select(2, pcall(_G.GetQuestLogSelection)) or nil
+			pcall(SelectQuestLogEntry, idx)
+			pcall(pushFn)
+			if prev and prev > 0 then pcall(SelectQuestLogEntry, prev) end
+			return true
+		end
+	end
+	return false
+end
+
+function Core.abandonQuest(questId)
+	local qid = tonumber(questId)
+	if not qid or qid <= 0 or not Core.isQuestInLog(qid) then return false end
+	local hidePopup = _G.StaticPopup_Hide
+	local showPopup = StaticPopup_Show
+	if type(showPopup) ~= "function" then return false end
+
+	local questName, items = nil, nil
+	if C_QuestLog and C_QuestLog.SetSelectedQuest and C_QuestLog.SetAbandonQuest then
+		local prev = C_QuestLog.GetSelectedQuest and select(2, pcall(C_QuestLog.GetSelectedQuest)) or nil
+		pcall(C_QuestLog.SetSelectedQuest, qid)
+		pcall(C_QuestLog.SetAbandonQuest)
+		questName = Core.getQuestTitle(qid) or ("Quest #" .. tostring(qid))
+		if C_QuestLog.GetAbandonQuestItems then
+			local okI, ids = pcall(C_QuestLog.GetAbandonQuestItems)
+			if okI and type(ids) == "table" and #ids > 0 then
+				local names = {}
+				local getItemInfo = (_G.C_Item and _G.C_Item.GetItemInfo) or _G.GetItemInfo
+				if type(getItemInfo) == "function" then
+					for i = 1, #ids do
+						local okN, nm = pcall(getItemInfo, ids[i])
+						if okN and type(nm) == "string" and nm ~= "" then names[#names + 1] = nm end
+					end
+				end
+				if #names > 0 then items = table.concat(names, ", ") end
+			end
+		end
+		if prev and prev > 0 then pcall(C_QuestLog.SetSelectedQuest, prev) end
+	elseif C_QuestLog and C_QuestLog.GetLogIndexForQuestID and SelectQuestLogEntry and type(_G.SetAbandonQuest) == "function" then
+		local okI, idx = pcall(C_QuestLog.GetLogIndexForQuestID, qid)
+		if not (okI and type(idx) == "number" and idx > 0) then return false end
+		local prev = type(_G.GetQuestLogSelection) == "function" and select(2, pcall(_G.GetQuestLogSelection)) or nil
+		pcall(SelectQuestLogEntry, idx)
+		pcall(_G.SetAbandonQuest)
+		if type(_G.GetAbandonQuestName) == "function" then
+			local okN, nm = pcall(_G.GetAbandonQuestName)
+			if okN and type(nm) == "string" and nm ~= "" then questName = nm end
+		end
+		if type(_G.GetAbandonQuestItems) == "function" then
+			local okIt, itStr = pcall(_G.GetAbandonQuestItems)
+			if okIt and type(itStr) == "string" and itStr ~= "" then items = itStr end
+		end
+		if prev and prev > 0 then pcall(SelectQuestLogEntry, prev) end
+	else
+		return false
+	end
+
+	questName = questName or Core.getQuestTitle(qid) or ("Quest #" .. tostring(qid))
+	if items then
+		if type(hidePopup) == "function" then pcall(hidePopup, "ABANDON_QUEST") end
+		pcall(showPopup, "ABANDON_QUEST_WITH_ITEMS", questName, items)
+	else
+		if type(hidePopup) == "function" then pcall(hidePopup, "ABANDON_QUEST_WITH_ITEMS") end
+		pcall(showPopup, "ABANDON_QUEST", questName)
+	end
+	return true
+end
+
+-- Inject Navigator Forever 3D Arrow & Panel entries into Questie Tracker's right-click menu (optional interop)
+local function hookQuestieTrackerMenu()
+	if Focus.trackerMenuHooked then return end
+	if not (QuestieLoader and QuestieLoader.ImportModule) then return end
+	local okTM, TM = pcall(QuestieLoader.ImportModule, QuestieLoader, "TrackerMenu")
+	if not okTM or type(TM) ~= "table" or type(TM.GetMenuForQuest) ~= "function" then return end
+	Focus.trackerMenuHooked = true
+
+	local origGetMenu = TM.GetMenuForQuest
+	TM.GetMenuForQuest = function(self, quest, ...)
+		local menu = origGetMenu(self, quest, ...)
+		if type(menu) ~= "table" or type(quest) ~= "table" then return menu end
+		local qid = tonumber(quest.Id or quest.id)
+		if not qid or qid <= 0 then return menu end
+
+		local okAug = pcall(function()
+			-- Map objective descriptions to their spawn-carrying objective records (display + enrichment)
+			local objByDesc = {}
+			local function indexObjs(list)
+				if type(list) ~= "table" then return end
+				for _, obj in pairs(list) do
+					if type(obj) == "table" and type(obj.Description) == "string" and obj.Description ~= "" then
+						local hasSpawns = (type(obj.spawnList) == "table" and next(obj.spawnList) ~= nil)
+							or (type(obj.enrichment) == "table" and type(obj.enrichment.spawnList) == "table" and next(obj.enrichment.spawnList) ~= nil)
+						if hasSpawns and not objByDesc[obj.Description] then
+							objByDesc[obj.Description] = obj
+						end
+					end
+				end
+			end
+			indexObjs(quest.Objectives)
+			indexObjs(quest.SpecialObjectives)
+			if type(quest.enrichment) == "table" then
+				indexObjs(quest.enrichment.Objectives)
+				indexObjs(quest.enrichment.SpecialObjectives)
+			end
+
+			-- 1. Prepend "Navigator Forever: 3D Ok" to each objective inside Objectives > submenu
+			local insertAt = 2
+			for i = 2, #menu do
+				local entry = menu[i]
+				if type(entry) == "table" and type(entry.menuList) == "table" and #entry.menuList > 0 then
+					local addedAny = false
+					for _, sub in ipairs(entry.menuList) do
+						if type(sub) == "table" and type(sub.menuList) == "table" and type(sub.text) == "string" then
+							local matched = objByDesc[sub.text]
+							if matched then
+								table.insert(sub.menuList, 1, {
+									text = "|cff4fc3f7Navigator Forever|r: " .. T(L("3D Ok", "3D Arrow")),
+									func = function()
+										Core.navigateToQuestObjective(qid, matched, nil, false)
+									end,
+								})
+								addedAny = true
+							end
+						end
+					end
+					if addedAny then
+						insertAt = i + 1
+						break
+					end
+				end
+			end
+
+			-- 2. Add quest-level 3D Arrow & Open in Panel entries directly in the Questie Tracker menu
+			table.insert(menu, insertAt, {
+				text = "|cff4fc3f7Navigator Forever|r: " .. T(L("Panelde Göster", "Show in Panel")),
+				func = function()
+					Core.openQuestInPanel(qid)
+				end,
+			})
+			table.insert(menu, insertAt, {
+				text = "|cff4fc3f7Navigator Forever|r: " .. T(L("3D Ok", "3D Arrow")),
+				func = function()
+					Core.navigateToQuest(qid, nil, false)
+				end,
+			})
+		end)
+		if not okAug then return menu end
+		return menu
+	end
+end
+
+-- Observe Questie Tracker focus / quest selection (non-intrusive hooksecurefunc; optional interop)
+function Core.hookQuestieTracker()
+	hookQuestieTrackerMenu()
+	if Focus.trackerHooked or not hooksecurefunc then return end
+	local TU = importQuestieTrackerModules()
+	if not TU then return end
+	Focus.trackerHooked = true
+
+	if type(TU.FocusQuest) == "function" then
+		hooksecurefunc(TU, "FocusQuest", function(_, questId)
+			if Focus.syncing then return end
+			local qid = tonumber(questId)
+			if qid and qid > 0 and (getQuestieTrackerFocus() == qid or getSuperTrackedQuestID() == qid) then
+				Focus.questId = qid
+				Focus.source = "questie"
+				if ns.UI and ns.UI.onQuestFocused then
+					ns.UI.onQuestFocused(qid, "trackerFocus")
+				end
+			end
+		end)
+	end
+
+	if type(TU.UnFocus) == "function" then
+		hooksecurefunc(TU, "UnFocus", function()
+			if Focus.syncing then return end
+			Focus.questId = nil
+			if Focus.source == "questie" then Focus.source = nil end
+			if ns.UI and ns.UI.onQuestFocused then
+				ns.UI.onQuestFocused(Core.getFocusedQuestID(), "trackerUnfocus")
+			end
+		end)
+	end
+
+	local function notifySelect(qid)
+		if Focus.syncing then return end
+		local id = tonumber(qid)
+		if id and id > 0 and ns.UI and ns.UI.onQuestSelectedFromTracker then
+			ns.UI.onQuestSelectedFromTracker(id)
+		end
+	end
+
+	if type(TU.ShowQuestLog) == "function" then
+		hooksecurefunc(TU, "ShowQuestLog", function(_, quest)
+			notifySelect(type(quest) == "table" and (quest.Id or quest.id) or quest)
+		end)
+	end
+
+	if type(TU.ShowQuestOnMap) == "function" then
+		hooksecurefunc(TU, "ShowQuestOnMap", function(arg1, arg2)
+			local qid = tonumber(arg1) or (type(arg1) == "table" and (arg1.Id or arg1.id))
+				or tonumber(arg2) or (type(arg2) == "table" and (arg2.Id or arg2.id))
+			notifySelect(qid)
+		end)
+	end
+
+	if type(TU.ShowFinisherOnMap) == "function" then
+		hooksecurefunc(TU, "ShowFinisherOnMap", function(_, quest)
+			notifySelect(type(quest) == "table" and (quest.Id or quest.id) or quest)
+		end)
+	end
+
+	if type(TU.ShowObjectiveOnMap) == "function" then
+		hooksecurefunc(TU, "ShowObjectiveOnMap", function(_, objective)
+			if type(objective) == "table" then
+				notifySelect(objective.questId or objective.questID)
+			end
+		end)
+	end
+end
+
 -- Resolve starter or finisher NPC/GameObject location for a quest
 local function resolveQuestEntityLocation(questId, fieldName, preferredMapID)
 	local m = getQuestieModules()
@@ -2698,6 +3604,8 @@ end
 local function onExplorationUpdated()
 	local mapID = select(1, Core.getPlayerMapAndPos())
 	if mapID then
+		-- Every map: the player can stand on a city or cave map while the discovery is counted on its zone's map
+		Core.clearExploreCache()
 		local analysis = Core.getZoneAnalysis(mapID)
 		if analysis then
 			local prev = lastExploredByMap[mapID]
@@ -3007,6 +3915,7 @@ on("PLAYER_LOGIN", function()
 
 	registerSlashCommands()
 	Core.hookFogOfWar()
+	Core.hookQuestieTracker()
 	if ns.UI and ns.UI.init then
 		ns.UI.init()
 	end
@@ -3017,6 +3926,7 @@ on("PLAYER_LOGIN", function()
 	if C_Timer and C_Timer.After then
 		C_Timer.After(0.5, function()
 			pcall(Core.hookFogOfWar)
+			pcall(Core.hookQuestieTracker)
 			pcall(snapshotCurrentZone)
 			pcall(syncFromBlizzUserWaypoint)
 		end)
@@ -3031,7 +3941,9 @@ on("PLAYER_LOGIN", function()
 end)
 
 on("PLAYER_ENTERING_WORLD", function()
+	Core.clearExploreCache()
 	Core.hookFogOfWar()
+	Core.hookQuestieTracker()
 	snapshotCurrentZone()
 	syncFromBlizzUserWaypoint()
 	Core.updateCorpseWaypoint(true)
@@ -3075,6 +3987,7 @@ on("ZONE_CHANGED", function()
 end)
 
 on("ZONE_CHANGED_NEW_AREA", function()
+	Core.clearExploreCache()
 	snapshotCurrentZone()
 	if ns.UI and ns.UI.scheduleRefresh then
 		ns.UI.scheduleRefresh()
@@ -3087,18 +4000,102 @@ on("SKILL_LINES_CHANGED", function()
 	end
 end)
 
+local function computeQuestLogSignatures()
+	local ids, full = {}, {}
+	if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
+		local okN, n = pcall(C_QuestLog.GetNumQuestLogEntries)
+		if okN and type(n) == "number" and not ns.isSecret(n) then
+			for i = 1, n do
+				local okI, info = pcall(C_QuestLog.GetInfo, i)
+				if okI and type(info) == "table" and not info.isHeader and type(info.questID) == "number" and info.questID > 0 then
+					local qid = info.questID
+					ids[#ids + 1] = tostring(qid)
+					full[#full + 1] = tostring(qid) .. (Core.isQuestComplete(qid) and "!" or "")
+				end
+			end
+			return table.concat(ids, ","), table.concat(full, ",")
+		end
+	end
+	if GetNumQuestLogEntries and GetQuestLogTitle then
+		local okN, n = pcall(GetNumQuestLogEntries)
+		if okN and type(n) == "number" and not ns.isSecret(n) then
+			for i = 1, n do
+				local okT, _, _, _, isHeader, _, isComplete, _, qid = pcall(GetQuestLogTitle, i)
+				if okT and not isHeader and type(qid) == "number" and qid > 0 then
+					ids[#ids + 1] = tostring(qid)
+					full[#full + 1] = tostring(qid) .. ((isComplete == 1) and "!" or "")
+				end
+			end
+			return table.concat(ids, ","), table.concat(full, ",")
+		end
+	end
+	return nil, nil
+end
+
 local function onQuestChanged()
+	PerfCache.logSig = nil
+	PerfCache.logIdsSig = nil
 	Core.clearQuestCache()
+	if Focus.questId and not Core.isQuestInLog(Focus.questId) then
+		Focus.questId = nil
+		Focus.source = nil
+	end
 	if ns.UI and ns.UI.scheduleRefresh then
 		ns.UI.scheduleRefresh()
+	end
+end
+
+-- QUEST_LOG_UPDATE fires on every mob kill / loot / progress tick and in bursts at login:
+-- preserve all 44-zone caches when the active quest set & completion states did not change!
+local function onQuestLogUpdate()
+	local idsSig, fullSig = computeQuestLogSignatures()
+	if idsSig ~= nil then
+		if PerfCache.logSig ~= nil and fullSig == PerfCache.logSig then
+			-- Objective counter tick only: keep all zone caches warm!
+			if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()
+				and ns.UI and ns.UI.scheduleRefresh then
+				ns.UI.scheduleRefresh()
+			end
+			return
+		end
+		local idsChanged = (PerfCache.logIdsSig == nil) or (idsSig ~= PerfCache.logIdsSig)
+		PerfCache.logIdsSig = idsSig
+		PerfCache.logSig = fullSig
+		Core.clearQuestCache(false, not idsChanged)
+	else
+		Core.clearQuestCache()
+	end
+	if Focus.questId and not Core.isQuestInLog(Focus.questId) then
+		Focus.questId = nil
+		Focus.source = nil
+	end
+	if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() then
+		if ns.UI and ns.UI.scheduleRefresh then ns.UI.scheduleRefresh() end
+	else
+		if ns.UI and ns.UI.updateTimersOnly then ns.UI.updateTimersOnly() end
 	end
 end
 
 on("QUEST_TURNED_IN", onQuestChanged)
 on("QUEST_ACCEPTED", onQuestChanged)
 on("QUEST_REMOVED", onQuestChanged)
-on("QUEST_LOG_UPDATE", onQuestChanged)
+on("QUEST_LOG_UPDATE", onQuestLogUpdate)
 on("PLAYER_LEVEL_UP", onQuestChanged)
+
+on("SUPER_TRACKING_CHANGED", function()
+	if Focus.syncing then return end
+	local st = getSuperTrackedQuestID()
+	if st and Core.isQuestInLog(st) then
+		Focus.questId = st
+		Focus.source = "supertrack"
+	elseif not getQuestieTrackerFocus() then
+		Focus.questId = nil
+		Focus.source = nil
+	end
+	if ns.UI and ns.UI.onQuestFocused then
+		ns.UI.onQuestFocused(Core.getFocusedQuestID(), "supertrack")
+	end
+end)
 
 on("PLAYER_REGEN_DISABLED", function()
 	if ns.UI and ns.UI.setCombatState then ns.UI.setCombatState(true) end

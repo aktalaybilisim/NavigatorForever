@@ -31,6 +31,7 @@ local VALID_EVENTS = {
 	PLAYER_LEVEL_UP = true,
 	PLAYER_REGEN_DISABLED = true, PLAYER_REGEN_ENABLED = true,
 	USER_WAYPOINT_UPDATED = true,
+	SUPER_TRACKING_CHANGED = true,
 }
 		if k == "RegisterEvent" then return function(self, ev)
 			if not VALID_EVENTS[ev] then error("Attempt to register unknown event: " .. tostring(ev), 2) end
@@ -2265,6 +2266,550 @@ end)();
 	_G.GetMinimapShape = origShape
 	nsC.db.minimapAngle = origAng
 	nsC.UI.refreshAll()
+end)();
+
+-- Scenario 18: Two-way Quest Focus & Questie Tracker Sync (panel <-> Questie Tracker <-> Blizzard SuperTrack)
+(function()
+	local origSuperTrack = _G.C_SuperTrack
+	local origQuestie = _G.Questie
+	local origIsOnQuest = C_QuestLog.IsOnQuest
+	local origIsDoable = mockQuestieMods.QuestieDB.IsDoableVerbose
+	local origQueryQ = mockQuestieMods.QuestieDB.QueryQuestSingle
+	local origQueryNPC = mockQuestieMods.QuestieDB.QueryNPCSingle
+	local origGetTitle = C_QuestLog.GetTitleForQuestID
+	local origLogInfo = C_QuestLog.GetInfo
+	local origLogIdx = C_QuestLog.GetLogIndexForQuestID
+	local origScrollGetH = NavigatorForeverMenuFrame._scroll.GetHeight
+	local origMapZone = mockQuestieMods.QuestieJourney.zoneMap[12]
+
+	-- Mock Blizzard C_SuperTrack (WoW Forever) + Questie TrackerUtils / MapIconVisibility / QuestieTracker
+	local mockSuperQ = 0
+	local toggleNotesLog = {}
+	local trackerUpdateCount = 0
+	_G.C_SuperTrack = {
+		GetSuperTrackedQuestID = function() return mockSuperQ end,
+		SetSuperTrackedQuestID = function(qid) mockSuperQ = qid or 0 end,
+		SetSuperTrackedUserWaypoint = function() end,
+	}
+	_G.Questie = { db = { char = {} } }
+	local mockTU = {
+		FocusQuest = function(_, qid)
+			_G.Questie.db.char.TrackerFocus = qid
+			mockSuperQ = qid
+			return true
+		end,
+		UnFocus = function()
+			_G.Questie.db.char.TrackerFocus = nil
+			mockSuperQ = 0
+		end,
+		ShowQuestLog = function() end,
+		ShowQuestOnMap = function() return true end,
+		ShowFinisherOnMap = function() end,
+		ShowObjectiveOnMap = function() end,
+	}
+	mockQuestieMods.TrackerUtils = mockTU
+	mockQuestieMods.MapIconVisibility = {
+		ToggleQuestNotes = function(show) toggleNotesLog[#toggleNotesLog + 1] = show end,
+	}
+	mockQuestieMods.QuestieTracker = {
+		Update = function() trackerUpdateCount = trackerUpdateCount + 1 end,
+	}
+	mockQuestieMods.QuestieCombatQueue = {
+		Queue = function(_, fn) if type(fn) == "function" then fn() end end,
+	}
+
+	-- Add 12 active quests in Elwynn Forest (zone 12 / map 1429) so the bottom quest requires vertical scrolling!
+	local extraActive = {}
+	local extraIds = {}
+	for k = 1, 12 do
+		local qid = 95000 + k
+		extraActive[qid] = { name = string.format("Focus Target %02d", k), level = 10 + k }
+		extraIds[#extraIds + 1] = qid
+	end
+	local mergedZone12 = {}
+	for qid, v in pairs(origMapZone or {}) do mergedZone12[qid] = v end
+	for _, qid in ipairs(extraIds) do
+		mergedZone12[qid] = true
+		mockQuestieMods.QuestieDB.QuestPointers[qid] = 1
+	end
+	mockQuestieMods.QuestieJourney.zoneMap[12] = mergedZone12
+
+	C_QuestLog.IsOnQuest = function(qid)
+		if extraActive[qid] then return true end
+		return origIsOnQuest(qid)
+	end
+	C_QuestLog.GetTitleForQuestID = function(qid)
+		if extraActive[qid] then return extraActive[qid].name end
+		return origGetTitle and origGetTitle(qid) or nil
+	end
+	C_QuestLog.GetLogIndexForQuestID = function(qid)
+		if extraActive[qid] then return qid - 95000 end
+		return origLogIdx and origLogIdx(qid) or nil
+	end
+	C_QuestLog.GetInfo = function(idx)
+		local qid = 95000 + (idx or 0)
+		if extraActive[qid] then return { questID = qid, title = extraActive[qid].name, level = extraActive[qid].level } end
+		return origLogInfo and origLogInfo(idx) or nil
+	end
+	mockQuestieMods.QuestieDB.IsDoableVerbose = function(qid, ...)
+		if extraActive[qid] then return false, nil, 2 end -- active in quest log
+		return origIsDoable(qid, ...)
+	end
+	mockQuestieMods.QuestieDB.QueryQuestSingle = function(qid, field)
+		if extraActive[qid] then
+			if field == "name" then return extraActive[qid].name end
+			if field == "questLevel" then return extraActive[qid].level end
+			if field == "startedBy" then return { { 95041 }, nil, nil } end
+			if field == "finishedBy" then return { { 95041 }, nil } end
+			if field == "zoneOrSort" then return 12 end
+			return nil
+		end
+		return origQueryQ(qid, field)
+	end
+	mockQuestieMods.QuestieDB.QueryNPCSingle = function(nid, field)
+		if nid == 95041 then
+			if field == "name" then return "Marshal Dughan" end
+			if field == "spawns" then return { [12] = { { 42.1, 65.9 } } } end
+		end
+		return origQueryNPC(nid, field)
+	end
+
+	-- Hook Questie Tracker & open Elwynn Forest panel with a compact 180px scroll viewport
+	nsC.Core.hookQuestieTracker()
+	nsC.Core.clearQuestCache(true)
+	NavigatorForeverMenuFrame._scroll.GetHeight = function() return 180 end
+	WorldMapFrame:Show()
+	WorldMapFrame:SetMapID(1429)
+	runTimers()
+	if not NavigatorForeverMenuFrame:IsShown() then nsC.UI.openMenu("quests") end
+	NavigatorForeverMenuFrame._tabs.quests._OnClick(NavigatorForeverMenuFrame._tabs.quests)
+	NavigatorForeverMenuFrame._subBars.quests._fltActive._OnClick(NavigatorForeverMenuFrame._subBars.quests._fltActive)
+	runTimers()
+
+	local function findRowByQid(qid)
+		for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+			if ch:IsShown() and ch._item and ch._item.quest and ch._item.quest.id == qid then
+				return ch
+			end
+		end
+	end
+
+	-- 1. Clicking our Focus badge on an active row syncs two-way to Questie Tracker & Blizzard SuperTrack!
+	local rFirst = findRowByQid(95001)
+	expect(rFirst ~= nil and rFirst._focusBtn ~= nil and rFirst._focusBtn:IsShown(),
+		"Active quest row exposes a clickable Focus badge button")
+	rFirst._focusBtn._OnClick(rFirst._focusBtn, "LeftButton")
+	runTimers()
+	rFirst = findRowByQid(95001)
+	expect(nsC.Core.getFocusedQuestID() == 95001 and _G.Questie.db.char.TrackerFocus == 95001 and mockSuperQ == 95001,
+		"Clicking Focus badge focuses quest in Core, Questie.db.char.TrackerFocus, and Blizzard C_SuperTrack")
+	expect(toggleNotesLog[#toggleNotesLog] == false and trackerUpdateCount >= 1,
+		"Focusing from panel filters Questie map icons (ToggleQuestNotes(false)) and refreshes QuestieTracker")
+	expect(rFirst ~= nil and rFirst._pinned == true and rFirst._focusEdge:IsShown() == true
+		and rFirst._focusBtn._focused == true and rFirst._right._text == "Odakta",
+		"Focused quest row lights up with golden pin highlight, left accent stripe, lit focus badge, and Odakta tag")
+
+	-- Clicking Focus badge again unfocuses cleanly across Core, Questie, and Blizzard SuperTrack
+	rFirst._focusBtn._OnClick(rFirst._focusBtn, "LeftButton")
+	runTimers()
+	rFirst = findRowByQid(95001)
+	expect(nsC.Core.getFocusedQuestID() == nil and _G.Questie.db.char.TrackerFocus == nil and mockSuperQ == 0
+		and toggleNotesLog[#toggleNotesLog] == true and rFirst._pinned == false and rFirst._focusEdge:IsShown() == false,
+		"Clicking Focus badge a second time unfocuses everywhere and restores Questie map icons")
+
+	-- 2. Questie Tracker Focus -> switches tab back to Quests, switches filter away from Avail, clears blocking search, highlights & scrolls!
+	NavigatorForeverMenuFrame._subBars.quests._fltAvail._OnClick(NavigatorForeverMenuFrame._subBars.quests._fltAvail)
+	NavigatorForeverMenuFrame._searchBox:SetText("nomatch")
+	if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
+		NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
+	end
+	NavigatorForeverMenuFrame._tabs.explore._OnClick(NavigatorForeverMenuFrame._tabs.explore)
+	NavigatorForeverMenuFrame._scroll:SetVerticalScroll(0)
+	runTimers()
+
+	mockTU:FocusQuest(95012) -- 12th active quest, well below the 180px scroll viewport!
+	runTimers()
+	local rDeep = findRowByQid(95012)
+	expect(NavigatorForeverMenuFrame._subBars.quests:IsShown() and rDeep ~= nil and rDeep._pinned == true
+		and rDeep._focusEdge:IsShown() == true and rDeep._focusBtn._focused == true,
+		"Focusing a quest in Questie Tracker switches panel to Quests tab, reveals it past Avail/search filters, and highlights it")
+	expect((NavigatorForeverMenuFrame._scroll._vScroll or 0) > 60,
+		"Panel automatically scrolls down to bring the Questie-focused quest into view (scroll=" .. tostring(NavigatorForeverMenuFrame._scroll._vScroll) .. ")")
+
+	-- 3. Questie Tracker Left-click (ShowQuestLog) -> selects, highlights with cyan accent, and scrolls to that quest!
+	mockTU:UnFocus()
+	runTimers()
+	NavigatorForeverMenuFrame._scroll:SetVerticalScroll(0)
+	mockTU:ShowQuestLog({ Id = 95011 })
+	runTimers()
+	local rSel = findRowByQid(95011)
+	expect(rSel ~= nil and rSel._pinned == true and rSel._focusEdge:IsShown() == true
+		and (NavigatorForeverMenuFrame._scroll._vScroll or 0) > 40,
+		"Clicking a quest in Questie Tracker (ShowQuestLog) highlights and scrolls directly to that quest in our panel")
+
+	-- 4. Blizzard World Map POI click (SUPER_TRACKING_CHANGED) -> highlights and scrolls right to that quest!
+	NavigatorForeverMenuFrame._scroll:SetVerticalScroll(0)
+	mockSuperQ = 95010
+	fire("SUPER_TRACKING_CHANGED")
+	runTimers()
+	local rSt = findRowByQid(95010)
+	expect(nsC.Core.getFocusedQuestID() == 95010 and rSt ~= nil and rSt._pinned == true
+		and rSt._focusBtn._focused == true and (NavigatorForeverMenuFrame._scroll._vScroll or 0) > 20,
+		"Clicking a Blizzard quest POI on the map (SUPER_TRACKING_CHANGED) focuses, highlights, and scrolls to that quest")
+
+	-- 5. Cross-zone Focused Quest pinned row: viewing another map (1415 Eastern Kingdoms) pins focused quest at the top!
+	WorldMapFrame:SetMapID(1415)
+	runTimers()
+	local topRow = nil
+	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+		if ch:IsShown() and ch._item then topRow = ch; break end
+	end
+	expect(topRow ~= nil and topRow._item.kind == "focusedQuest" and topRow._item.quest.id == 95010
+		and topRow._item.sub:find("Odaktaki", 1, true) ~= nil,
+		"When viewing another map, the focused quest stays pinned at the top of the Quests list with its zone")
+	topRow._OnClick(topRow, "LeftButton")
+	runTimers()
+	expect(WorldMapFrame:GetMapID() == 1429 and findRowByQid(95010) ~= nil and findRowByQid(95010)._pinned == true,
+		"Left-clicking the pinned cross-zone focused quest jumps straight to its zone and highlights it")
+
+	-- Cleanly restore mocks
+	nsC.Core.clearQuestFocus()
+	NavigatorForeverMenuFrame._scroll.GetHeight = origScrollGetH
+	mockQuestieMods.QuestieJourney.zoneMap[12] = origMapZone
+	for _, qid in ipairs(extraIds) do mockQuestieMods.QuestieDB.QuestPointers[qid] = nil end
+	mockQuestieMods.TrackerUtils = nil
+	mockQuestieMods.MapIconVisibility = nil
+	mockQuestieMods.QuestieTracker = nil
+	mockQuestieMods.QuestieCombatQueue = nil
+	C_QuestLog.IsOnQuest = origIsOnQuest
+	C_QuestLog.GetTitleForQuestID = origGetTitle
+	C_QuestLog.GetLogIndexForQuestID = origLogIdx
+	C_QuestLog.GetInfo = origLogInfo
+	mockQuestieMods.QuestieDB.IsDoableVerbose = origIsDoable
+	mockQuestieMods.QuestieDB.QueryQuestSingle = origQueryQ
+	mockQuestieMods.QuestieDB.QueryNPCSingle = origQueryNPC
+	_G.C_SuperTrack = origSuperTrack
+	_G.Questie = origQuestie
+	nsC.Core.clearQuestCache(true)
+	WorldMapFrame:SetMapID(1429)
+	runTimers()
+end)();
+
+-- Scenario 19: Questie TrackerMenu 3D Arrow integration + Navigator Forever Camelot Quest Action Menu
+(function()
+	local origChatOpen = _G.ChatFrame_OpenChat
+	local origInGroup = _G.IsInGroup
+	local origPushQuest = _G.QuestLogPushQuest
+	local origIsPushable = C_QuestLog.IsPushableQuest
+	local origSetSelected = C_QuestLog.SetSelectedQuest
+	local origGetSelected = C_QuestLog.GetSelectedQuest
+	local origSetAbandon = C_QuestLog.SetAbandonQuest
+	local origGetAbandonItems = C_QuestLog.GetAbandonQuestItems
+	local origStaticShow = _G.StaticPopup_Show
+	local origStaticHide = _G.StaticPopup_Hide
+	local origCtrl = _G.IsControlKeyDown
+
+	local chatOpened = nil
+	local pushedQuest = nil
+	local abandonSelected = nil
+	local abandonPopup = nil
+	local curSelectedQ = nil
+
+	_G.ChatFrame_OpenChat = function(msg) chatOpened = msg end
+	_G.IsInGroup = function() return true end
+	_G.QuestLogPushQuest = function() pushedQuest = curSelectedQ end
+	C_QuestLog.IsPushableQuest = function(qid) return qid == 1003 end
+	C_QuestLog.SetSelectedQuest = function(qid) curSelectedQ = qid end
+	C_QuestLog.GetSelectedQuest = function() return curSelectedQ end
+	C_QuestLog.SetAbandonQuest = function() abandonSelected = curSelectedQ end
+	C_QuestLog.GetAbandonQuestItems = function() return {} end
+	_G.StaticPopup_Hide = function() end
+	_G.StaticPopup_Show = function(which, text) abandonPopup = { which = which, text = text } end
+
+	local objHarpy = {
+		Description = "0/4 Northspring Harpy slain",
+		Completed = false,
+		spawnList = { [5001] = { Name = "Northspring Harpy", Spawns = { [12] = { { 31.5, 42.0 } } } } },
+	}
+	local objRogue = {
+		Description = "0/4 Northspring Roguefeather slain",
+		Completed = false,
+		spawnList = { [5002] = { Name = "Northspring Roguefeather", Spawns = { [12] = { { 66.2, 71.4 } } } } },
+	}
+	local mockQuestObj = {
+		Id = 1003,
+		Objectives = { objHarpy, objRogue },
+		SpecialObjectives = {},
+	}
+	mockQuestieMods.ActiveQuests = {
+		Get = function(qid)
+			if qid == 1003 then return { quest = mockQuestObj } end
+			return nil
+		end,
+	}
+	mockQuestieMods.DistanceUtils = {
+		GetNearestObjective = function(sl)
+			if type(sl) ~= "table" then return nil end
+			for _, ent in pairs(sl) do
+				for zid, coords in pairs(ent.Spawns or {}) do
+					return coords[1], zid, ent.Name
+				end
+			end
+		end,
+	}
+	local mockTM = {
+		GetMenuForQuest = function(_, quest)
+			return {
+				{ text = "|cFFFFFF00[6] Gold Dust Exchange|r", isTitle = true },
+				{
+					text = "Objectives",
+					menuList = {
+						{ text = objHarpy.Description, menuList = { { text = "Show on Map", func = function() end } } },
+						{ text = objRogue.Description, menuList = { { text = "Show on Map", func = function() end } } },
+					},
+				},
+				{ text = "Focus", func = function() end },
+				{ text = "Cancel", func = function() end },
+			}
+		end,
+	}
+	mockQuestieMods.TrackerMenu = mockTM
+
+	-- 1. Questie Tracker right-click menu gets Navigator Forever: 3D Ok + Panelde Goster + per-objective 3D Ok!
+	nsC.Core.hookQuestieTracker()
+	local qMenu = mockTM:GetMenuForQuest(mockQuestObj)
+	local navEntry, panelEntry, objEntry = nil, nil, nil
+	for _, entry in ipairs(qMenu) do
+		if type(entry.text) == "string" and entry.text:find("3D Ok", 1, true) then navEntry = entry end
+		if type(entry.text) == "string" and entry.text:find("Panelde", 1, true) then panelEntry = entry end
+		if entry.text == "Objectives" then objEntry = entry end
+	end
+	expect(navEntry ~= nil and panelEntry ~= nil and objEntry ~= nil,
+		"Questie Tracker menu receives Navigator Forever: 3D Ok and Panelde Goster entries")
+	local rogueSub = objEntry.menuList[2]
+	expect(rogueSub ~= nil and rogueSub.menuList[1] ~= nil and rogueSub.menuList[1].text:find("3D Ok", 1, true) ~= nil,
+		"Each Questie Objectives submenu prepends Navigator Forever: 3D Ok")
+	rogueSub.menuList[1].func()
+	expect(nsC.activeTarget ~= nil and nsC.activeTarget.mapID == 1429
+		and math.abs(nsC.activeTarget.nx - 0.662) < 0.002 and math.abs(nsC.activeTarget.ny - 0.714) < 0.002
+		and nsC.activeTarget.label:find("Roguefeather", 1, true) ~= nil,
+		"Clicking per-objective Navigator Forever: 3D Ok points 3D arrow directly to that specific objective's mob")
+
+	-- Clicking Panelde Goster switches to Elwynn and opens/highlights quest 1003 in our panel
+	WorldMapFrame:SetMapID(1415)
+	runTimers()
+	panelEntry.func()
+	runTimers()
+	expect(WorldMapFrame:GetMapID() == 1429 and NavigatorForeverMenuFrame:IsShown(),
+		"Clicking Panelde Goster in Questie Tracker menu jumps to quest zone and opens Navigator Forever panel")
+
+	-- 2. Navigator Forever's own Camelot Quest Action Menu on our panel rows (via ... button and Ctrl+Right-click)
+	NavigatorForeverMenuFrame._tabs.quests._OnClick(NavigatorForeverMenuFrame._tabs.quests)
+	NavigatorForeverMenuFrame._subBars.quests._fltAll._OnClick(NavigatorForeverMenuFrame._subBars.quests._fltAll)
+	runTimers()
+	local row1003, rowAvail = nil, nil
+	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+		if ch:IsShown() and ch._item and ch._item.kind == "quest" then
+			if ch._item.quest.id == 1003 then row1003 = ch
+			elseif ch._item.quest.status == "available" and not rowAvail then rowAvail = ch end
+		end
+	end
+	expect(row1003 ~= nil and row1003._menuBtn ~= nil, "Active quest row has hover '...' Quest Action Menu button")
+	row1003._OnEnter(row1003)
+	expect(row1003._menuBtn:IsShown() == true, "Hovering quest row reveals the '...' action menu button")
+	row1003._menuBtn._OnClick(row1003._menuBtn, "LeftButton")
+
+	local ctxMenu = _G.NavigatorForeverQuestMenu
+	expect(ctxMenu ~= nil and ctxMenu:IsShown() == true, "Clicking '...' opens Navigator Forever's Camelot Quest Action Menu")
+	local function findCtxBtn(key)
+		for _, b in ipairs(ctxMenu._rows or {}) do
+			if b:IsShown() and b._entryKey == key then return b end
+		end
+	end
+	local objBtn1 = findCtxBtn("obj_1")
+	local focusBtn = findCtxBtn("focus")
+	local linkBtn = findCtxBtn("link")
+	local shareBtn = findCtxBtn("share")
+	local abandonBtn = findCtxBtn("abandon")
+	expect(objBtn1 ~= nil and focusBtn ~= nil and linkBtn ~= nil and shareBtn ~= nil and abandonBtn ~= nil,
+		"Active quest action menu shows per-objective 3D arrow, Focus, Link to Chat, Share Quest, and Abandon Quest")
+
+	-- Click per-objective entry in our own menu -> points 3D arrow straight to Harpy (31.5, 42.0) and closes menu
+	objBtn1._OnClick(objBtn1, "LeftButton")
+	expect(not ctxMenu:IsShown() and nsC.activeTarget ~= nil
+		and math.abs(nsC.activeTarget.nx - 0.315) < 0.002 and math.abs(nsC.activeTarget.ny - 0.420) < 0.002,
+		"Clicking an objective inside Navigator Forever's Quest Menu sets 3D arrow to that objective and closes menu")
+
+	-- Ctrl+Right-click on the quest row also opens the Camelot Quest Action Menu
+	_G.IsControlKeyDown = function() return true end
+	row1003._OnClick(row1003, "RightButton")
+	_G.IsControlKeyDown = origCtrl
+	expect(ctxMenu:IsShown() == true, "Ctrl+Right-clicking a quest row opens the Quest Action Menu")
+
+	-- Test Link to Chat, Share Quest, and Abandon Quest (Blizzard confirmation popup)
+	findCtxBtn("link")._OnClick(findCtxBtn("link"), "LeftButton")
+	expect(type(chatOpened) == "string" and chatOpened:find("Gold Dust Exchange", 1, true) ~= nil,
+		"Link Quest to Chat opens chat with the quest link")
+
+	row1003._menuBtn._OnClick(row1003._menuBtn, "LeftButton")
+	findCtxBtn("share")._OnClick(findCtxBtn("share"), "LeftButton")
+	expect(pushedQuest == 1003, "Share Quest selects and pushes the pushable quest to group")
+
+	row1003._menuBtn._OnClick(row1003._menuBtn, "LeftButton")
+	findCtxBtn("abandon")._OnClick(findCtxBtn("abandon"), "LeftButton")
+	expect(abandonSelected == 1003 and abandonPopup ~= nil and abandonPopup.which == "ABANDON_QUEST",
+		"Abandon Quest opens Blizzard's native ABANDON_QUEST confirmation popup")
+
+	-- Available quest row menu offers Quest Giver 3D arrow + Open Details, without Abandon/Share
+	if rowAvail then
+		rowAvail._menuBtn._OnClick(rowAvail._menuBtn, "LeftButton")
+		expect(ctxMenu:IsShown() and findCtxBtn("nav") ~= nil and findCtxBtn("details") ~= nil
+			and findCtxBtn("abandon") == nil and findCtxBtn("share") == nil,
+			"Available quest action menu offers Quest Giver 3D arrow & Details without Abandon/Share")
+		findCtxBtn("cancel")._OnClick(findCtxBtn("cancel"), "LeftButton")
+		expect(not ctxMenu:IsShown(), "Cancel closes the Quest Action Menu cleanly")
+	end
+
+	-- Restore mocks
+	mockQuestieMods.ActiveQuests = nil
+	mockQuestieMods.DistanceUtils = nil
+	mockQuestieMods.TrackerMenu = nil
+	_G.ChatFrame_OpenChat = origChatOpen
+	_G.IsInGroup = origInGroup
+	_G.QuestLogPushQuest = origPushQuest
+	C_QuestLog.IsPushableQuest = origIsPushable
+	C_QuestLog.SetSelectedQuest = origSetSelected
+	C_QuestLog.GetSelectedQuest = origGetSelected
+	C_QuestLog.SetAbandonQuest = origSetAbandon
+	C_QuestLog.GetAbandonQuestItems = origGetAbandonItems
+	_G.StaticPopup_Show = origStaticShow
+	_G.StaticPopup_Hide = origStaticHide
+	_G.IsControlKeyDown = origCtrl
+end)();
+
+-- Scenario 20: Zero-freeze World Map performance (lightweight zone counts, progressive continent load, exploration cache, smart QUEST_LOG_UPDATE)
+(function()
+	local origQueryQ = mockQuestieMods.QuestieDB.QueryQuestSingle
+	local origExploredFn = C_MapExplorationInfo.GetExploredMapTextures
+	local origSummaryFn = nsC.Core.getZoneQuestSummary
+
+	-- 1. Lightweight Core.getZoneQuestCounts skips name/level/chain/reward unpacks while matching totals!
+	nsC.Core.clearQuestCache(true)
+	local heavyFields = 0
+	mockQuestieMods.QuestieDB.QueryQuestSingle = function(qid, field)
+		if field == "name" or field == "questLevel" or field == "nextQuestInChain" or field == "rewardMoney" or field == "preQuestSingle" then
+			heavyFields = heavyFields + 1
+		end
+		return origQueryQ(qid, field)
+	end
+	local cnt = nsC.Core.getZoneQuestCounts(1429)
+	expect(cnt ~= nil and cnt.total > 0 and heavyFields == 0,
+		"Core.getZoneQuestCounts computes zone totals with zero name/level/chain/reward DB unpacks (heavy=" .. tostring(heavyFields) .. ")")
+	local full = nsC.Core.getZoneQuestSummary(1429)
+	expect(full ~= nil and full.completed == cnt.completed and full.total == cnt.total and full.remaining == cnt.remaining and full.percent == cnt.percent,
+		"Core.getZoneQuestCounts totals match full Core.getZoneQuestSummary exactly")
+	mockQuestieMods.QuestieDB.QueryQuestSingle = origQueryQ
+
+	-- 2. Exploration & Azeroth world summary caching (0 extra GetExploredMapTextures calls on repeat reads!)
+	nsC.Core.clearExploreCache()
+	local expCalls = 0
+	C_MapExplorationInfo.GetExploredMapTextures = function(mid)
+		expCalls = expCalls + 1
+		return origExploredFn(mid)
+	end
+	local ws1 = nsC.Core.getWorldSummary()
+	local firstCalls = expCalls
+	local ws2 = nsC.Core.getWorldSummary()
+	local za2 = nsC.Core.getZoneAnalysis(1429)
+	expect(ws1 ~= nil and ws2 == ws1 and za2 ~= nil and firstCalls > 20 and expCalls == firstCalls,
+		"Core.getWorldSummary & Core.getZoneAnalysis return cached data with zero extra C_MapExplorationInfo calls")
+	fire("MAP_EXPLORATION_UPDATED")
+	local ws3 = nsC.Core.getWorldSummary()
+	expect(ws3 ~= nil and expCalls > firstCalls, "MAP_EXPLORATION_UPDATED invalidates exploration cache cleanly")
+	C_MapExplorationInfo.GetExploredMapTextures = origExploredFn
+
+	-- 3. Unchanged QUEST_LOG_UPDATE keeps zone quest caches warm; QUEST_TURNED_IN invalidates cleanly (and does NOT rebuild while map is closed)!
+	local origGetInfo = C_QuestLog.GetInfo
+	local origNumEntries = C_QuestLog.GetNumQuestLogEntries
+	C_QuestLog.GetNumQuestLogEntries = function() return 2, 2 end
+	C_QuestLog.GetInfo = function(idx)
+		if idx == 1 then return { questID = 1003, title = "Gold Dust Exchange", level = 7, isHeader = false } end
+		if idx == 2 then return { questID = 1102, title = "Key Ingredients", level = 41, isHeader = false } end
+	end
+	WorldMapFrame:Hide()
+	fire("QUEST_LOG_UPDATE")
+	runTimers()
+	nsC.Core.getZoneQuestCounts(1429)
+	fire("QUEST_LOG_UPDATE")
+	runTimers()
+	local _, hitAfterNoop = nsC.Core.peekZoneQuestCounts(1429)
+	expect(hitAfterNoop == true, "No-op QUEST_LOG_UPDATE preserves cached zone quest counts instead of wiping all 44 zones")
+	fire("QUEST_TURNED_IN")
+	runTimers()
+	local _, hitAfterTurnIn = nsC.Core.peekZoneQuestCounts(1429)
+	expect(hitAfterTurnIn == false, "QUEST_TURNED_IN invalidates cached zone quest counts cleanly without rebuilding while World Map is closed")
+	C_QuestLog.GetInfo = origGetInfo
+	C_QuestLog.GetNumQuestLogEntries = origNumEntries
+
+	-- 4. Continent map (Eastern Kingdoms 1415) loads progressively via getZoneQuestCounts without calling full getZoneQuestSummary!
+	nsC.Core.clearQuestCache(true)
+	local fullSummaryCalls = 0
+	nsC.Core.getZoneQuestSummary = function(mid)
+		fullSummaryCalls = fullSummaryCalls + 1
+		return origSummaryFn(mid)
+	end
+	WorldMapFrame:SetMapID(1415)
+	WorldMapFrame:Show()
+	runTimers(10)
+	local foundElwynnZone = false
+	local shownDbg = {}
+	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+		if ch:IsShown() and ch._item then
+			shownDbg[#shownDbg + 1] = tostring(ch._item.kind) .. ":" .. tostring(ch._item.zoneID or ch._item.plainName) .. "=" .. tostring(ch._item.right)
+			if ch._item.kind == "zone" and ch._item.zoneID == 1429 and ch._item.right ~= "..." then
+				foundElwynnZone = true
+			end
+		end
+	end
+	expect(fullSummaryCalls == 0 and foundElwynnZone == true,
+		"Continent map (Eastern Kingdoms) populates zone progress via progressive getZoneQuestCounts with zero full getZoneQuestSummary calls (full=" .. tostring(fullSummaryCalls) .. ", menu=" .. tostring(NavigatorForeverMenuFrame:IsShown()) .. ", rows=" .. table.concat(shownDbg, ";") .. ")")
+
+	nsC.Core.getZoneQuestSummary = origSummaryFn
+	WorldMapFrame:SetMapID(1429)
+	runTimers()
+
+	-- 5. A discovery while the player stands on a city or cave map clears the zone maps too (never a stale zone count)
+	nsC.Core.getZoneAnalysis(1429)
+	local zoneCalls = 0
+	C_MapExplorationInfo.GetExploredMapTextures = function(mid)
+		if mid == 1429 then zoneCalls = zoneCalls + 1 end
+		return origExploredFn(mid)
+	end
+	local prevPlayerMap = playerMapID
+	playerMapID = 1453
+	fire("MAP_EXPLORATION_UPDATED")
+	playerMapID = prevPlayerMap
+	nsC.Core.getZoneAnalysis(1429)
+	expect(zoneCalls > 0, "MAP_EXPLORATION_UPDATED on a city or cave map also clears its zone's exploration cache")
+	C_MapExplorationInfo.GetExploredMapTextures = origExploredFn
+	runTimers()
+
+	-- 6. Zooming calls OnCanvasScaleChanged on every frame: only the map pins are redrawn (once a frame), not the panel
+	local specialCalls, analysisCalls = 0, 0
+	local origSpecial, origAnalysis = nsC.Core.getSpecialQuestGroups, nsC.Core.getZoneAnalysis
+	nsC.Core.getSpecialQuestGroups = function(...) specialCalls = specialCalls + 1; return origSpecial(...) end
+	nsC.Core.getZoneAnalysis = function(...) analysisCalls = analysisCalls + 1; return origAnalysis(...) end
+	WorldMapFrame:OnCanvasScaleChanged()
+	WorldMapFrame:OnCanvasScaleChanged()
+	WorldMapFrame:OnCanvasScaleChanged()
+	runTimers()
+	local zoomPins, zoomPanel = analysisCalls, specialCalls
+	nsC.UI.scheduleRefresh()
+	runTimers()
+	expect(NavigatorForeverMenuFrame:IsShown() and zoomPins == 1 and zoomPanel == 0 and specialCalls > 0,
+		"Zooming the map redraws only the map pins, once a frame, not the panel (pins=" .. tostring(zoomPins)
+		.. ", panel=" .. tostring(zoomPanel) .. ", full refresh panel=" .. tostring(specialCalls) .. ")")
+	nsC.Core.getSpecialQuestGroups, nsC.Core.getZoneAnalysis = origSpecial, origAnalysis
 end)()
 
 print("SIM DONE")

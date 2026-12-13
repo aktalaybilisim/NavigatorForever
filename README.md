@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Version 0.3.8 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
+Version 0.3.9 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
 
 Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that name, so from 0.3.0 the folder is `NavigatorForever` and the command is `/nf`.
 
@@ -32,10 +32,17 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 - **Search & `Hide low-level quests`:** search by name, prerequisite or level; the tick box hides gray quests using WoW's own cutoff (`GetQuestGreenRange()`), never hides quests in your Quest Log, and shows how many it hid.
 - **In-panel Quest Details** for quests you haven't picked up: level and minimum level, prerequisite status, a short quest summary, rewards (XP, money, reputation), quest giver and turn-in NPC with coordinates, and the quest chain (`Pre:` / `Next:` lines marked `Done`, `Active` or `Missing`; click one to open it, `< Back` to return).
 - **One-click navigation:** `Start Navigation`, `Guide to Starter` (when the chain's first quest is still missing) and `Guide to Turn-in` point the 3D Navigation Arrow straight at the NPC.
+- **Two-way Quest Focus, Questie Tracker menu & Camelot Quest Action Menu:**
+  - Click the circular focus badge on any active quest row (or `Shift+Left-click`) to focus/unfocus in two-way sync with **Questie Tracker** and WoW's Super Tracking. Selecting or focusing a quest from Questie Tracker automatically switches to `Quests`, clears blocking search text, expands any collapsed category holding it, highlights it, and scrolls straight to it. On other zones or continent maps, your focused quest stays pinned at the top (`Focused quest | <Zone>`).
+  - Right-clicking any quest in **Questie Tracker** adds `Navigator Forever: 3D Arrow`, `Navigator Forever: Show in Panel`, and per-objective `Navigator Forever: 3D Arrow` inside `Objectives >`.
+  - Hover any quest row and click `...` (or `Ctrl+Right-click`) to open a taint-free **Camelot Quest Action Menu** with per-objective 3D Arrow shortcuts, Focus/Unfocus, Show on Map, Open in Quest Log, Link Quest to Chat, Share Quest, and Abandon Quest (with Blizzard's confirmation popup).
+- **Zero-freeze World & Continent Map performance:** lightweight cached zone quest counts, progressive time-budgeted continent list loading, Quest-Log-first special category scans, and smart `QUEST_LOG_UPDATE` cache preservation keep opening the World Map and switching between continents instantaneous.
 - **Smart clicks:**
   - **Left-click an active quest** → Blizzard's own Quest Details (`< Back` returns to Navigator Forever's list with filter and scroll kept).
   - **Left-click any other quest** → Navigator Forever's in-panel Quest Details.
   - **Right-click any quest row** → points the 3D compass at the quest giver (or the chain starter if the quest is locked).
+  - **Focus badge / `Shift+Left-click` (active quest)** → toggles two-way Quest Focus with Questie Tracker.
+  - **`...` button / `Ctrl+Right-click` (any quest row)** → opens the Camelot Quest Action Menu (per-objective 3D arrow, Focus, Link, Share, Abandon).
 - **`3D Navigate` button** next to `< Back` on Blizzard's Quest Details page (and on Classic Era's `QuestLogFrame`) that points the compass at the selected quest's objective or turn-in NPC.
 
 <p align="center"><img src="media/shot_quests.png" alt="Quests tab: zone header, filters with counts and the Zone Info Plaque"></p>
@@ -114,8 +121,9 @@ Everything above can be switched on or off in the **Settings** tab (gear button 
 | **Top `Quests: 40/40` box** | Left-click (or `Esc`) | Switch cleanly to Blizzard's native Quest Log |
 | **Blizzard `[<?]` / `[>?]`** | Click | Collapses / expands both Quest Log & Navigator Forever in lockstep |
 | **Navigator Forever map button** | Left-click / Shift+Click | Switch between Navigator Forever and Blizzard's original Quest Log / Guide to nearest discovery point |
-| **Quest row (Active)** | Left-click / Right-click | Open Blizzard Quest Details (`< Back` returns here) / Set 3D Arrow |
-| **Quest row (Available/Locked)** | Left-click / Right-click | Open native in-panel Quest Details / Set 3D Arrow to Giver or Chain Starter |
+| **Quest row (Active)** | Left-click / Right-click / Badge (`Shift+Click`) / `...` (`Ctrl+Right-click`) | Open Blizzard Quest Details / Set 3D Arrow / Toggle Quest Focus / Open Camelot Quest Action Menu |
+| **Quest row (Available/Locked)** | Left-click / Right-click / `...` (`Ctrl+Right-click`) | Open native in-panel Quest Details / Set 3D Arrow to Giver or Starter / Open Camelot Quest Action Menu |
+| **Questie Tracker quest** | Right-click | `Navigator Forever: 3D Arrow`, `Show in Panel`, and per-objective `3D Arrow` under `Objectives >` |
 | **World Map quest / Questie icon / blob / POI** | Right-click (or Shift-click) | Point 3D Navigation Arrow without zooming out (empty map right-click still zooms out) |
 | **Discovery pin (World Map)** | Left-click / Shift+Click | Set or clear 3D arrow / Guide to nearest unexplored point |
 | **Profession / Dungeon / Flight pin** | Left-click | Point 3D Navigation Arrow |
@@ -150,7 +158,7 @@ Everything above can be switched on or off in the **Settings** tab (gear button 
 
 ## Installation
 
-1. Download the latest `NavigatorForever-0.3.5.zip` release (or install via CurseForge).
+1. Download the latest `NavigatorForever-0.3.9.zip` release (or install via CurseForge).
 2. Extract the `NavigatorForever` folder into your client's `Interface\AddOns\` directory:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`
@@ -173,7 +181,7 @@ npm install   # first time only
 npm test
 npm run globals
 
-# Package CurseForge / GitHub release zip (.release/NavigatorForever-0.3.5.zip)
+# Package CurseForge / GitHub release zip (.release/NavigatorForever-0.3.9.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 

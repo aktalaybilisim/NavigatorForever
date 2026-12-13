@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Sürüm 0.3.8 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.3.9 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 0.2.3'e kadar adı **Map Forever** idi. CurseForge'da bu adı başka bir eklenti kullandığı için 0.3.0'dan itibaren klasör `NavigatorForever`, komut `/nf`.
 
@@ -32,10 +32,17 @@ Sürüm 0.3.8 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 - **Arama ve `Düşük seviye görevleri gizle`:** ada, ön göreve veya seviyeye göre arama; kutucuk gri görevleri WoW'un kendi eşiğiyle (`GetQuestGreenRange()`) gizler, Görev Günlüğündeki görevleri asla gizlemez ve kaç görev gizlediğini gösterir.
 - **Panel İçi Görev Detayı** (alınmamış görevler için): seviye ve en düşük seviye, ön görev durumu, kısa görev özeti, ödüller (XP, para, itibar), görev veren ve teslim NPC'si koordinatıyla ve görev zinciri (`Ön:` / `Sonraki:` satırları `Tamam`, `Aktif` veya `Eksik` olarak işaretli; tıklayınca o görev açılır, `< Back` ile geri dönülür).
 - **Tek tıkla navigasyon:** `Navigasyon Başlat`, `Zincir Başına Git` (zincirin ilk görevi eksikse) ve `Teslime Git` ekranın üstündeki 3D navigasyon okunu doğrudan NPC'ye çevirir.
+- **Çift yönlü Görev Odaklama, Questie Tracker menüsü ve Camelot Görev İşlem Menüsü:**
+  - Aktif görev satırlarındaki dairesel odak rozetine tıklayarak (veya `Shift+Sol Tık` ile) **Questie Tracker** ve WoW Super Tracking ile çift yönlü odak açıp kapatabilirsin. Questie Tracker'dan bir göreve odaklandığında veya seçtiğinde panel otomatik `Görevler` sekmesine geçer, engelleyen aramayı temizler, kapalı kategoriyi açar, görevi vurgular ve doğrudan o satıra kaydırır. Başka bölge veya kıta haritasındayken odaktaki görev en üstte sabit kart (`Odaktaki görev | <Bölge>`) olarak görünür.
+  - **Questie Tracker** üzerinde bir göreve sağ tıklayınca menüye `Navigator Forever: 3D Ok`, `Navigator Forever: Panelde Göster` ve `Objectives >` altında her hedef için `Navigator Forever: 3D Ok` eklenir.
+  - Herhangi bir görev satırının üzerine gelince beliren `...` düğmesine tıklayarak (veya `Ctrl+Sağ Tık` ile) taint-free **Camelot Görev İşlem Menüsü** açılır: hedef bazlı 3D Ok kısayolları, Odakla/Odağı Kaldır, Haritada Göster, Görev Günlüğünde Aç, Sohbete Bağla, Görevi Paylaş ve Görevi Bırak (Blizzard'ın onay penceresiyle).
+- **Dünya ve Kıta Haritasında donmasız performans:** Hafif önbellekli bölge görev sayaçları, kare başına süre bütçeli kademeli kıta listesi yüklemesi, Görev Günlüğü öncelikli kategori taraması ve akıllı `QUEST_LOG_UPDATE` önbellek koruması sayesinde Dünya Haritasını açmak ve kıtalar arası geçmek anında ve akıcı çalışır.
 - **Akıllı Tıklama:**
   - **Aktif göreve sol tık** → Blizzard Görev Detayları açılır (Blizzard'ın `< Back` butonuna basınca filtre ve kaydırma korunarak doğrudan Navigator Forever'a döner).
   - **Diğer görevlere sol tık** → Navigator Forever'ın panel içi Görev Detayı açılır.
   - **Herhangi bir görev satırına sağ tık** → 3D pusulayı doğrudan görev verene (görev kilitliyse zincir başlangıcına) yönlendirir.
+  - **Odak rozeti / `Shift+Sol Tık` (aktif görev)** → Questie Tracker ile çift yönlü görev odağını açar/kapatır.
+  - **`...` düğmesi / `Ctrl+Sağ Tık` (herhangi bir görev)** → Camelot Görev İşlem Menüsünü açar (hedef bazlı 3D ok, Odak, Sohbete Bağla, Paylaş, Bırak).
 - **Blizzard Görev Detay Sayfasında `3D Navigasyon` Butonu:** `< Back` butonunun yanında yer alır (Classic Era'da `QuestLogFrame` üzerinde); açık olan görevin canlı hedefine veya teslim NPC'sine tek tıkla 3D ok ve pin koyar.
 
 <p align="center"><img src="media/shot_quests.png" alt="Görevler sekmesi: bölge başlığı, sayılı filtreler ve Bölge Bilgi Çubuğu"></p>
@@ -106,8 +113,9 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 | **Üst `Görev: 40/40` kutusu** | Sol tık (veya `Esc`) | Blizzard'ın kendi Görev Günlüğüne geçiş yapar |
 | **Blizzard `[<?]` / `[>?]`** | Tıkla | Görev Günlüğü ve Navigator Forever panelini birlikte gizler/açar |
 | **Navigator Forever harita butonu** | Sol tık / Shift+Tık | Navigator Forever ile Blizzard'ın orijinal Görev Günlüğü arasında geçiş / En yakın keşif noktasına yönlendir |
-| **Aktif görev satırı** | Sol tık / Sağ tık | Blizzard Görev Detayı (`< Back` geri döner) / 3D ok koy |
-| **Alınabilir / Ön görev satırı** | Sol tık / Sağ tık | Panel içi Görev Detayı / Görev verene veya zincir başına 3D ok |
+| **Aktif görev satırı** | Sol tık / Sağ tık / Rozet (`Shift+Tık`) / `...` (`Ctrl+Sağ Tık`) | Blizzard Görev Detayı / 3D ok koy / Görev Odağını aç-kapat / Camelot Görev Menüsü |
+| **Alınabilir / Ön görev satırı** | Sol tık / Sağ tık / `...` (`Ctrl+Sağ Tık`) | Panel içi Görev Detayı / Görev veren veya zincir başına 3D ok / Camelot Görev Menüsü |
+| **Questie Tracker görevi** | Sağ tık | `Navigator Forever: 3D Ok`, `Panelde Göster` ve `Objectives >` altında hedef bazlı `3D Ok` |
 | **Haritada görev / Questie ikonu / mavi alan / POI** | Sağ tık (veya Shift+Tık) | Bölgeden çıkmadan 3D ok koy (boş haritada sağ tık yine uzaklaştırır) |
 | **Keşif pini (Dünya Haritası)** | Sol tık / Shift+Tık | 3D ok koy veya kaldır / En yakın keşif noktasına yönlendir |
 | **Meslek / Zindan / Uçuş pini** | Sol tık | 3D ok koy |
@@ -145,7 +153,7 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 
 ## Kurulum
 
-1. Güncel `NavigatorForever-0.3.5.zip` dosyasını indir (veya CurseForge üzerinden kur).
+1. Güncel `NavigatorForever-0.3.9.zip` dosyasını indir (veya CurseForge üzerinden kur).
 2. `NavigatorForever` klasörünü oyun dizinindeki `Interface\AddOns\` içine çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`
