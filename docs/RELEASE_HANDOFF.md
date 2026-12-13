@@ -99,7 +99,7 @@ Use the `## 0.3.8` section of `CHANGELOG.md` verbatim (both the English half and
 awk '/^## 0.3.8/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.8.md
 ```
 
-For `0.3.7` the file was uploaded on 2026-12-13 (Uploading, then moderator review) and the CurseForge Description tab was updated from `docs/curseforge.md` (timed quests count down, and quest timers in a small movable window with the map closed, in English and Turkish); 0.3.0 to 0.3.6 are approved there. The project's Donation Method is BuyMeACoffee, user `plusworks` (General tab).
+For `0.3.8` the file was uploaded on 2026-12-13 (Uploading, then moderator review) and the CurseForge Description tab was updated from `docs/curseforge.md` (the timer example now reads `Time Left: 34:30` / `Kalan Süre: 34:30`); 0.3.0 to 0.3.7 are approved there. The project's Donation Method is BuyMeACoffee, user `plusworks` (General tab).
 
 ---
 
