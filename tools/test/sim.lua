@@ -2810,6 +2810,215 @@ end)();
 		"Zooming the map redraws only the map pins, once a frame, not the panel (pins=" .. tostring(zoomPins)
 		.. ", panel=" .. tostring(zoomPanel) .. ", full refresh panel=" .. tostring(specialCalls) .. ")")
 	nsC.Core.getSpecialQuestGroups, nsC.Core.getZoneAnalysis = origSpecial, origAnalysis
+end)();
+
+-- Scenario 25: Inside a dungeon (Maraudon) where WoW has no UiMap and WorldMapFrame opens on Azeroth (947)
+(function()
+	local origIsInInst, origGetInstInfo, origGetRealZone = IsInInstance, GetInstanceInfo, GetRealZoneText
+	local origBestMap = C_Map.GetBestMapForUnit
+	local origGetInfo = C_QuestLog.GetInfo
+	local origNumEntries = C_QuestLog.GetNumQuestLogEntries
+	local origIsOnQuest = C_QuestLog.IsOnQuest
+	local origQueryQ = mockQuestieMods.QuestieDB.QueryQuestSingle
+	local origQueryN = mockQuestieMods.QuestieDB.QueryNPCSingle
+	local origDoable = mockQuestieMods.QuestieDB.IsDoableVerbose
+	local origUiMapByArea = mockQuestieMods.ZoneDB.GetUiMapIdByAreaId
+	local origInstMap = mockQuestieMods.ZoneDB.instanceIdToAreaId
+	local origMapInfo = C_Map.GetMapInfo
+
+	local nsD = newSession({ lang = "tr" })
+	nsD.UI.openMenu("quests")
+	local m = NavigatorForeverMenuFrame
+
+	mockQuestieDungeons[2100] = { "Maraudon", { 10000 }, 405, { { 405, 29.1, 62.5 } } }
+	mockQuestieMods.ZoneDB.instanceIdToAreaId = { [349] = 2100 }
+	mockQuestieMods.ZoneDB.GetUiMapIdByAreaId = function(self, aid)
+		if aid == 405 then return 1443 end
+		return origUiMapByArea(self, aid)
+	end
+	mockQuestieMods.QuestieJourney.zoneMap[2100] = { [7041] = true, [7044] = true, [7065] = true }
+	mockQuestieMods.QuestieJourney.zoneMap[10000] = { [7046] = true }
+	for _, qid in ipairs({ 7041, 7044, 7046, 7065, 7099, 7100 }) do
+		mockQuestieMods.QuestieDB.QuestPointers[qid] = 1
+	end
+	C_Map.GetMapInfo = function(mid)
+		if mid == 947 then return { mapID = 947, name = "Azeroth", parentMapID = 0 } end
+		if mid == 1443 then return { mapID = 1443, name = "Desolace", parentMapID = 1414 } end
+		if mid == 1430 then return { mapID = 1430, name = "Deadwind Pass", parentMapID = 1415 } end
+		return origMapInfo(mid)
+	end
+	mockQuestieMods.QuestieDB.QueryQuestSingle = function(id, field)
+		local names = {
+			[7041] = "Vyletongue Corruption",
+			[7044] = "Legends of Maraudon",
+			[7046] = "The Scepter of Celebras",
+			[7065] = "Corruption of Earth and Seed",
+			[7100] = "Cross-Zone Maraudon Boss",
+		}
+		local lvls = { [7041] = 47, [7044] = 49, [7046] = 49, [7065] = 51, [7100] = 50 }
+		if names[id] then
+			if field == "name" then return names[id] end
+			if field == "questLevel" then return lvls[id] end
+			if field == "zoneOrSort" then return (id == 7100) and 405 or 2100 end
+			if field == "objectives" and id == 7100 then return { { { 12201 } } } end -- Princess Theradras in Maraudon
+			return nil
+		end
+		return origQueryQ(id, field)
+	end
+	mockQuestieMods.QuestieDB.QueryNPCSingle = function(id, field)
+		if id == 12201 and field == "spawns" then return { [2100] = { { -1, -1 } } } end
+		return origQueryN(id, field)
+	end
+	mockQuestieMods.QuestieDB.IsDoableVerbose = function(id, ...)
+		if id == 7041 or id == 7046 then return false, nil, 2 end -- active
+		if id == 7044 then return true, nil, 0 end -- available
+		if id == 7065 then return false, nil, 1 end -- completed
+		return origDoable(id, ...)
+	end
+
+	local activeInMara = { [7041] = true, [7046] = true, [7099] = true, [7100] = true }
+	C_QuestLog.IsOnQuest = function(qid)
+		if activeInMara[qid] then return true end
+		return origIsOnQuest(qid)
+	end
+	C_QuestLog.GetNumQuestLogEntries = function() return 6, 4 end
+	C_QuestLog.GetInfo = function(idx)
+		if idx == 1 then return { title = "Maraudon", isHeader = true } end
+		if idx == 2 then return { questID = 7041, title = "Vyletongue Corruption", level = 47, isHeader = false } end
+		if idx == 3 then return { questID = 7046, title = "The Scepter of Celebras", level = 49, isHeader = false } end
+		if idx == 4 then return { questID = 7099, title = "Forever Custom Maraudon Quest", level = 48, isHeader = false } end
+		if idx == 5 then return { title = "Desolace", isHeader = true } end
+		if idx == 6 then return { questID = 7100, title = "Cross-Zone Maraudon Boss", level = 50, isHeader = false } end
+	end
+
+	local inDungeon = true
+	IsInInstance = function()
+		if inDungeon then return true, "party" end
+		return false, "none"
+	end
+	GetInstanceInfo = function()
+		if inDungeon then return "Maraudon", "party", 1, "Normal", 5, false, false, 349 end
+		return "Kalimdor", "none", 0, "", 0, false, false, 1
+	end
+	GetRealZoneText = function() return inDungeon and "Maraudon" or "Desolace" end
+	C_Map.GetBestMapForUnit = function(u)
+		if inDungeon then return nil end
+		return origBestMap(u)
+	end
+
+	nsD.Core.clearQuestCache(true)
+	WorldMapFrame:Hide()
+	WorldMapFrame:SetMapID(947) -- Azeroth (default map Blizzard opens inside a dungeon)
+	WorldMapFrame:Show()
+	runTimers(5)
+
+	local instInfo = nsD.Core.getCurrentInstanceInfo()
+	expect(instInfo ~= nil and instInfo.name == "Maraudon" and instInfo.entranceMapID == 1443
+		and instInfo.minLvl == 46 and instInfo.maxLvl == 55,
+		"Core.getCurrentInstanceInfo resolves Maraudon (areaIds, Desolace entrance 1443, Lv 46-55)")
+
+	expect(m:IsShown() and m._zoneTitle:GetText() == "Maraudon",
+		"Inside Maraudon on World map (947), panel title switches to Maraudon instead of Azeroth")
+	expect(m._zoneLevel:GetText() == "Lv 46-55",
+		"Inside Maraudon, panel header displays dungeon level range Lv 46-55")
+	expect((m._metaLine:GetText() or ""):find("Desolace", 1, true) ~= nil and (m._metaLine:GetText() or ""):find("1/6", 1, true) ~= nil,
+		"Inside Maraudon, meta line shows dungeon quest progress (1/6) and entrance zone (Desolace)")
+
+	local visibleIds, hasDupDungeonHeader = {}, false
+	for _, ch in ipairs(m._listHolder._children) do
+		if ch:IsShown() and ch._item then
+			if ch._item.kind == "dungeonHeader" then hasDupDungeonHeader = true end
+			if ch._item.kind == "quest" and ch._item.quest then
+				visibleIds[ch._item.quest.id] = ch._item.mapID
+			end
+		end
+	end
+	expect(visibleIds[7041] == 1443 and visibleIds[7046] == 1443 and visibleIds[7099] == 1443 and visibleIds[7100] == 1443,
+		"Inside Maraudon, active quests from primary area, alt area, custom Quest Log entry, and cross-zone dungeon boss all show up immediately")
+	expect(not hasDupDungeonHeader,
+		"Single-dungeon view omits redundant dungeonHeader row below the Maraudon title")
+	expect(visibleIds[7044] == nil,
+		"Default auto-filter starts on Active quests inside Maraudon (available 7044 is in Avail/All)")
+
+	-- Clicking 'Alinabilir' (Available) reveals available Maraudon quests
+	local fltAvail = m._subBars.quests._fltAvail
+	fltAvail._OnClick(fltAvail, "LeftButton")
+	runTimers()
+	local sawAvail = false
+	for _, ch in ipairs(m._listHolder._children) do
+		if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest and ch._item.quest.id == 7044 then
+			sawAvail = true
+		end
+	end
+	expect(sawAvail, "Switching to Available filter inside Maraudon shows available Maraudon quest (7044)")
+
+	-- Manually navigating to a continent (Eastern Kingdoms 1415) or open-world zone (Deadwind Pass 1430) while inside Maraudon shows that map, not Maraudon
+	WorldMapFrame:SetMapID(1415)
+	runTimers(5)
+	expect(m._zoneTitle:GetText() ~= "Maraudon",
+		"Navigating to Eastern Kingdoms (1415) while inside Maraudon shows continent view instead of Maraudon")
+	WorldMapFrame:SetMapID(1430)
+	runTimers()
+	expect(m._zoneTitle:GetText() == "Deadwind Pass",
+		"Navigating to an open-world zone without quests (Deadwind Pass 1430) does not get overridden by Maraudon")
+
+	-- Returning to Azeroth (947) brings Maraudon back
+	WorldMapFrame:SetMapID(947)
+	runTimers()
+	expect(m._zoneTitle:GetText() == "Maraudon",
+		"Returning to Azeroth (947) while inside Maraudon brings Maraudon quests right back")
+
+	-- Even without Questie dungeon buckets, live Quest Log scan still finds all active Maraudon quests
+	local savedQL = QuestieLoader
+	QuestieLoader = nil
+	nsD.Core.clearQuestCache(true)
+	local noQInst = {
+		key = "noquestie:349:maraudon",
+		instanceID = 349,
+		name = "Maraudon",
+		isRaid = false,
+		primaryAreaId = nil,
+		areaIds = {},
+		areaIdSet = {},
+		nameAliases = { maraudon = true },
+		entranceMapID = 1443,
+		minLvl = 46,
+		maxLvl = 55,
+	}
+	local logOnlySum = nsD.Core.getInstanceQuestSummary(noQInst)
+	expect(logOnlySum ~= nil and logOnlySum.fromLogOnly == true and logOnlySum.active == 3,
+		"Without Questie dungeon buckets, live Quest Log scan still finds all 3 active Maraudon quests (fromLogOnly=true)")
+	QuestieLoader = savedQL
+
+	-- Leaving the dungeon restores normal Azeroth view on map 947
+	inDungeon = false
+	nsD.Core.clearQuestCache(true)
+	fire("PLAYER_ENTERING_WORLD")
+	runTimers()
+	expect(nsD.Core.getCurrentInstanceInfo() == nil and m._zoneTitle:GetText() == "Azeroth",
+		"Leaving Maraudon restores normal Azeroth panel on World map (947)")
+
+	-- Restore mocks
+	IsInInstance, GetInstanceInfo, GetRealZoneText = origIsInInst, origGetInstInfo, origGetRealZone
+	C_Map.GetBestMapForUnit = origBestMap
+	C_Map.GetMapInfo = origMapInfo
+	C_QuestLog.GetInfo = origGetInfo
+	C_QuestLog.GetNumQuestLogEntries = origNumEntries
+	C_QuestLog.IsOnQuest = origIsOnQuest
+	mockQuestieMods.QuestieDB.QueryQuestSingle = origQueryQ
+	mockQuestieMods.QuestieDB.QueryNPCSingle = origQueryN
+	mockQuestieMods.QuestieDB.IsDoableVerbose = origDoable
+	mockQuestieMods.ZoneDB.GetUiMapIdByAreaId = origUiMapByArea
+	mockQuestieMods.ZoneDB.instanceIdToAreaId = origInstMap
+	mockQuestieDungeons[2100] = nil
+	mockQuestieMods.QuestieJourney.zoneMap[2100] = nil
+	mockQuestieMods.QuestieJourney.zoneMap[10000] = nil
+	for _, qid in ipairs({ 7041, 7044, 7046, 7065, 7099, 7100 }) do
+		mockQuestieMods.QuestieDB.QuestPointers[qid] = nil
+	end
+	nsD.Core.clearQuestCache(true)
+	WorldMapFrame:SetMapID(1429)
+	runTimers()
 end)()
 
 print("SIM DONE")

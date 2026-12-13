@@ -2497,7 +2497,8 @@ local function acquireListRow(idx, parent)
 				end
 				add(T(where), 0.80, 0.80, 0.80)
 				if inLog then
-					local navHint = (showLoc.mapID ~= it.mapID)
+					local curWm = WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID() or it.mapID
+					local navHint = (showLoc.mapID ~= curWm)
 						and L("<Sağ tık: Haritaya git ve 3D ok>", "<Right-click: Go to map & 3D arrow>")
 						or L("<Sağ tık: 3D ok ve waypoint>", "<Right-click: 3D arrow & waypoint>")
 					local leftHint = (it.kind == "focusedQuest" and q.targetMapID and q.targetMapID ~= it.mapID)
@@ -2639,7 +2640,8 @@ local function acquireListRow(idx, parent)
 				end
 				if loc then
 					Core.setWaypoint(loc.mapID, loc.nx, loc.ny, label, nil)
-					if loc.mapID ~= it.mapID and WorldMapFrame and WorldMapFrame.SetMapID then
+					local curWm = WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID() or it.mapID
+					if loc.mapID ~= curWm and WorldMapFrame and WorldMapFrame.SetMapID then
 						WorldMapFrame:SetMapID(loc.mapID)
 					end
 				else
@@ -3008,6 +3010,7 @@ local function refreshQuestsList(mapID, qSum)
 	local items = {}
 	-- A dungeon's quests go under a header with its name, after the zone's own quests
 	local dungeonGroups, dungeonGroupByName = {}, {}
+	local questMapID = (qSum and qSum.entranceMapID) or mapID
 	if qSum and qSum.missing and #qSum.missing > 0 then
 		for i = 1, #qSum.missing do
 			local q = qSum.missing[i]
@@ -3026,7 +3029,7 @@ local function refreshQuestsList(mapID, qSum)
 						or (q.level and tostring(q.level):find(query, 1, true))
 					if matchQ then
 						local list = items
-						if q.dungeon then
+						if q.dungeon and not qSum.isInstance then
 							local grp = dungeonGroupByName[q.dungeon]
 							if not grp then
 								grp = { name = q.dungeon, items = {} }
@@ -3035,7 +3038,7 @@ local function refreshQuestsList(mapID, qSum)
 							end
 							list = grp.items
 						end
-						list[#list + 1] = H.buildQuestListItem(q, mapID)
+						list[#list + 1] = H.buildQuestListItem(q, questMapID)
 					end
 				end
 			end
@@ -3403,13 +3406,19 @@ local function refreshQuestsList(mapID, qSum)
 		elseif query ~= "" then
 			msg = L("Aramaya uygun görev bulunamadı.", "No quests match your search.")
 		elseif qSum and qSum.remaining == 0 then
-			msg = L("Bu bölgedeki tüm görevler tamamlandı!", "All doable quests in this zone completed!")
+			msg = qSum.isInstance
+				and L("Bu zindandaki tüm görevler tamamlandı!", "All doable quests in this dungeon completed!")
+				or L("Bu bölgedeki tüm görevler tamamlandı!", "All doable quests in this zone completed!")
 		elseif qSum and hideLow and lowCount > 0 and (visAvail + visActive + visLocked) == 0 then
-			msg = L("Bu bölgedeki kalan görevlerin tümü düşük seviyeli (gizli).", "All remaining quests in this zone are low-level (hidden).")
+			msg = qSum.isInstance
+				and L("Bu zindandaki kalan görevlerin tümü düşük seviyeli (gizli).", "All remaining quests in this dungeon are low-level (hidden).")
+				or L("Bu bölgedeki kalan görevlerin tümü düşük seviyeli (gizli).", "All remaining quests in this zone are low-level (hidden).")
 		elseif qSum and flt == "available" then
 			msg = L("Hemen alınabilir görev yok. 'Tümü' veya 'Aktif' filtresine bak.", "No immediately available quests. Try 'All' or 'Active'.")
 		elseif qSum and flt == "active" then
-			msg = L("Bu bölgede görev günlüğünde aktif görev yok.", "No active quests in your log for this zone.")
+			msg = qSum.isInstance
+				and L("Bu zindanda görev günlüğünde aktif görev yok.", "No active quests in your log for this dungeon.")
+				or L("Bu bölgede görev günlüğünde aktif görev yok.", "No active quests in your log for this zone.")
 		elseif qSum and flt == "locked" then
 			msg = L("Ön görev bekleyen kilitli görev yok.", "No prerequisite-locked quests here.")
 		else
@@ -4187,6 +4196,15 @@ updateMenuContent = function()
 	local info = mapID and Core.getZoneInfo(mapID) or nil
 	local minL, maxL = Core.getZoneLevels(mapID)
 
+	-- Inside a dungeon/raid (no WoW UiMap -> WorldMap opens on Azeroth 947), surface the current instance's quests
+	local instSum = nil
+	if not qSum and ((not mapID) or mapID == 947 or mapID == 946 or (not isContMap and not analysis and not info)) then
+		instSum = Core.getInstanceQuestSummary and Core.getInstanceQuestSummary() or nil
+		if instSum then
+			qSum = instSum
+		end
+	end
+
 	-- Sync scrollChild width to actual visible scroll width
 	local sw = m._scroll and m._scroll.GetWidth and num(m._scroll:GetWidth())
 	if sw and sw > 120 and sw < 600 then
@@ -4195,7 +4213,7 @@ updateMenuContent = function()
 		m._scrollChild:SetWidth(288)
 	end
 
-	local tab = S.activeTab or (Core.hasQuestTracker() and "quests" or "explore")
+	local tab = S.activeTab or ((Core.hasQuestTracker() or instSum) and "quests" or "explore")
 	local myProfs = (tab == "professions") and Core.getPlayerProfessions() or nil
 
 	-- Top Blizzard count capsule (exact match to Blizzard's "Quests: 40/40" Quest Log counter!)
@@ -4235,44 +4253,71 @@ updateMenuContent = function()
 			m._metaLine:SetTextColor(C_MUTED[1], C_MUTED[2], C_MUTED[3])
 		end
 	else
-		m._zoneTitle:SetText(T(mapID and Core.getMapName(mapID) or "Azeroth"))
-		if minL and maxL then
-			local r, g, b = Explore.levelColor(minL, maxL, Core.getPlayerLevel())
-			local lv = (minL == maxL) and tostring(minL) or (minL .. "-" .. maxL)
-			m._zoneLevel:SetText("Lv " .. lv)
-			m._zoneLevel:SetTextColor(r, g, b)
-		else
-			m._zoneLevel:SetText("")
-		end
+		local showInstHeader = (instSum ~= nil) and (tab == "quests" or (S.detailQuest and m._detailHolder and m._detailHolder:IsShown()))
+		if showInstHeader then
+			m._zoneTitle:SetText(T(instSum.instanceName or (mapID and Core.getMapName(mapID)) or "Azeroth"))
+			if instSum.minLvl and instSum.maxLvl then
+				local r, g, b = Explore.levelColor(instSum.minLvl, instSum.maxLvl, Core.getPlayerLevel())
+				local lv = (instSum.minLvl == instSum.maxLvl) and tostring(instSum.minLvl) or (instSum.minLvl .. "-" .. instSum.maxLvl)
+				m._zoneLevel:SetText("Lv " .. lv)
+				m._zoneLevel:SetTextColor(r, g, b)
+			else
+				m._zoneLevel:SetText("")
+			end
 
-		local metaParts = {}
-		if info and info.fishMin then
-			local skill = Core.getPlayerFishingSkill()
-			local r, g, b = Explore.fishingColor(info.fishMin, info.fishMax, skill)
-			metaParts[#metaParts + 1] = string.format("%s %s%d (%d)|r", FISH_ICON_TAG, rgbHex(r, g, b), info.fishMin, info.fishMax or info.fishMin)
-		end
-		if qSum then
-			local qr, qg, qb = Explore.questProgressColor(qSum.completed, qSum.total)
-			metaParts[#metaParts + 1] = string.format("%s %s%d/%d (%d%%)|r", QUEST_ICON_TAG, rgbHex(qr, qg, qb), qSum.completed, qSum.total, qSum.percent)
-		end
-		if analysis then
-			local hex = (analysis.remaining == 0) and "|cff47e66b" or "|cffffd140"
-			metaParts[#metaParts + 1] = string.format("%s %s%d/%d (%d%%)|r", H.getDiscoveryIconTag(13), hex, analysis.explored, analysis.total, analysis.percent)
-		end
-		if #metaParts > 0 then
+			local metaParts = {}
+			if not instSum.fromLogOnly then
+				local qr, qg, qb = Explore.questProgressColor(instSum.completed, instSum.total)
+				metaParts[#metaParts + 1] = string.format("%s %s%d/%d (%d%%)|r", QUEST_ICON_TAG, rgbHex(qr, qg, qb), instSum.completed, instSum.total, instSum.percent)
+			else
+				metaParts[#metaParts + 1] = string.format("%s |cffffd140%s|r", QUEST_ICON_TAG, T(string.format(L("%d aktif görev", "%d active quests"), instSum.active)))
+			end
+			metaParts[#metaParts + 1] = "|cffedd9ad" .. T(instSum.isRaid and L("Baskın", "Raid") or L("Zindan", "Dungeon")) .. "|r"
+			if instSum.entranceMapID then
+				metaParts[#metaParts + 1] = "|cffcbb998" .. T(Core.getMapName(instSum.entranceMapID)) .. "|r"
+			end
 			m._metaLine:SetText(table.concat(metaParts, "  |cff8f8275|||r  "))
 			m._metaLine:SetTextColor(1, 1, 1)
 		else
-			local summary = Core.getWorldSummary()
-			if summary then
-				m._metaLine:SetText(T(string.format(
-					L("Azeroth: %d/%d (%%%d) | %d/%d bölge", "Azeroth: %d/%d (%d%%) | %d/%d zones"),
-					summary.explored, summary.total, summary.percent, summary.doneZones, summary.totalZones
-				)))
+			m._zoneTitle:SetText(T(mapID and Core.getMapName(mapID) or "Azeroth"))
+			if minL and maxL then
+				local r, g, b = Explore.levelColor(minL, maxL, Core.getPlayerLevel())
+				local lv = (minL == maxL) and tostring(minL) or (minL .. "-" .. maxL)
+				m._zoneLevel:SetText("Lv " .. lv)
+				m._zoneLevel:SetTextColor(r, g, b)
 			else
-				m._metaLine:SetText(T(L("Bölge seçerek görevleri ve keşfi incele.", "Select a zone to inspect quests & exploration.")))
+				m._zoneLevel:SetText("")
 			end
-			m._metaLine:SetTextColor(C_MUTED[1], C_MUTED[2], C_MUTED[3])
+
+			local metaParts = {}
+			if info and info.fishMin then
+				local skill = Core.getPlayerFishingSkill()
+				local r, g, b = Explore.fishingColor(info.fishMin, info.fishMax, skill)
+				metaParts[#metaParts + 1] = string.format("%s %s%d (%d)|r", FISH_ICON_TAG, rgbHex(r, g, b), info.fishMin, info.fishMax or info.fishMin)
+			end
+			if qSum then
+				local qr, qg, qb = Explore.questProgressColor(qSum.completed, qSum.total)
+				metaParts[#metaParts + 1] = string.format("%s %s%d/%d (%d%%)|r", QUEST_ICON_TAG, rgbHex(qr, qg, qb), qSum.completed, qSum.total, qSum.percent)
+			end
+			if analysis then
+				local hex = (analysis.remaining == 0) and "|cff47e66b" or "|cffffd140"
+				metaParts[#metaParts + 1] = string.format("%s %s%d/%d (%d%%)|r", H.getDiscoveryIconTag(13), hex, analysis.explored, analysis.total, analysis.percent)
+			end
+			if #metaParts > 0 then
+				m._metaLine:SetText(table.concat(metaParts, "  |cff8f8275|||r  "))
+				m._metaLine:SetTextColor(1, 1, 1)
+			else
+				local summary = Core.getWorldSummary()
+				if summary then
+					m._metaLine:SetText(T(string.format(
+						L("Azeroth: %d/%d (%%%d) | %d/%d bölge", "Azeroth: %d/%d (%d%%) | %d/%d zones"),
+						summary.explored, summary.total, summary.percent, summary.doneZones, summary.totalZones
+					)))
+				else
+					m._metaLine:SetText(T(L("Bölge seçerek görevleri ve keşfi incele.", "Select a zone to inspect quests & exploration.")))
+				end
+				m._metaLine:SetTextColor(C_MUTED[1], C_MUTED[2], C_MUTED[3])
+			end
 		end
 	end
 

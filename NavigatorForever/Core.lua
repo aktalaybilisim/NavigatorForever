@@ -785,6 +785,150 @@ function Core.getZoneQuestCounts(mapID)
 	return res
 end
 
+local function buildMissingQuestRecord(m, qidNum, status, prio, dungeonName, logTitle, logLevel, forceRaid)
+	local QDB = m and m.DB or nil
+	local hidden = m and m.Corrections and m.Corrections.hiddenQuests or nil
+	local qName, qLvl
+	if QDB and QDB.QueryQuestSingle then
+		qName, qLvl = queryQuestNameAndLevel(QDB, qidNum)
+	else
+		qName = logTitle or ("Quest #" .. tostring(qidNum))
+		qLvl = logLevel or 0
+	end
+	if (not qName or qName == ("Quest #" .. tostring(qidNum))) and logTitle then qName = logTitle end
+	if (not qLvl or qLvl == 0) and logLevel then qLvl = logLevel end
+
+	local preList = QDB and getQuestPreIDs(QDB, qidNum) or nil
+	local nextId = QDB and getQuestNextID(QDB, qidNum) or 0
+	local hasPre = preList ~= nil and #preList > 0
+	local hasNext = nextId > 0 and (not hidden or not hidden[nextId])
+	local isChain = hasPre or hasNext
+	local isChainStart = hasNext and not hasPre
+	local preHintName, preHintLvl = nil, 0
+	if hasPre and QDB then
+		-- Prefer the first uncompleted prerequisite as the visible hint
+		local pickId = preList[1]
+		for pi = 1, #preList do
+			local pid = preList[pi]
+			if type(pid) == "number" and pid > 0 and not isQuestCompletedAPI(pid) then
+				pickId = pid
+				break
+			end
+		end
+		if type(pickId) == "number" and pickId > 0 then
+			preHintName, preHintLvl = queryQuestNameAndLevel(QDB, pickId)
+		end
+	end
+	local xp, money, repText = 0, 0, nil
+	if m then xp, money, repText = queryQuestRewardsCompact(m, qidNum) end
+	-- Questie's quest tags: an elite (group) quest shows [46+], a raid quest R
+	local isElite, isRaid = false, forceRaid == true
+	if QDB and QDB.IsGroupQuest then
+		local okE, e = pcall(QDB.IsGroupQuest, qidNum)
+		isElite = okE and e == true
+	end
+	if not isRaid and QDB and QDB.IsRaidQuest then
+		local okR, r = pcall(QDB.IsRaidQuest, qidNum)
+		isRaid = okR and r == true
+	end
+	return {
+		id = qidNum,
+		name = qName,
+		level = qLvl,
+		status = status,
+		prio = prio,
+		isChain = isChain,
+		isChainStart = isChainStart,
+		hasPre = hasPre,
+		hasNext = hasNext,
+		preHintName = preHintName,
+		preHintLvl = preHintLvl,
+		xp = xp,
+		money = money,
+		repText = repText,
+		dungeon = dungeonName,
+		elite = isElite,
+		raid = isRaid,
+	}
+end
+
+local function collectGroupsQuestSummary(m, groups, forceRaid)
+	local QDB = m.DB
+	local DS = QDB.DoableStates
+	local hidden = m.Corrections and m.Corrections.hiddenQuests
+	local hideOnMap = m.Blacklist and m.Blacklist.HIDE_ON_MAP
+	local pointers = QDB.QuestPointers
+
+	local completed, available, active, locked = 0, 0, 0, 0
+	local missing = {}
+	local seen = {}
+	local added = {}
+	local myFaction = UnitFactionGroup and UnitFactionGroup("player")
+	if ns.isSecret(myFaction) then myFaction = nil end
+
+	for _, group in ipairs(groups) do
+	for qid in pairs(group.quests) do
+		local qidNum = tonumber(qid)
+		if qidNum and not seen[qidNum] and (not pointers or pointers[qidNum]) then
+			seen[qidNum] = true
+			local isHidden = hidden and hidden[qidNum] and hidden[qidNum] ~= hideOnMap
+			local isEvent = m.Event and m.Event.IsEventQuest and m.Event.IsEventQuest(qidNum)
+			local isRep = (QDB.IsRepeatable and QDB.IsRepeatable(qidNum))
+				or (QDB.IsDailyQuest and QDB.IsDailyQuest(qidNum))
+				or (QDB.IsWeeklyQuest and QDB.IsWeeklyQuest(qidNum))
+
+			-- The other faction's quests are left out, unless the player somehow has or finished one
+			local onLog = isQuestOnLogAPI(qidNum)
+			local flaggedDone = (not onLog) and isQuestCompletedAPI(qidNum) or false
+			local isOtherFaction = (not onLog) and (not flaggedDone) and isOtherFactionQuest(m, qidNum, myFaction)
+
+			if not isHidden and not isRep and not isEvent and not isOtherFaction then
+				if flaggedDone then
+					completed = completed + 1
+					added[qidNum] = true
+				elseif onLog then
+					active = active + 1
+					added[qidNum] = true
+					missing[#missing + 1] = buildMissingQuestRecord(m, qidNum, "active", 2, group.dungeon, nil, nil, forceRaid)
+				else
+					local okV, _, _, state = pcall(QDB.IsDoableVerbose, qidNum, false, true, false)
+					if okV then
+						if state == DS.COMPLETED
+							or state == DS.NEXTQUESTINCHAIN_ACTIVE_OR_COMPLETED
+							or state == DS.EXCLUSIVE_COMPLETED then
+							completed = completed + 1
+							added[qidNum] = true
+						elseif state == DS.AVAILABLE
+							or state == DS.QUEST_LOG
+							or state == DS.EXCLUSIVE_IN_QUEST_LOG
+							or state == DS.PARENT_ACTIVE
+							or state == DS.NO_PREQUESTSINGLE
+							or state == DS.NO_PREQUESTGROUP
+							or state == DS.PARENT_INACTIVE then
+							local status, prio
+							if state == DS.QUEST_LOG or state == DS.EXCLUSIVE_IN_QUEST_LOG or state == DS.PARENT_ACTIVE then
+								active = active + 1
+								status, prio = "active", 2
+							elseif state == DS.AVAILABLE then
+								available = available + 1
+								status, prio = "available", 1
+							else
+								locked = locked + 1
+								status, prio = "locked", 3
+							end
+							added[qidNum] = true
+							missing[#missing + 1] = buildMissingQuestRecord(m, qidNum, status, prio, group.dungeon, nil, nil, forceRaid)
+						end
+					end
+				end
+			end
+		end
+	end
+	end
+
+	return completed, available, active, locked, missing, added
+end
+
 function Core.getZoneQuestSummary(mapID)
 	if not mapID then return nil end
 	local cached = questCache[mapID]
@@ -816,117 +960,7 @@ function Core.getZoneQuestSummary(mapID)
 		return nil
 	end
 
-	local QDB = m.DB
-	local DS = QDB.DoableStates
-	local hidden = m.Corrections and m.Corrections.hiddenQuests
-	local hideOnMap = m.Blacklist and m.Blacklist.HIDE_ON_MAP
-	local pointers = QDB.QuestPointers
-
-	local completed, available, active, locked = 0, 0, 0, 0
-	local missing = {}
-	local seen = {}
-	local myFaction = UnitFactionGroup and UnitFactionGroup("player")
-	if ns.isSecret(myFaction) then myFaction = nil end
-
-	for _, group in ipairs(groups) do
-	for qid in pairs(group.quests) do
-		local qidNum = tonumber(qid)
-		if qidNum and not seen[qidNum] and (not pointers or pointers[qidNum]) then
-			seen[qidNum] = true
-			local isHidden = hidden and hidden[qidNum] and hidden[qidNum] ~= hideOnMap
-			local isEvent = m.Event and m.Event.IsEventQuest and m.Event.IsEventQuest(qidNum)
-			local isRep = (QDB.IsRepeatable and QDB.IsRepeatable(qidNum))
-				or (QDB.IsDailyQuest and QDB.IsDailyQuest(qidNum))
-				or (QDB.IsWeeklyQuest and QDB.IsWeeklyQuest(qidNum))
-
-			-- The other faction's quests are left out, unless the player somehow has or finished one
-			local isOtherFaction = isOtherFactionQuest(m, qidNum, myFaction)
-				and not isQuestOnLogAPI(qidNum) and not isQuestCompletedAPI(qidNum)
-
-			if not isHidden and not isRep and not isEvent and not isOtherFaction then
-				local okV, _, _, state = pcall(QDB.IsDoableVerbose, qidNum, false, true, false)
-				if okV then
-					if state == DS.COMPLETED
-						or state == DS.NEXTQUESTINCHAIN_ACTIVE_OR_COMPLETED
-						or state == DS.EXCLUSIVE_COMPLETED
-						or isQuestCompletedAPI(qidNum) then
-						completed = completed + 1
-					elseif state == DS.AVAILABLE
-						or state == DS.QUEST_LOG
-						or state == DS.EXCLUSIVE_IN_QUEST_LOG
-						or state == DS.PARENT_ACTIVE
-						or state == DS.NO_PREQUESTSINGLE
-						or state == DS.NO_PREQUESTGROUP
-						or state == DS.PARENT_INACTIVE then
-						local status, prio
-						if state == DS.QUEST_LOG or state == DS.EXCLUSIVE_IN_QUEST_LOG or state == DS.PARENT_ACTIVE or isQuestOnLogAPI(qidNum) then
-							active = active + 1
-							status, prio = "active", 2
-						elseif state == DS.AVAILABLE then
-							available = available + 1
-							status, prio = "available", 1
-						else
-							locked = locked + 1
-							status, prio = "locked", 3
-						end
-						local qName, qLvl = queryQuestNameAndLevel(QDB, qidNum)
-						local preList = getQuestPreIDs(QDB, qidNum)
-						local nextId = getQuestNextID(QDB, qidNum)
-						local hasPre = preList ~= nil and #preList > 0
-						local hasNext = nextId > 0 and (not hidden or not hidden[nextId])
-						local isChain = hasPre or hasNext
-						local isChainStart = hasNext and not hasPre
-						local preHintName, preHintLvl = nil, 0
-						if hasPre then
-							-- Prefer the first uncompleted prerequisite as the visible hint
-							local pickId = preList[1]
-							for pi = 1, #preList do
-								local pid = preList[pi]
-								if type(pid) == "number" and pid > 0 and not isQuestCompletedAPI(pid) then
-									pickId = pid
-									break
-								end
-							end
-							if type(pickId) == "number" and pickId > 0 then
-								preHintName, preHintLvl = queryQuestNameAndLevel(QDB, pickId)
-							end
-						end
-						local xp, money, repText = queryQuestRewardsCompact(m, qidNum)
-						-- Questie's quest tags: an elite (group) quest shows [46+], a raid quest R
-						local isElite, isRaid = false, false
-						if QDB.IsGroupQuest then
-							local okE, e = pcall(QDB.IsGroupQuest, qidNum)
-							isElite = okE and e == true
-						end
-						if QDB.IsRaidQuest then
-							local okR, r = pcall(QDB.IsRaidQuest, qidNum)
-							isRaid = okR and r == true
-						end
-						missing[#missing + 1] = {
-							id = qidNum,
-							name = qName,
-							level = qLvl,
-							status = status,
-							prio = prio,
-							isChain = isChain,
-							isChainStart = isChainStart,
-							hasPre = hasPre,
-							hasNext = hasNext,
-							preHintName = preHintName,
-							preHintLvl = preHintLvl,
-							xp = xp,
-							money = money,
-							repText = repText,
-							dungeon = group.dungeon,
-							elite = isElite,
-							raid = isRaid,
-						}
-					end
-				end
-			end
-		end
-	end
-	end
+	local completed, available, active, locked, missing = collectGroupsQuestSummary(m, groups, false)
 
 	local total = completed + available + active + locked
 	if total == 0 then
@@ -1732,6 +1766,456 @@ function Core.getSpecialQuestGroups(mapID)
 
 	Special.cache[cacheKey] = groups
 	return groups
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Active dungeon / raid quest summary while the player is inside an instance
+-- (Classic Era & WoW Forever dungeons have no UiMap, so WorldMapFrame opens on Azeroth 947.)
+
+local function normDungeonName(s)
+	if type(s) ~= "string" or s == "" or ns.isSecret(s) then return "" end
+	local low = s:lower():gsub("^the%s+", "")
+	return (low:gsub("[^%a%d]", ""))
+end
+
+local function findDungeonMetaFromData(nameAliases, entranceMapID, isRaid)
+	if not ns.DUNGEONS then return nil, nil, isRaid, entranceMapID end
+	local singleFallback = nil
+	for mid, list in pairs(ns.DUNGEONS) do
+		if type(list) == "table" then
+			local visibleCount, singleMatch = 0, nil
+			for i = 1, #list do
+				local entry = list[i]
+				if type(entry) == "table" and (not entry[7] or ns.isForever) then
+					visibleCount = visibleCount + 1
+					local raw = entry[3]
+					if type(raw) == "string" and raw ~= "" then
+						local fullKey = normDungeonName(raw)
+						local stripKey = normDungeonName((raw:gsub("%b()", "")))
+						local matched = nameAliases[fullKey] or (stripKey ~= "" and nameAliases[stripKey])
+						if not matched then
+							for inner in raw:gmatch("%(([^%)]+)%)") do
+								local ik = normDungeonName(inner)
+								if ik ~= "" and nameAliases[ik] then
+									matched = true
+									break
+								end
+							end
+						end
+						if matched then
+							if fullKey ~= "" then nameAliases[fullKey] = true end
+							if stripKey ~= "" then nameAliases[stripKey] = true end
+							for inner in raw:gmatch("%(([^%)]+)%)") do
+								local ik = normDungeonName(inner)
+								if ik ~= "" then nameAliases[ik] = true end
+							end
+							return entry[4], entry[5], (entry[6] == true) or isRaid, entranceMapID or mid
+						end
+						if entranceMapID and mid == entranceMapID and ((entry[6] == true) == (isRaid == true)) then
+							singleMatch = entry
+						end
+					end
+				end
+			end
+			if entranceMapID and mid == entranceMapID and visibleCount == 1 and singleMatch then
+				singleFallback = singleMatch
+			end
+		end
+	end
+	if singleFallback then
+		return singleFallback[4], singleFallback[5], (singleFallback[6] == true) or isRaid, entranceMapID
+	end
+	return nil, nil, isRaid, entranceMapID
+end
+
+function Core.getCurrentInstanceInfo()
+	local inInst, instType = false, nil
+	if IsInInstance then
+		local ok, flag, kind = pcall(IsInInstance)
+		if ok and not ns.isSecret(flag) and flag then
+			inInst = true
+			if type(kind) == "string" and not ns.isSecret(kind) then instType = kind end
+		end
+	end
+	if not inInst then return nil end
+	if instType ~= "party" and instType ~= "raid" then return nil end
+
+	local instName, instanceID = nil, nil
+	if GetInstanceInfo then
+		local ok, name, infoType, _, _, _, _, _, id = pcall(GetInstanceInfo)
+		if ok then
+			if type(name) == "string" and name ~= "" and not ns.isSecret(name) then instName = name end
+			if type(infoType) == "string" and not ns.isSecret(infoType) and not instType then instType = infoType end
+			if type(id) == "number" and id > 0 and not ns.isSecret(id) then instanceID = id end
+		end
+	end
+	if not instName and GetRealZoneText then
+		local ok, zn = pcall(GetRealZoneText)
+		if ok and type(zn) == "string" and zn ~= "" and not ns.isSecret(zn) then instName = zn end
+	end
+	if not instName and GetZoneText then
+		local ok, zn = pcall(GetZoneText)
+		if ok and type(zn) == "string" and zn ~= "" and not ns.isSecret(zn) then instName = zn end
+	end
+	if not instName and not instanceID then return nil end
+
+	local isRaid = (instType == "raid")
+	local areaIds, areaIdSet = {}, {}
+	local nameAliases = {}
+	local function addAlias(s)
+		local k = normDungeonName(s)
+		if k ~= "" then nameAliases[k] = true end
+	end
+	local function addArea(aid)
+		if type(aid) == "number" and aid > 0 and not areaIdSet[aid] then
+			areaIdSet[aid] = true
+			areaIds[#areaIds + 1] = aid
+		end
+	end
+
+	addAlias(instName)
+	if GetRealZoneText then
+		local ok, rz = pcall(GetRealZoneText)
+		if ok then addAlias(rz) end
+	end
+
+	local primaryAreaId = nil
+	local entranceMapID = nil
+	local displayName = instName
+
+	local m = getQuestieModules()
+	local ZDB = m and m.ZoneDB or nil
+	if ZDB then
+		local function resolveEntranceFromArea(aid)
+			if entranceMapID or not aid then return end
+			local entArea = nil
+			if type(ZDB.GetDungeonLocation) == "function" then
+				local okL, locs = pcall(ZDB.GetDungeonLocation, ZDB, aid)
+				if okL and type(locs) == "table" and type(locs[1]) == "table" and type(locs[1][1]) == "number" then
+					entArea = locs[1][1]
+				end
+			end
+			if entArea and type(ZDB.GetUiMapIdByAreaId) == "function" then
+				local okM, mid = pcall(ZDB.GetUiMapIdByAreaId, ZDB, entArea)
+				if okM and type(mid) == "number" and mid > 0 then entranceMapID = mid end
+			end
+		end
+
+		local function absorbDungeonEntry(dAreaId, entry)
+			addArea(dAreaId)
+			if type(entry) == "table" then
+				if type(entry[1]) == "string" and entry[1] ~= "" then
+					addAlias(entry[1])
+					if not displayName then displayName = entry[1] end
+				end
+				if type(entry[2]) == "table" then
+					for _, alt in ipairs(entry[2]) do addArea(alt) end
+				end
+				if not entranceMapID and type(entry[3]) == "number" and type(ZDB.GetUiMapIdByAreaId) == "function" then
+					local okM, mid = pcall(ZDB.GetUiMapIdByAreaId, ZDB, entry[3])
+					if okM and type(mid) == "number" and mid > 0 then entranceMapID = mid end
+				end
+			end
+			if type(ZDB.GetLocalizedDungeonName) == "function" then
+				local okN, locName = pcall(ZDB.GetLocalizedDungeonName, ZDB, dAreaId)
+				if okN and type(locName) == "string" and locName ~= "" and not ns.isSecret(locName) then
+					addAlias(locName)
+					if not displayName then displayName = locName end
+				end
+			end
+			if C_Map and C_Map.GetAreaInfo then
+				local okA, areaName = pcall(C_Map.GetAreaInfo, dAreaId)
+				if okA and type(areaName) == "string" and areaName ~= "" and not ns.isSecret(areaName) then
+					addAlias(areaName)
+					if not displayName then displayName = areaName end
+				end
+			end
+			resolveEntranceFromArea(dAreaId)
+		end
+
+		if instanceID and type(ZDB.instanceIdToAreaId) == "table" then
+			local aid = ZDB.instanceIdToAreaId[instanceID]
+			if type(aid) == "number" and aid > 0 then
+				primaryAreaId = aid
+				addArea(aid)
+				if C_Map and C_Map.GetAreaInfo then
+					local okA, areaName = pcall(C_Map.GetAreaInfo, aid)
+					if okA and type(areaName) == "string" and areaName ~= "" and not ns.isSecret(areaName) then
+						addAlias(areaName)
+						if not displayName then displayName = areaName end
+					end
+				end
+			end
+		end
+
+		if type(ZDB.GetDungeons) == "function" then
+			local okD, dungeons = pcall(ZDB.GetDungeons, ZDB)
+			if okD and type(dungeons) == "table" then
+				if primaryAreaId and dungeons[primaryAreaId] then
+					absorbDungeonEntry(primaryAreaId, dungeons[primaryAreaId])
+				end
+				for dAreaId, entry in pairs(dungeons) do
+					if type(dAreaId) == "number" then
+						local matched = false
+						if type(entry) == "table" and type(entry[1]) == "string" and nameAliases[normDungeonName(entry[1])] then
+							matched = true
+						elseif type(ZDB.GetLocalizedDungeonName) == "function" then
+							local okN, locName = pcall(ZDB.GetLocalizedDungeonName, ZDB, dAreaId)
+							if okN and nameAliases[normDungeonName(locName)] then matched = true end
+						end
+						if not matched and C_Map and C_Map.GetAreaInfo then
+							local okA, areaName = pcall(C_Map.GetAreaInfo, dAreaId)
+							if okA and nameAliases[normDungeonName(areaName)] then matched = true end
+						end
+						if matched then
+							if not primaryAreaId then primaryAreaId = dAreaId end
+							absorbDungeonEntry(dAreaId, entry)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local minLvl, maxLvl, raidFlag, dataEntranceMap = findDungeonMetaFromData(nameAliases, entranceMapID, isRaid)
+	if not entranceMapID and dataEntranceMap then entranceMapID = dataEntranceMap end
+	if raidFlag then isRaid = true end
+	table.sort(areaIds)
+
+	displayName = displayName or (isRaid and L("Baskın", "Raid") or L("Zindan", "Dungeon"))
+	return {
+		key = tostring(instanceID or 0) .. ":" .. tostring(primaryAreaId or 0) .. ":" .. normDungeonName(displayName),
+		instanceID = instanceID,
+		name = displayName,
+		isRaid = isRaid,
+		primaryAreaId = primaryAreaId,
+		areaIds = areaIds,
+		areaIdSet = areaIdSet,
+		nameAliases = nameAliases,
+		entranceMapID = entranceMapID,
+		minLvl = minLvl,
+		maxLvl = maxLvl,
+	}
+end
+
+local function entitySpawnsInAreaSet(ZDB, idList, queryFn, areaIdSet, maxIds)
+	if type(idList) ~= "table" or not queryFn then return false end
+	local limit = maxIds and math.min(#idList, maxIds) or #idList
+	for i = 1, limit do
+		local eid = idList[i]
+		if type(eid) == "number" then
+			local okSp, spawns = pcall(queryFn, eid, "spawns")
+			if okSp and type(spawns) == "table" then
+				for spawnArea in pairs(spawns) do
+					if areaIdSet[spawnArea] then return true end
+					local parent = Special.resolveParentArea(ZDB, spawnArea)
+					if parent and areaIdSet[parent] then return true end
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function questTouchesInstanceAreas(m, qid, areaIdSet)
+	if not m or not m.DB or not m.DB.QueryQuestSingle or not areaIdSet or next(areaIdSet) == nil then
+		return false
+	end
+	local QDB, ZDB = m.DB, m.ZoneDB
+	local okZ, zos = pcall(QDB.QueryQuestSingle, qid, "zoneOrSort")
+	if okZ and type(zos) == "number" and zos > 0 then
+		if areaIdSet[zos] then return true end
+		local parent = Special.resolveParentArea(ZDB, zos)
+		if parent and areaIdSet[parent] then return true end
+	end
+
+	local okO, objs = pcall(QDB.QueryQuestSingle, qid, "objectives")
+	if okO and type(objs) == "table" then
+		if type(objs[1]) == "table" and QDB.QueryNPCSingle then
+			local ids = {}
+			for _, e in pairs(objs[1]) do if type(e) == "table" and type(e[1]) == "number" then ids[#ids + 1] = e[1] end end
+			if entitySpawnsInAreaSet(ZDB, ids, QDB.QueryNPCSingle, areaIdSet) then return true end
+		end
+		if type(objs[2]) == "table" and QDB.QueryObjectSingle then
+			local ids = {}
+			for _, e in pairs(objs[2]) do if type(e) == "table" and type(e[1]) == "number" then ids[#ids + 1] = e[1] end end
+			if entitySpawnsInAreaSet(ZDB, ids, QDB.QueryObjectSingle, areaIdSet) then return true end
+		end
+		if type(objs[3]) == "table" and QDB.QueryItemSingle then
+			for _, e in pairs(objs[3]) do
+				if type(e) == "table" and type(e[1]) == "number" then
+					local itemId = e[1]
+					local okC, cls = pcall(QDB.QueryItemSingle, itemId, "class")
+					local isQuestItem = okC and cls == 12
+					local okN, npcDrops = pcall(QDB.QueryItemSingle, itemId, "npcDrops")
+					if okN and type(npcDrops) == "table" and #npcDrops > 0 and (isQuestItem or #npcDrops <= 20) and QDB.QueryNPCSingle then
+						if entitySpawnsInAreaSet(ZDB, npcDrops, QDB.QueryNPCSingle, areaIdSet, isQuestItem and 80 or 20) then return true end
+					end
+					local okOb, objDrops = pcall(QDB.QueryItemSingle, itemId, "objectDrops")
+					if okOb and type(objDrops) == "table" and #objDrops > 0 and (isQuestItem or #objDrops <= 20) and QDB.QueryObjectSingle then
+						if entitySpawnsInAreaSet(ZDB, objDrops, QDB.QueryObjectSingle, areaIdSet, isQuestItem and 80 or 20) then return true end
+					end
+				end
+			end
+		end
+		if type(objs[5]) == "table" and QDB.QueryNPCSingle then
+			for _, e in pairs(objs[5]) do
+				if type(e) == "table" and type(e[1]) == "table" then
+					if entitySpawnsInAreaSet(ZDB, e[1], QDB.QueryNPCSingle, areaIdSet) then return true end
+				end
+			end
+		end
+	end
+
+	local okT, trig = pcall(QDB.QueryQuestSingle, qid, "triggerEnd")
+	if okT and type(trig) == "table" and type(trig[2]) == "table" then
+		for zAid in pairs(trig[2]) do
+			if areaIdSet[zAid] then return true end
+			local parent = Special.resolveParentArea(ZDB, zAid)
+			if parent and areaIdSet[parent] then return true end
+		end
+	end
+
+	local okF, finBy = pcall(QDB.QueryQuestSingle, qid, "finishedBy")
+	if okF and type(finBy) == "table" then
+		if type(finBy[1]) == "table" and QDB.QueryNPCSingle and entitySpawnsInAreaSet(ZDB, finBy[1], QDB.QueryNPCSingle, areaIdSet) then
+			return true
+		end
+		if type(finBy[2]) == "table" and QDB.QueryObjectSingle and entitySpawnsInAreaSet(ZDB, finBy[2], QDB.QueryObjectSingle, areaIdSet) then
+			return true
+		end
+	end
+	return false
+end
+
+local function scanActiveInstanceQuests(m, inst, addedIds)
+	local out = {}
+	local curHeader = nil
+	local function consider(qid, title, level)
+		if type(qid) ~= "number" or qid <= 0 or addedIds[qid] then return end
+		-- Skip Crafting/Profession/Class quests (already displayed in Special categories)
+		if m and m.DB and m.DB.QueryQuestSingle then
+			local okZ, zos = pcall(m.DB.QueryQuestSingle, qid, "zoneOrSort")
+			if okZ and zos and Special.CATS[zos] then return end
+		end
+		if curHeader and Special.matchHeaderName(curHeader) then return end
+
+		local matched = false
+		if curHeader and inst.nameAliases[normDungeonName(curHeader)] then
+			matched = true
+		elseif questTouchesInstanceAreas(m, qid, inst.areaIdSet) then
+			matched = true
+		end
+		if matched then
+			addedIds[qid] = true
+			out[#out + 1] = {
+				qid = qid,
+				logTitle = (type(title) == "string" and not ns.isSecret(title) and title ~= "") and title or nil,
+				logLevel = (type(level) == "number" and not ns.isSecret(level) and level > 0) and level or nil,
+			}
+		end
+	end
+
+	if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
+		local okN, numEntries = pcall(C_QuestLog.GetNumQuestLogEntries)
+		if okN and type(numEntries) == "number" and not ns.isSecret(numEntries) then
+			for i = 1, numEntries do
+				local okI, info = pcall(C_QuestLog.GetInfo, i)
+				if okI and type(info) == "table" then
+					if info.isHeader then
+						curHeader = (type(info.title) == "string" and not ns.isSecret(info.title)) and info.title or nil
+					elseif info.questID then
+						consider(info.questID, info.title, info.level)
+					end
+				end
+			end
+			return out
+		end
+	end
+	if GetNumQuestLogEntries and GetQuestLogTitle then
+		local okN, numEntries = pcall(GetNumQuestLogEntries)
+		if okN and type(numEntries) == "number" and not ns.isSecret(numEntries) then
+			for i = 1, numEntries do
+				local okT, title, level, _, isHeader, _, _, _, qid = pcall(GetQuestLogTitle, i)
+				if okT then
+					if isHeader then
+						curHeader = (type(title) == "string" and not ns.isSecret(title)) and title or nil
+					elseif qid then
+						consider(qid, title, level)
+					end
+				end
+			end
+		end
+	end
+	return out
+end
+
+function Core.getInstanceQuestSummary(inst)
+	inst = inst or Core.getCurrentInstanceInfo()
+	if not inst then return nil end
+
+	local cacheKey = "inst:" .. inst.key
+	local cached = questCache[cacheKey]
+	if cached ~= nil then
+		return cached or nil
+	end
+
+	local m = getQuestieModules()
+	local groups = {}
+	if m and m.Journey and m.Journey.zoneMap then
+		for i = 1, #inst.areaIds do
+			local dq = m.Journey.zoneMap[inst.areaIds[i]]
+			if type(dq) == "table" then
+				groups[#groups + 1] = { quests = dq, dungeon = inst.name }
+			end
+		end
+	end
+
+	local completed, available, active, locked = 0, 0, 0, 0
+	local missing, added = {}, {}
+	if m and #groups > 0 then
+		completed, available, active, locked, missing, added = collectGroupsQuestSummary(m, groups, inst.isRaid)
+	end
+
+	local extraActive = scanActiveInstanceQuests(m, inst, added)
+	for i = 1, #extraActive do
+		local e = extraActive[i]
+		active = active + 1
+		missing[#missing + 1] = buildMissingQuestRecord(m, e.qid, "active", 2, inst.name, e.logTitle, e.logLevel, inst.isRaid)
+	end
+
+	local total = completed + available + active + locked
+	if total == 0 then
+		questCache[cacheKey] = false
+		return nil
+	end
+
+	table.sort(missing, function(a, b)
+		if a.prio ~= b.prio then return a.prio < b.prio end
+		if a.level ~= b.level then return a.level < b.level end
+		return a.name < b.name
+	end)
+
+	local summary = {
+		isInstance = true,
+		instanceID = inst.instanceID,
+		instanceName = inst.name,
+		isRaid = inst.isRaid,
+		entranceMapID = inst.entranceMapID,
+		minLvl = inst.minLvl,
+		maxLvl = inst.maxLvl,
+		fromLogOnly = (m == nil or #groups == 0),
+		completed = completed,
+		available = available,
+		active = active,
+		locked = locked,
+		remaining = available + active + locked,
+		total = total,
+		percent = math.floor((completed / total) * 100 + 0.5),
+		missing = missing,
+	}
+	questCache[cacheKey] = summary
+	return summary
 end
 
 -- Detailed chain, reward, and (when includeFull=true) description + starter/finisher info for a quest
