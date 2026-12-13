@@ -1747,6 +1747,92 @@ function Core.getQuestObjectivesText(qid)
 	return #lines > 0 and lines or nil
 end
 
+-- A quest's title: the game's own, else Questie's
+function Core.getQuestTitle(qid)
+	if type(qid) ~= "number" then return nil end
+	if C_QuestLog and C_QuestLog.GetTitleForQuestID then
+		local ok, t = pcall(C_QuestLog.GetTitleForQuestID, qid)
+		if ok and type(t) == "string" and t ~= "" and not ns.isSecret(t) then return t end
+	end
+	local m = getQuestieModules()
+	if m then
+		local name = queryQuestNameAndLevel(m.DB, qid)
+		if type(name) == "string" and name ~= "" then return name end
+	end
+	return nil
+end
+
+-- The quest and title at a Quest Log index (Classic Era pairs its timers with log indexes)
+local function questAtLogIndex(idx)
+	if C_QuestLog and C_QuestLog.GetInfo then
+		local ok, info = pcall(C_QuestLog.GetInfo, idx)
+		if ok and type(info) == "table" and type(info.questID) == "number" and not ns.isSecret(info.questID) then
+			return info.questID, (type(info.title) == "string" and not ns.isSecret(info.title)) and info.title or nil
+		end
+	end
+	if GetQuestLogTitle then
+		local ok, title, _, _, _, _, _, _, qid = pcall(GetQuestLogTitle, idx)
+		if ok and type(qid) == "number" and not ns.isSecret(qid) then
+			return qid, (type(title) == "string" and not ns.isSecret(title)) and title or nil
+		end
+	end
+	return nil
+end
+
+-- Every running quest timer, as the game reports it: { { id = questID, secs = seconds left, name = title }, ... }.
+-- Forever lists timers with their quest (C_QuestLog.GetQuestTimers); Classic Era pairs GetQuestTimers with the log
+-- index of each timer (GetQuestIndexForTimer), so the Quest Log's selection is never touched. Names only withNames.
+function Core.getQuestTimers(withNames)
+	local out = {}
+	if C_QuestLog and C_QuestLog.GetQuestTimers then
+		local ok, list = pcall(C_QuestLog.GetQuestTimers)
+		if ok and type(list) == "table" then
+			for _, t in ipairs(list) do
+				if type(t) == "table" then
+					local id, secs = t.questID, t.questTimer
+					if type(id) == "number" and type(secs) == "number" and not ns.isSecret(id) and not ns.isSecret(secs) and secs > 0 then
+						out[#out + 1] = { id = id, secs = secs }
+					end
+				end
+			end
+		end
+	elseif GetQuestTimers and GetQuestIndexForTimer then
+		local okT, timers = pcall(function() return { GetQuestTimers() } end)
+		if okT and type(timers) == "table" then
+			for i, secs in ipairs(timers) do
+				local okX, idx = pcall(GetQuestIndexForTimer, i)
+				if okX and type(idx) == "number" and not ns.isSecret(idx) and type(secs) == "number" and not ns.isSecret(secs) and secs > 0 then
+					local id, title = questAtLogIndex(idx)
+					if id then out[#out + 1] = { id = id, secs = secs, name = title } end
+				end
+			end
+		end
+	end
+	if withNames then
+		for _, t in ipairs(out) do
+			if not t.name then t.name = Core.getQuestTitle(t.id) end
+		end
+	end
+	return out
+end
+
+-- The whole time a timed quest allows, in seconds (C_QuestLog.GetTimeAllowed); nil where the game does not say
+function Core.getQuestTimeAllowed(qid)
+	if type(qid) ~= "number" or not (C_QuestLog and C_QuestLog.GetTimeAllowed) then return nil end
+	local ok, total = pcall(C_QuestLog.GetTimeAllowed, qid)
+	if ok and type(total) == "number" and not ns.isSecret(total) and total > 0 then return total end
+	return nil
+end
+
+-- Seconds left on a timed quest in the Quest Log; nil for a quest with no timer
+function Core.getQuestTimeLeft(qid)
+	if type(qid) ~= "number" then return nil end
+	for _, t in ipairs(Core.getQuestTimers()) do
+		if t.id == qid then return t.secs end
+	end
+	return nil
+end
+
 -- True when a quest in the Quest Log has all its objectives done and can be turned in
 function Core.isQuestComplete(qid)
 	if type(qid) ~= "number" then return false end

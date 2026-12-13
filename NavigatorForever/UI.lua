@@ -2048,6 +2048,34 @@ local openInPanelQuestDetail
 local closeInPanelQuestDetail
 
 -- Pooled native Blizzard QuestLog row button (1-line or 2-line, real questlog-quest-glow-yellow hover!)
+-- Counts the timed quests' tags down while the panel is open; a timer that ran out refreshes the list once
+function H.tickQuestTimers(_, elapsed)
+	H.timerAcc = (H.timerAcc or 0) + (elapsed or 0)
+	if H.timerAcc < 0.5 then return end
+	H.timerAcc = 0
+	local expired = false
+	for i = 1, #Pools.listRows do
+		local row = Pools.listRows[i]
+		local it = row and row:IsShown() and row._item
+		if it and it.timerQid then
+			local secs = Core.getQuestTimeLeft(it.timerQid)
+			if secs then
+				H.setQuestTimerTag(row, it, secs)
+				if H.tipTimerLine and GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(row) then
+					local fs = _G["GameTooltipTextLeft" .. H.tipTimerLine]
+					if fs and fs.SetText then
+						fs:SetText(T(L("Kalan süre: ", "Time left: ") .. H.formatQuestTimerWords(secs)))
+					end
+				end
+			else
+				it.timerQid = nil
+				expired = true
+			end
+		end
+	end
+	if expired then UI.scheduleRefresh() end
+end
+
 local function acquireListRow(idx, parent)
 	local row = Pools.listRows[idx]
 	if row then
@@ -2195,6 +2223,12 @@ local function acquireListRow(idx, parent)
 				add(T(L("Zindan: ", "Dungeon: ") .. q.dungeon), 1, 1, 1)
 			elseif q.specialCatName then
 				add(T(L("Kategori: ", "Category: ") .. q.specialCatName), 0.78, 0.88, 1.0)
+			end
+			H.tipTimerLine = nil
+			local timeLeft = it.timerQid and Core.getQuestTimeLeft(it.timerQid)
+			if timeLeft then
+				add(T(L("Kalan süre: ", "Time left: ") .. H.formatQuestTimerWords(timeLeft)), 0.53, 0.81, 0.98)
+				H.tipTimerLine = GameTooltip.NumLines and GameTooltip:NumLines() or nil
 			end
 			if q.status == "locked" then
 				add(T(L("Önce bir ön görev gerekiyor", "Requires a prerequisite quest")), 1.00, 0.13, 0.13)
@@ -2537,10 +2571,52 @@ local function setActiveTab(tabKey)
 	updateMenuContent()
 end
 
+-- A quest timer as a clock: 34:30, or 1:05:12 past an hour
+function H.formatQuestTimer(secs)
+	secs = math.max(0, math.floor(secs))
+	local h = math.floor(secs / 3600)
+	local mm = math.floor((secs % 3600) / 60)
+	local ss = secs % 60
+	if h > 0 then return string.format("%d:%02d:%02d", h, mm, ss) end
+	return string.format("%d:%02d", mm, ss)
+end
+
+-- A quest timer in words for the tooltip: "34 min 30 sec", "1 hr 5 min"
+function H.formatQuestTimerWords(secs)
+	secs = math.max(0, math.floor(secs))
+	local h = math.floor(secs / 3600)
+	local mm = math.floor((secs % 3600) / 60)
+	local ss = secs % 60
+	if h > 0 then return string.format(L("%d sa %d dk", "%d hr %d min"), h, mm) end
+	if mm > 0 then return string.format(L("%d dk %d sn", "%d min %d sec"), mm, ss) end
+	return string.format(L("%d sn", "%d sec"), ss)
+end
+
+-- A timer as time left: "Kalan 34:30" / "34:30 left"
+function H.formatQuestTimerTag(secs)
+	return string.format(L("Kalan %s", "%s left"), H.formatQuestTimer(secs))
+end
+
+-- A timer's colour: light blue like Questie's timer, green once the quest is complete, red in its last minute
+function H.questTimerColor(secs, complete)
+	if secs < 60 then return 1.00, 0.35, 0.30 end
+	if complete then return 0.40, 0.95, 0.40 end
+	return 0.53, 0.81, 0.98
+end
+
+-- A timed quest's countdown in its row's tag
+function H.setQuestTimerTag(row, it, secs)
+	row._right:SetText(T(H.formatQuestTimerTag(secs)))
+	row._right:SetTextColor(H.questTimerColor(secs, it.complete))
+end
+
 function H.buildQuestListItem(q, mapID)
 	local tag
 	local isDone = q.status == "active" and Core.isQuestComplete(q.id)
-	if isDone then
+	local timeLeft = q.status == "active" and Core.getQuestTimeLeft(q.id) or nil
+	if timeLeft then
+		tag = H.formatQuestTimerTag(timeLeft)
+	elseif isDone then
 		tag = L("Tamamlandı", "Complete")
 	elseif q.status == "active" then
 		tag = L("Aktif", "Active")
@@ -2572,6 +2648,7 @@ function H.buildQuestListItem(q, mapID)
 		sub = formatQuestSubtitle(q),
 		right = tag,
 		complete = isDone,
+		timerQid = timeLeft and q.id or nil,
 		diffR = qr,
 		diffG = qg,
 		diffB = qb,
@@ -2864,7 +2941,10 @@ local function refreshQuestsList(mapID, qSum)
 					row._icon:SetVertexColor(1, 1, 1, 1)
 				end
 				row._name:SetTextColor(qr, qg, qb)
-				if it.complete then
+				local secs = it.timerQid and Core.getQuestTimeLeft(it.timerQid)
+				if secs then
+					H.setQuestTimerTag(row, it, secs)
+				elseif it.complete then
 					row._right:SetTextColor(0.40, 0.95, 0.40)
 				else
 					row._right:SetTextColor(0.68, 0.84, 0.92)
@@ -4236,6 +4316,7 @@ local function buildSettingsHolder(parent)
 	addCheck("autoClearOnArrival",          L("Hedefe Gelince 3D Oku Otomatik Kaldır", "Auto-Clear 3D Arrow on Arrival"))
 	addCheck("rightClickQuestNav",          L("Haritada Görev/Pin Sağ Tık & Shift+Tık Navigasyon", "Right-Click / Shift-Click Map Quests to Navigate"))
 	addCheck("trackCorpse",                 L("Ölünce Cesedi Göster", "Track Corpse on Death"))
+	addCheck("showQuestTimers",             L("Görev Sürelerini Ekranda Göster", "Show Quest Timers on Screen"))
 	if ns.isClassicEra then
 		addCheck("showFlights",             L("Uçuş Noktaları (Flight Master)", "Flight Masters"))
 		addCheck("showOtherFactionFlights", L("Karşı Taraf Uçuşlarını da Göster", "Opposite Faction Flights"))
@@ -4278,8 +4359,10 @@ local function buildSettingsHolder(parent)
 		ns.db.infoBarScale = 1.0
 		ns.db.infoBarOffset = nil
 		ns.db.hudPoint = nil
+		ns.db.questTimerPoint = nil
 		UI.applyMapScale()
 		UI.resetHudPosition()
+		UI.resetQuestTimerPosition()
 		UI.resetInfoBarPosition()
 		Core.print(L("Harita ölçeği ve konumlar sıfırlandı.", "Map scale and positions reset."))
 		updateMenuContent()
@@ -4619,6 +4702,8 @@ local function buildMenu()
 
 	m._settingsHolder = buildSettingsHolder(child)
 	m._detailHolder = buildQuestDetailHolder(child)
+
+	m:HookScript("OnUpdate", H.tickQuestTimers)
 
 	W.menu = m
 	return m
@@ -5023,6 +5108,167 @@ local function buildTrackerHUD()
 	return hud
 end
 
+-- On-screen quest timers: a small window in the game's own frame art, like its Clock and Stopwatch, with the
+-- quest's name and a bar per timed quest that empties as the time runs out ("Kalan 24:50" on it). Drag it to move
+-- it; its X closes it until another timed quest starts.
+local TIMER = { w = 240, head = 32, row = 34, pad = 12 }
+local function buildQuestTimerFrame()
+	local f = CreateFrame("Frame", "NavigatorForeverQuestTimers", UIParent, BD)
+	f:SetSize(TIMER.w, TIMER.head + TIMER.row + 6)
+	-- Above the minimap cluster's texts (Forever's layer line) and other HUD frames, below popups
+	f:SetFrameStrata("HIGH")
+	f:SetClampedToScreen(true)
+	f:SetMovable(true)
+	f:EnableMouse(true)
+	f:RegisterForDrag("LeftButton")
+	styleCamelotWindow(f)
+	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+	f:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		if self.SetUserPlaced then self:SetUserPlaced(false) end
+		if ns.db then
+			local p, _, rp, x, y = self:GetPoint()
+			ns.db.questTimerPoint = { p, rp, x, y }
+		end
+	end)
+
+	local icon = f:CreateTexture(nil, "ARTWORK")
+	icon:SetSize(18, 18)
+	icon:SetPoint("TOPLEFT", f, "TOPLEFT", TIMER.pad, -9)
+	icon:SetTexture("Interface\\Icons\\INV_Misc_PocketWatch_01")
+	if icon.SetTexCoord then icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+	local title = makeText(f, 12, FONT, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	title:SetPoint("LEFT", icon, "RIGHT", 6, 0)
+	title:SetText(T(L("Görev Süreleri", "Quest Timers")))
+
+	-- The game's own close button inside the title row's right end, as on the Clock window, above the border art
+	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+	close:SetSize(22, 22)
+	close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -5, -6)
+	close:SetFrameLevel((f:GetFrameLevel() or 1) + 25)
+	close:SetScript("OnClick", function() H.closeQuestTimers() end)
+	f._close = close
+
+	f:SetScript("OnUpdate", function(self, elapsed)
+		self._acc = (self._acc or 0) + (elapsed or 0)
+		if self._acc < 0.5 then return end
+		self._acc = 0
+		H.updateQuestTimerFrame()
+	end)
+	f._rows = {}
+	f:Hide()
+	W.questTimers = f
+	UI.resetQuestTimerPosition(true)
+	return f
+end
+
+-- One quest's row: its name in gold over a bar with the time left on it
+function H.getQuestTimerRow(f, i)
+	local r = f._rows[i]
+	if r then return r end
+	r = CreateFrame("Frame", nil, f)
+	r:SetSize(TIMER.w - TIMER.pad * 2, TIMER.row)
+	r:SetPoint("TOPLEFT", f, "TOPLEFT", TIMER.pad, -TIMER.head - (i - 1) * TIMER.row)
+	local name = makeText(r, 11, FONT, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	name:SetPoint("TOPLEFT", r, "TOPLEFT", 0, 0)
+	name:SetPoint("RIGHT", r, "RIGHT", 0, 0)
+	name:SetJustifyH("LEFT")
+	if name.SetWordWrap then name:SetWordWrap(false) end
+	r._name = name
+	local bg = r:CreateTexture(nil, "BACKGROUND")
+	bg:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -15)
+	bg:SetPoint("RIGHT", r, "RIGHT", 0, 0)
+	bg:SetHeight(14)
+	bg:SetTexture(WHITE)
+	bg:SetVertexColor(0, 0, 0, 0.65)
+	local sb = CreateFrame("StatusBar", nil, r)
+	sb:SetPoint("TOPLEFT", bg, "TOPLEFT", 1, -1)
+	sb:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT", -1, 1)
+	sb:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+	sb:SetMinMaxValues(0, 1)
+	sb:SetValue(1)
+	r._sb = sb
+	local timeText = makeText(sb, 10, FONT, 1, 1, 1, "OUTLINE")
+	timeText:SetPoint("CENTER", sb, "CENTER", 0, 0)
+	r._time = timeText
+	f._rows[i] = r
+	return r
+end
+
+-- A timer bar's colour: blue, green once the quest is complete, red in its last minute
+function H.questTimerBarColor(secs, complete)
+	if secs < 60 then return 0.85, 0.12, 0.10 end
+	if complete then return 0.15, 0.72, 0.15 end
+	return 0.20, 0.52, 0.95
+end
+
+-- The X: hides the window for the timers running now; one that starts later opens it again
+function H.closeQuestTimers()
+	S.timersClosed = S.timersClosed or {}
+	for _, t in ipairs(Core.getQuestTimers()) do S.timersClosed[t.id] = true end
+	if W.questTimers then W.questTimers:Hide() end
+end
+
+-- Shows a row per running quest timer; hidden when none runs, the window was closed, or the setting is off
+function H.updateQuestTimerFrame()
+	local f = W.questTimers
+	if not f then return end
+	S.timersClosed = S.timersClosed or {}
+	local closed = S.timersClosed
+	if not ns.db or ns.db.showQuestTimers == false then
+		S.timersClosed = {}
+		f:Hide()
+		return
+	end
+	local timers = Core.getQuestTimers(true)
+	local running, anyOpen = {}, false
+	for _, t in ipairs(timers) do
+		running[t.id] = true
+		if not closed[t.id] then anyOpen = true end
+	end
+	for id in pairs(closed) do
+		if not running[id] then closed[id] = nil end
+	end
+	if not anyOpen then
+		f:Hide()
+		return
+	end
+	S.timersClosed = {}
+
+	-- The bar's full length: the game's time allowed, else the longest time left seen (kept over a reload)
+	ns.db.questTimerTotals = ns.db.questTimerTotals or {}
+	local totals = ns.db.questTimerTotals
+	for id in pairs(totals) do
+		if not running[id] then totals[id] = nil end
+	end
+	for i, t in ipairs(timers) do
+		local total = Core.getQuestTimeAllowed(t.id) or math.max(totals[t.id] or 0, t.secs)
+		totals[t.id] = total
+		local r = H.getQuestTimerRow(f, i)
+		r._name:SetText(T(t.name or ("#" .. tostring(t.id))))
+		r._time:SetText(T(string.format(L("Kalan Süre: %s", "Time Left: %s"), H.formatQuestTimer(t.secs))))
+		r._sb:SetValue(math.max(0, math.min(1, t.secs / total)))
+		r._sb:SetStatusBarColor(H.questTimerBarColor(t.secs, Core.isQuestComplete(t.id)))
+		r:Show()
+	end
+	for i = #timers + 1, #f._rows do f._rows[i]:Hide() end
+	f:SetHeight(TIMER.head + #timers * TIMER.row + 6)
+	f:Show()
+end
+
+function UI.resetQuestTimerPosition(useSaved)
+	local f = W.questTimers
+	if not f then return end
+	f:ClearAllPoints()
+	local pt = useSaved and ns.db and ns.db.questTimerPoint
+	if pt and pt[1] then
+		f:SetPoint(pt[1], UIParent, pt[2] or pt[1], pt[3] or 0, pt[4] or 0)
+	else
+		-- Below the navigation arrow's default place
+		f:SetPoint("TOP", UIParent, "TOP", 0, -232)
+	end
+end
+
 function UI.resetHudPosition(useSaved)
 	if not W.hud then return end
 	W.hud:ClearAllPoints()
@@ -5097,9 +5343,24 @@ end
 local function positionMinimapButton()
 	if not W.miniBtn or not Minimap then return end
 	local angle = math.rad((ns.db and ns.db.minimapAngle) or 215)
-	local radius = 80
+	local mw = (Minimap.GetWidth and num(Minimap:GetWidth())) or 140
+	local mh = (Minimap.GetHeight and num(Minimap:GetHeight())) or mw
+	if mw <= 0 then mw = 140 end
+	if mh <= 0 then mh = mw end
+	local rx = (mw * 0.5) + 6
+	local ry = (mh * 0.5) + 6
+	local cx, cy = math.cos(angle), math.sin(angle)
+	local x, y
+	if H.isMinimapSquare and H.isMinimapSquare() then
+		local diag = 1.41421356
+		x = math.max(-rx, math.min(rx, cx * rx * diag))
+		y = math.max(-ry, math.min(ry, cy * ry * diag))
+	else
+		x = cx * rx
+		y = cy * ry
+	end
 	W.miniBtn:ClearAllPoints()
-	W.miniBtn:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius)
+	W.miniBtn:SetPoint("CENTER", Minimap, "CENTER", x, y)
 end
 
 local function buildMinimapButton()
@@ -5150,6 +5411,9 @@ local function buildMinimapButton()
 
 	W.miniBtn = btn
 	positionMinimapButton()
+	if Minimap.HookScript then
+		pcall(Minimap.HookScript, Minimap, "OnSizeChanged", positionMinimapButton)
+	end
 	btn:SetShown(ns.db and ns.db.showMinimapButton ~= false)
 end
 
@@ -6135,6 +6399,7 @@ function UI.refreshAll()
 		W.coordsBar:SetShown(ns.isClassicEra and ns.db.showCoords == true)
 	end
 	if W.miniBtn and ns.db then
+		positionMinimapButton()
 		W.miniBtn:SetShown(ns.db.showMinimapButton ~= false)
 	end
 	S.miniDirty = true
@@ -6145,6 +6410,7 @@ function UI.refreshAll()
 	updateMenuContent()
 	if W.hud then H.applyHudArrowStyle(W.hud) end
 	updateTrackerHUDVisibility()
+	H.updateQuestTimerFrame()
 end
 
 function UI.scheduleRefresh()
@@ -6351,6 +6617,7 @@ function UI.init()
 	S.worldMapHooked = true
 
 	buildTrackerHUD()
+	buildQuestTimerFrame()
 	buildMinimapButton()
 	H.buildMinimapPins()
 	buildFadeWatcher()

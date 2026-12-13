@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.3.6"
+ns.VERSION = "0.3.7"
 ns.LOGO = "Interface\\AddOns\\NavigatorForever\\Media\\Logo"
 ns.ARROW_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\Arrow"
 ns.ARROW_GEM_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\ArrowGem"
@@ -127,6 +127,8 @@ ns.DEFAULTS = {
 	autoClearOnArrival = true,
 	rightClickQuestNav = true,
 	trackCorpse = true,
+	showQuestTimers = true,
+	questTimerPoint = nil,
 	fadeWhileMoving = ns.isClassicEra,
 	fadeAlpha = 0.45,
 	mapScale = 1.0,

@@ -266,6 +266,9 @@ C_SkillInfo = {
 -- Mocked Questie runtime modules for per-zone quest completion & quest-giver routing tests
 local mockCompletedQuests = { [1001] = true }
 local mockReadyTurnIn = { [1008] = true }
+-- Running quest timers, as Forever's C_QuestLog.GetQuestTimers lists them
+local mockQuestTimers = {}
+local mockTimeAllowed = {}
 -- What the game reports for a quest's objectives (C_QuestLog.GetQuestObjectives)
 local mockQuestObjectives = {
 	[1102] = {
@@ -284,6 +287,8 @@ C_QuestLog = {
 	IsQuestFlaggedCompleted = function(id) return mockCompletedQuests[id] == true end,
 	IsOnQuest = function(id) return id == 1003 or id == 1008 or id == 1102 end,
 	GetQuestObjectives = function(id) return mockQuestObjectives[id] end,
+	GetQuestTimers = function() return mockQuestTimers end,
+	GetTimeAllowed = function(id) local t = mockTimeAllowed[id]; if t then return t, 0 end end,
 	GetTitleForQuestID = function(id) return mockQuestTitles[id] end,
 	IsComplete = function(id) return mockReadyTurnIn[id] == true end,
 	GetNumQuestLogEntries = function() return 45, 40 end,
@@ -1866,6 +1871,77 @@ mockReadyTurnIn[1102] = nil
 nsC.UI.refreshMenu()
 local openRow = findQuestRow(1102)
 expect(openRow ~= nil and openRow._item.right == "Aktif" and openRow._item.complete == false, "An unfinished active quest still says Aktif")
+
+-- A timed quest's tag is its countdown, which runs while the panel is open, and its tooltip says how long is left
+;(function()
+	mockQuestTimers = { { questID = 1102, questTimer = 2070 } }
+	nsC.UI.refreshMenu()
+	local timedRow = findQuestRow(1102)
+	local timedColor = timedRow and timedRow._right._textColor
+	expect(timedRow ~= nil and timedRow._item.right == "Kalan 34:30" and timedRow._item.timerQid == 1102
+		and timedColor ~= nil and timedColor[3] > 0.9 and timedColor[1] < 0.6,
+		"A timed quest shows its time left, Kalan 34:30, in light blue instead of Aktif")
+	local timedTip = {}
+	GameTooltip.AddLine = function(_, line) timedTip[#timedTip + 1] = tostring(line) end
+	timedRow._OnEnter(timedRow)
+	GameTooltip.AddLine = nil
+	local timedTipLine = false
+	for _, line in ipairs(timedTip) do if line:find("34 dk 30 sn", 1, true) then timedTipLine = true end end
+	expect(timedTipLine, "The timed quest's tooltip says how long is left: 34 dk 30 sn")
+	mockQuestTimers[1].questTimer = 3725
+	NavigatorForeverMenuFrame._OnUpdate(NavigatorForeverMenuFrame, 0.6)
+	expect(timedRow._right._text == "Kalan 1:02:05", "The countdown runs while the panel is open and shows hours past an hour")
+	mockReadyTurnIn[1102] = true
+	nsC.UI.refreshMenu()
+	timedRow = findQuestRow(1102)
+	expect(timedRow._right._text == "Kalan 1:02:05" and timedRow._right._textColor[2] > 0.9 and timedRow._right._textColor[1] < 0.5,
+		"A complete timed quest keeps its countdown, in green")
+	mockQuestTimers[1].questTimer = 42
+	NavigatorForeverMenuFrame._OnUpdate(NavigatorForeverMenuFrame, 0.6)
+	expect(timedRow._right._text == "Kalan 0:42" and timedRow._right._textColor[1] == 1 and timedRow._right._textColor[2] < 0.5,
+		"The countdown turns red in its last minute")
+	-- On screen, with the map closed too: a window with the quest's name over a bar that empties as time runs out
+	local onScreen = NavigatorForeverQuestTimers
+	mockTimeAllowed[1102] = 3600
+	nsC.UI.refreshAll()
+	local tr = onScreen and onScreen._rows and onScreen._rows[1]
+	expect(onScreen ~= nil and onScreen:IsShown() and tr ~= nil and tr._name._text == "Key Ingredients" and tr._time._text == "Kalan Süre: 0:42",
+		"A running quest timer is shown on screen: Key Ingredients over a bar saying Kalan Süre: 0:42")
+	local fill
+	tr._sb.SetValue = function(_, v) fill = v end
+	mockQuestTimers[1].questTimer = 1800
+	onScreen._OnUpdate(onScreen, 0.6)
+	expect(tr._time._text == "Kalan Süre: 30:00" and fill ~= nil and math.abs(fill - 0.5) < 0.001,
+		"The on-screen timer counts down and its bar is half empty at half the time allowed")
+	tr._sb.SetValue = nil
+	onScreen._OnDragStart(onScreen)
+	onScreen._OnDragStop(onScreen)
+	expect(type(nsC.db.questTimerPoint) == "table" and nsC.db.questTimerPoint[1] ~= nil, "Dragging the timer window keeps its new place")
+	onScreen._close._OnClick(onScreen._close)
+	onScreen._OnUpdate(onScreen, 0.6)
+	nsC.UI.refreshAll()
+	expect(not onScreen:IsShown(), "Its X closes the timer window, and it stays closed while the same timer runs")
+	mockQuestTimers[2] = { questID = 1003, questTimer = 300 }
+	nsC.UI.refreshAll()
+	expect(onScreen:IsShown() and onScreen._rows[2] ~= nil and onScreen._rows[2]:IsShown() and onScreen._rows[2]._name._text == "Gold Dust Exchange",
+		"A timed quest that starts later opens the window again, with a row per timer")
+	mockQuestTimers[2] = nil
+	nsC.db.showQuestTimers = false
+	nsC.UI.refreshAll()
+	expect(not onScreen:IsShown(), "Turning the setting off hides the on-screen timers")
+	nsC.db.showQuestTimers = true
+	nsC.UI.refreshAll()
+	expect(onScreen:IsShown() and not onScreen._rows[2]:IsShown(), "Turning it back on shows them again, one row per running timer")
+	mockReadyTurnIn[1102] = nil
+	mockQuestTimers = {}
+	onScreen._OnUpdate(onScreen, 0.6)
+	expect(not onScreen:IsShown(), "The on-screen timers hide when no quest timer runs")
+	NavigatorForeverMenuFrame._OnUpdate(NavigatorForeverMenuFrame, 0.6)
+	runTimers()
+	timedRow = findQuestRow(1102)
+	expect(timedRow ~= nil and timedRow._item.right == "Aktif" and timedRow._item.timerQid == nil,
+		"When the timer is gone the list refreshes and the quest says Aktif again")
+end)()
 WorldMapFrame:SetMapID(1429)
 runTimers();
 
@@ -2099,6 +2175,35 @@ runTimers();
 	nsC.Core.clearQuestCache(true)
 	WorldMapFrame:SetMapID(1429)
 	runTimers()
+end)();
+
+-- Scenario 17: Minimap button rides on the outer rim of WoW Forever's larger round minimap (198x198) and square minimaps
+(function()
+	local origW, origH = Minimap:GetWidth(), Minimap:GetHeight()
+	local origShape = _G.GetMinimapShape
+	local origAng = nsC.db.minimapAngle
+	local lastPt = nil
+	NavigatorForeverMinimapButton.SetPoint = function(_, pt, rel, relPt, x, y) lastPt = { pt, rel, relPt, x, y } end
+
+	Minimap:SetSize(198, 198)
+	_G.GetMinimapShape = function() return "ROUND" end
+	nsC.db.minimapAngle = 0 -- straight right (3 o'clock)
+	nsC.UI.refreshAll()
+	expect(lastPt ~= nil and math.abs((lastPt[4] or 0) - 105) < 0.5 and math.abs(lastPt[5] or 0) < 0.5,
+		"On Forever's 198x198 round Minimap, button sits on outer rim at radius 105 (not inside at 80)")
+
+	-- Square minimap corner clamp (45 degrees -> sits on corner edge (105, 105), not inside!)
+	_G.GetMinimapShape = function() return "SQUARE" end
+	nsC.db.minimapAngle = 45
+	nsC.UI.refreshAll()
+	expect(lastPt ~= nil and math.abs((lastPt[4] or 0) - 105) < 0.5 and math.abs((lastPt[5] or 0) - 105) < 0.5,
+		"On a SQUARE minimap, button clamps cleanly along the outer square border")
+
+	NavigatorForeverMinimapButton.SetPoint = nil
+	Minimap:SetSize(origW, origH)
+	_G.GetMinimapShape = origShape
+	nsC.db.minimapAngle = origAng
+	nsC.UI.refreshAll()
 end)()
 
 print("SIM DONE")
