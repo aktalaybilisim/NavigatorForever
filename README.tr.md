@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Sürüm 0.3.7 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.3.8 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 0.2.3'e kadar adı **Map Forever** idi. CurseForge'da bu adı başka bir eklenti kullandığı için 0.3.0'dan itibaren klasör `NavigatorForever`, komut `/nf`.
 
@@ -25,7 +25,7 @@ Sürüm 0.3.7 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 
 ### 2. Görevler Sekmesi: Bölgede Ne Kaldı?
 - **[Questie](https://www.curseforge.com/wow/addons/questie) gerekir** (oyun içinde canlı okunur; Questie'nin kodu veya verisi eklentiye dahil değildir). Navigator Forever'ın geri kalanı Questie olmadan da çalışır.
-- **Bölgede henüz yapmadığın görevler, Görev Günlüğündeki aktif görevlerin ve görev zincirleri** (zincirin nereden başladığı ve kilitli görevlerin hangi görevi gerektirdiği); her satırda seviye, XP, para ve itibar ödülü. Yalnızca kendi fraksiyonunun görevleri ve iki fraksiyonun ortak görevleri listelenir. Filtrelerdeki sayılar ne kaldığını bir bakışta gösterir: `Tümü`, `Alınabilir (21)`, `Aktif (1)`, `Ön Görev (16)`. Hedefleri biten aktif görevde `Tamamlandı` yazar; süreli görevde onun yerine kalan süre geri sayar (`Kalan 34:30`), çalışan görev süreleri harita kapalıyken de küçük bir pencerede görünür; her görevin süre bittikçe boşalan bir çubuğu var (sürükleyerek taşınır, X ile kapanır), elit görevin seviyesinde `+` olur (`[46+]`). Aldığın bir görevin üstüne gelince hedefleri ilerlemesiyle listelenir (`0/4 Thick Leather (4 kaldı)`); almadığın görevde hedef özeti görünür. Harita `Aktif` ile, o bölgedeki görevlerinle açılır; bölgede aktif görevin yoksa `Alınabilir` ile açılır. Seçtiğin filtre harita kapanana kadar kalır. Girişi bölgede olan zindanların görevleri de listelenir: bölgenin kendi görevlerinden sonra, zindanın adını taşıyan bir başlığın altında, seviyeden sonra `D` ile (Riverglades'te `Krol'dok Stronghold` başlığı altında `[41] D Key Ingredients`).
+- **Bölgede henüz yapmadığın görevler, Görev Günlüğündeki aktif görevlerin ve görev zincirleri** (zincirin nereden başladığı ve kilitli görevlerin hangi görevi gerektirdiği); her satırda seviye, XP, para ve itibar ödülü. Yalnızca kendi fraksiyonunun görevleri ve iki fraksiyonun ortak görevleri listelenir. Filtrelerdeki sayılar ne kaldığını bir bakışta gösterir: `Tümü`, `Alınabilir (21)`, `Aktif (1)`, `Ön Görev (16)`. Hedefleri biten aktif görevde `Tamamlandı` yazar; süreli görevde onun yerine kalan süre geri sayar (`Kalan Süre: 34:30`), çalışan görev süreleri harita kapalıyken de küçük bir pencerede görünür; her görevin süre bittikçe boşalan bir çubuğu var (sürükleyerek taşınır, X ile kapanır), elit görevin seviyesinde `+` olur (`[46+]`). Aldığın bir görevin üstüne gelince hedefleri ilerlemesiyle listelenir (`0/4 Thick Leather (4 kaldı)`); almadığın görevde hedef özeti görünür. Harita `Aktif` ile, o bölgedeki görevlerinle açılır; bölgede aktif görevin yoksa `Alınabilir` ile açılır. Seçtiğin filtre harita kapanana kadar kalır. Girişi bölgede olan zindanların görevleri de listelenir: bölgenin kendi görevlerinden sonra, zindanın adını taşıyan bir başlığın altında, seviyeden sonra `D` ile (Riverglades'te `Krol'dok Stronghold` başlığı altında `[41] D Key Ingredients`).
 - **Her haritada açılır-kapanır Zanaat, Meslek ve Sınıf kategorileri:** Zanaat (`Craftsman's Writ`), Kampçılık, Balıkçılık, Aşçılık, İlk Yardım, ana meslek ve kendi Sınıf görevlerin her bölge ve kıta haritasında Blizzard Görev Günlüğü görünümünde açılır-kapanır (`+` / `-`) ayrı kategorilerde listelenir. Baktığın haritada işi olan kategoriler açık gelir ve `Bu bölgede` diye işaretlenir; başka bölgelerdeki aktif görevler tıkla-aç (`+`) şeklinde derli toplu durur, alt satırda hedef bölgesini gösterir ve sağ tıkla Dünya Haritasını doğrudan o bölgeye geçirip 3D oku hedefe çevirir.
 - **Bölge başlığı:** seviye aralığı, balıkçılık (senin becerin ve bölgenin istediği), görev ilerlemesi (`1/39 (%3)`) ve keşif ilerlemesi (`3/20 (%15)`).
 - **Arama ve `Düşük seviye görevleri gizle`:** ada, ön göreve veya seviyeye göre arama; kutucuk gri görevleri WoW'un kendi eşiğiyle (`GetQuestGreenRange()`) gizler, Görev Günlüğündeki görevleri asla gizlemez ve kaç görev gizlediğini gösterir.
@@ -135,6 +135,7 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 | `/nf ok pusula\|tomtom` | `/nf arrow compass\|tomtom` | Yolu Navigator pusulası ya da TomTom oku göstersin (TomTom yüklü olmalı) |
 | `/nf dil tr\|en` | `/nf lang` | Türkçe / İngilizce dil değiştir |
 | `/nf harf` | `/nf letters` | Gerçek Türkçe harfler (`ş ğ ı`) / font uyumlu harfler (`s g i`) |
+| `/nf sure` | `/nf timer` | Süre testi: Görev Günlüğündeki ilk iki göreve sahte süreler (1:30 ve 45:00) verir; süreli görev olmadan geri sayımı ve süre penceresini görmek için. Tekrar yazınca kapanır |
 | `/nf sifirla` | `/nf reset` | Harita ölçeği, Bilgi Çubuğu ve Pusula konumunu sıfırla |
 
 ---

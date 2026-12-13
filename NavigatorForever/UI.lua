@@ -2141,6 +2141,7 @@ local function acquireListRow(idx, parent)
 	rright:SetPoint("TOPRIGHT", -4, -6)
 	rright:SetWidth(72)
 	rright:SetJustifyH("RIGHT")
+	if rright.SetWordWrap then rright:SetWordWrap(false) end
 	row._right = rright
 
 	local rname = makeText(row, 12, FONT, C_TITLE[1], C_TITLE[2], C_TITLE[3])
@@ -2594,7 +2595,7 @@ end
 
 -- A timer as time left: "Kalan 34:30" / "34:30 left"
 function H.formatQuestTimerTag(secs)
-	return string.format(L("Kalan %s", "%s left"), H.formatQuestTimer(secs))
+	return string.format(L("Kalan Süre: %s", "Time Left: %s"), H.formatQuestTimer(secs))
 end
 
 -- A timer's colour: light blue like Questie's timer, green once the quest is complete, red in its last minute
@@ -2604,9 +2605,19 @@ function H.questTimerColor(secs, complete)
 	return 0.53, 0.81, 0.98
 end
 
+-- A row's right tag takes the room its text needs ("Kalan Süre: 40:15"), never less than 72 px; the name gives way.
+-- Rounded up to 6 px so a countdown's changing digits do not make the name jitter.
+function H.fitRightTag(row)
+	local fs = row._right
+	local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+	w = (type(w) == "number" and not ns.isSecret(w)) and w or 0
+	fs:SetWidth(math.max(72, math.ceil((w + 2) / 6) * 6))
+end
+
 -- A timed quest's countdown in its row's tag
 function H.setQuestTimerTag(row, it, secs)
 	row._right:SetText(T(H.formatQuestTimerTag(secs)))
+	H.fitRightTag(row)
 	row._right:SetTextColor(H.questTimerColor(secs, it.complete))
 end
 
@@ -2901,6 +2912,7 @@ local function refreshQuestsList(mapID, qSum)
 		row:SetPoint("TOPRIGHT", holder, "TOPRIGHT", 0, y)
 		row._name:SetText(it.display)
 		row._right:SetText(T(it.right))
+		H.fitRightTag(row)
 		if it.sub and it.sub ~= "" then
 			row._sub:SetText(it.sub)
 			row._sub:Show()
@@ -3098,6 +3110,7 @@ local function refreshExploreList(mapID, analysis)
 		end
 		row._name:SetText(T(it.plainName))
 		row._right:SetText(T(it.right))
+		H.fitRightTag(row)
 		if isActive then
 			row._name:SetTextColor(ACTIVE_RGB[1], ACTIVE_RGB[2], ACTIVE_RGB[3])
 			row._right:SetTextColor(ACTIVE_RGB[1], ACTIVE_RGB[2], ACTIVE_RGB[3])
@@ -3258,6 +3271,7 @@ function H.refreshProfessionsList(mapID, myProfs)
 			row._name:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
 		end
 		row._right:SetText(T(it.right))
+		H.fitRightTag(row)
 		row._right:SetTextColor(it.tr, it.tg, it.tb)
 		row._sub:SetText(it.sub)
 		row._sub:Show()
@@ -5111,17 +5125,23 @@ end
 -- On-screen quest timers: a small window in the game's own frame art, like its Clock and Stopwatch, with the
 -- quest's name and a bar per timed quest that empties as the time runs out ("Kalan 24:50" on it). Drag it to move
 -- it; its X closes it until another timed quest starts.
-local TIMER = { w = 240, head = 32, row = 34, pad = 12 }
+local TIMER = { w = 240, head = 32, row = 46, pad = 12,
+	-- Forever's own timer-bar fills (its breath bar's, a channel's green, an interrupted cast's red)
+	fill = { normal = "ui-castingbar-filling-applyingcrafting", done = "ui-castingbar-filling-channel", low = "ui-castingbar-interrupted" } }
 local function buildQuestTimerFrame()
 	local f = CreateFrame("Frame", "NavigatorForeverQuestTimers", UIParent, BD)
 	f:SetSize(TIMER.w, TIMER.head + TIMER.row + 6)
-	-- Above the minimap cluster's texts (Forever's layer line) and other HUD frames, below popups
-	f:SetFrameStrata("HIGH")
+	-- In the minimap cluster's own layer (LOW) at its lowest level, so the minimap and anything opened from it (button
+	-- bins, menus, layer lines) draws over the window whole; the game's own quest timer frame sits low as well
+	f:SetFrameStrata("LOW")
 	f:SetClampedToScreen(true)
 	f:SetMovable(true)
 	f:EnableMouse(true)
 	f:RegisterForDrag("LeftButton")
 	styleCamelotWindow(f)
+	-- Keep the whole window within a few frame levels (border just above the bars, X above the border), so another
+	-- addon's menu opened over it, such as a minimap button bin, covers it whole instead of slipping between its layers
+	if f._borderFrame then f._borderFrame:SetFrameLevel((f:GetFrameLevel() or 1) + 3) end
 	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
 	f:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
@@ -5145,7 +5165,7 @@ local function buildQuestTimerFrame()
 	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
 	close:SetSize(22, 22)
 	close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -5, -6)
-	close:SetFrameLevel((f:GetFrameLevel() or 1) + 25)
+	close:SetFrameLevel((f:GetFrameLevel() or 1) + 4)
 	close:SetScript("OnClick", function() H.closeQuestTimers() end)
 	f._close = close
 
@@ -5162,7 +5182,9 @@ local function buildQuestTimerFrame()
 	return f
 end
 
--- One quest's row: its name in gold over a bar with the time left on it
+-- One quest's row: its name in gold, then a bar in the game's own timer-bar art (as its breath bar and cast bar
+-- draw it on Forever: fill, background, frame, and the text box under the bar with the time left in it).
+-- Classic Era, without those atlases, gets a plain bar in the same place.
 function H.getQuestTimerRow(f, i)
 	local r = f._rows[i]
 	if r then return r end
@@ -5175,31 +5197,74 @@ function H.getQuestTimerRow(f, i)
 	name:SetJustifyH("LEFT")
 	if name.SetWordWrap then name:SetWordWrap(false) end
 	r._name = name
-	local bg = r:CreateTexture(nil, "BACKGROUND")
-	bg:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -15)
-	bg:SetPoint("RIGHT", r, "RIGHT", 0, 0)
-	bg:SetHeight(14)
-	bg:SetTexture(WHITE)
-	bg:SetVertexColor(0, 0, 0, 0.65)
+
 	local sb = CreateFrame("StatusBar", nil, r)
-	sb:SetPoint("TOPLEFT", bg, "TOPLEFT", 1, -1)
-	sb:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT", -1, 1)
-	sb:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+	sb:SetPoint("TOPLEFT", r, "TOPLEFT", 2, -16)
+	sb:SetPoint("RIGHT", r, "RIGHT", -2, 0)
+	sb:SetHeight(13)
 	sb:SetMinMaxValues(0, 1)
 	sb:SetValue(1)
 	r._sb = sb
-	local timeText = makeText(sb, 10, FONT, 1, 1, 1, "OUTLINE")
-	timeText:SetPoint("CENTER", sb, "CENTER", 0, 0)
+	r._art = atlasExists(TIMER.fill.normal) and atlasExists("ui-castingbar-frame")
+
+	local textBox = r:CreateTexture(nil, "BACKGROUND", nil, 0)
+	textBox:SetPoint("TOPLEFT", sb, "TOPLEFT", 0, 0)
+	textBox:SetPoint("BOTTOMRIGHT", sb, "BOTTOMRIGHT", 0, -14)
+	local bg = r:CreateTexture(nil, "BACKGROUND", nil, 1)
+	bg:SetPoint("TOPLEFT", sb, "TOPLEFT", -1, 1)
+	bg:SetPoint("BOTTOMRIGHT", sb, "BOTTOMRIGHT", 1, -1)
+	if r._art then
+		setAtlas(textBox, "ui-castingbar-textbox", false)
+		setAtlas(bg, "ui-castingbar-background", false)
+		-- The frame sits above the fill, as on the game's bar
+		local border = sb:CreateTexture(nil, "OVERLAY")
+		border:SetPoint("TOPLEFT", sb, "TOPLEFT", -2, 2)
+		border:SetPoint("BOTTOMRIGHT", sb, "BOTTOMRIGHT", 2, -2)
+		setAtlas(border, "ui-castingbar-frame", false)
+	else
+		textBox:SetTexture(WHITE)
+		textBox:SetVertexColor(0, 0, 0, 0.45)
+		bg:SetTexture(WHITE)
+		bg:SetVertexColor(0, 0, 0, 0.65)
+		sb:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+	end
+
+	local timeText = makeText(r, 10, FONT, 1, 1, 1)
+	timeText:SetPoint("TOPLEFT", sb, "BOTTOMLEFT", 0, 0)
+	timeText:SetPoint("BOTTOMRIGHT", sb, "BOTTOMRIGHT", 0, -12)
+	timeText:SetJustifyH("CENTER")
 	r._time = timeText
 	f._rows[i] = r
 	return r
 end
 
--- A timer bar's colour: blue, green once the quest is complete, red in its last minute
+-- Which fill a timer bar gets: red in its last minute, green once the quest is complete, else the breath bar's
+function H.questTimerBarKind(secs, complete)
+	if secs < 60 then return "low" end
+	if complete then return "done" end
+	return "normal"
+end
+
+-- The plain bar's colour for each kind (Classic Era)
 function H.questTimerBarColor(secs, complete)
-	if secs < 60 then return 0.85, 0.12, 0.10 end
-	if complete then return 0.15, 0.72, 0.15 end
+	local kind = H.questTimerBarKind(secs, complete)
+	if kind == "low" then return 0.85, 0.12, 0.10 end
+	if kind == "done" then return 0.15, 0.72, 0.15 end
 	return 0.20, 0.52, 0.95
+end
+
+-- Paints a row's bar: the game's fill atlas for its kind, or the plain bar's colour
+function H.paintQuestTimerBar(r, secs, complete)
+	if r._art then
+		local kind = H.questTimerBarKind(secs, complete)
+		if r._fill ~= kind then
+			r._fill = kind
+			pcall(r._sb.SetStatusBarTexture, r._sb, TIMER.fill[kind])
+			r._sb:SetStatusBarColor(1, 1, 1)
+		end
+	else
+		r._sb:SetStatusBarColor(H.questTimerBarColor(secs, complete))
+	end
 end
 
 -- The X: hides the window for the timers running now; one that starts later opens it again
@@ -5246,9 +5311,9 @@ function H.updateQuestTimerFrame()
 		totals[t.id] = total
 		local r = H.getQuestTimerRow(f, i)
 		r._name:SetText(T(t.name or ("#" .. tostring(t.id))))
-		r._time:SetText(T(string.format(L("Kalan Süre: %s", "Time Left: %s"), H.formatQuestTimer(t.secs))))
+		r._time:SetText(T(H.formatQuestTimerTag(t.secs)))
 		r._sb:SetValue(math.max(0, math.min(1, t.secs / total)))
-		r._sb:SetStatusBarColor(H.questTimerBarColor(t.secs, Core.isQuestComplete(t.id)))
+		H.paintQuestTimerBar(r, t.secs, Core.isQuestComplete(t.id))
 		r:Show()
 	end
 	for i = #timers + 1, #f._rows do f._rows[i]:Hide() end

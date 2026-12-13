@@ -1779,6 +1779,60 @@ local function questAtLogIndex(idx)
 	return nil
 end
 
+-- Timer test mode (/nf sure): made-up quest timers on the first two quests of the Quest Log (or on two test quests
+-- when it has fewer), 1:30 and 45:00, so the countdown in the list, its tooltip line and the timer window can be seen
+-- without a timed quest. The short one turns red in its last minute and runs out; the test ends when both have.
+-- Session only, nothing saved.
+Core.timerTest = nil
+
+local function testQuestTimers()
+	local tt = Core.timerTest
+	if not tt then return nil end
+	local now = GetTime and GetTime() or 0
+	local out = {}
+	for _, e in ipairs(tt.list) do
+		local secs = math.floor(e.total - (now - tt.started))
+		if secs > 0 then out[#out + 1] = { id = e.id, secs = secs, name = e.name } end
+	end
+	if #out == 0 then
+		Core.timerTest = nil
+		Core.print(L("Süre testi bitti.", "Timer test finished."))
+	end
+	return out
+end
+
+function Core.toggleTimerTest()
+	if Core.timerTest then
+		Core.timerTest = nil
+		Core.print(L("Süre testi kapandı.", "Timer test off."))
+	else
+		local n = 0
+		local getNum = (C_QuestLog and C_QuestLog.GetNumQuestLogEntries) or GetNumQuestLogEntries
+		if getNum then
+			local ok, num = pcall(getNum)
+			if ok and type(num) == "number" and not ns.isSecret(num) then n = num end
+		end
+		local picks = {}
+		for idx = 1, n do
+			if #picks >= 2 then break end
+			local id, title = questAtLogIndex(idx)
+			if id and id > 0 then picks[#picks + 1] = { id = id, name = title or Core.getQuestTitle(id) } end
+		end
+		for i = #picks + 1, 2 do
+			picks[i] = { id = -i, name = L("Test Görevi ", "Test Quest ") .. i }
+		end
+		picks[1].total, picks[2].total = 90, 45 * 60
+		Core.timerTest = { started = GetTime and GetTime() or 0, list = picks }
+		Core.print(string.format(L("Süre testi açık: %s 1:30, %s 45:00. Kapatmak için: /nf sure",
+			"Timer test on: %s 1:30, %s 45:00. To stop it: /nf timer"), picks[1].name or "?", picks[2].name or "?"))
+		if ns.db and ns.db.showQuestTimers == false then
+			Core.print(L("Görev Sürelerini Ekranda Göster ayarı kapalı, pencere görünmez.",
+				"Show Quest Timers on Screen is off, so the window stays hidden."))
+		end
+	end
+	if ns.UI and ns.UI.refreshAll then ns.UI.refreshAll() end
+end
+
 -- Every running quest timer, as the game reports it: { { id = questID, secs = seconds left, name = title }, ... }.
 -- Forever lists timers with their quest (C_QuestLog.GetQuestTimers); Classic Era pairs GetQuestTimers with the log
 -- index of each timer (GetQuestIndexForTimer), so the Quest Log's selection is never touched. Names only withNames.
@@ -1808,6 +1862,14 @@ function Core.getQuestTimers(withNames)
 			end
 		end
 	end
+	local test = testQuestTimers()
+	if test then
+		local have = {}
+		for _, t in ipairs(out) do have[t.id] = true end
+		for _, t in ipairs(test) do
+			if not have[t.id] then out[#out + 1] = t end
+		end
+	end
 	if withNames then
 		for _, t in ipairs(out) do
 			if not t.name then t.name = Core.getQuestTitle(t.id) end
@@ -1818,7 +1880,13 @@ end
 
 -- The whole time a timed quest allows, in seconds (C_QuestLog.GetTimeAllowed); nil where the game does not say
 function Core.getQuestTimeAllowed(qid)
-	if type(qid) ~= "number" or not (C_QuestLog and C_QuestLog.GetTimeAllowed) then return nil end
+	if type(qid) ~= "number" then return nil end
+	if Core.timerTest then
+		for _, e in ipairs(Core.timerTest.list) do
+			if e.id == qid then return e.total end
+		end
+	end
+	if not (C_QuestLog and C_QuestLog.GetTimeAllowed) then return nil end
 	local ok, total = pcall(C_QuestLog.GetTimeAllowed, qid)
 	if ok and type(total) == "number" and not ns.isSecret(total) and total > 0 then return total end
 	return nil
@@ -2854,6 +2922,8 @@ local function handleSlash(msg)
 			and L("Gerçek Türkçe harfler (ş ğ ı): AÇIK", "Real Turkish letters: ON")
 			or L("Uyumlu Türkçe harfler (s g i): AÇIK", "Compatible Turkish letters (s g i): ON"))
 		if ns.UI and ns.UI.refreshAll then ns.UI.refreshAll() end
+	elseif cmd == "sure" or cmd == "süre" or cmd == "timer" then
+		Core.toggleTimerTest()
 	elseif cmd == "reset" or cmd == "sifirla" then
 		ns.db.mapScale = 1.0
 		ns.db.infoBarScale = 1.0
@@ -2865,8 +2935,8 @@ local function handleSlash(msg)
 		Core.print(L("Harita ölçeği ve konumlar sıfırlandı.", "Map scale and positions reset."))
 	else
 		Core.print(L(
-			"Komutlar: /nf (panel) | /nf gorev | /nf meslek | /nf ayar | /nf siradaki | /nf tur | /nf durum | /nf sis | /nf nokta | /nf ikon | /nf stil | /nf way X Y | /nf temizle | /nf ok pusula||tomtom | /nf dil tr|en | /nf harf | /nf sifirla",
-			"Commands: /nf (panel) | /nf quests | /nf prof | /nf settings | /nf next | /nf tour | /nf status | /nf fog | /nf pins | /nf icon | /nf style | /nf way X Y | /nf clear | /nf arrow compass||tomtom | /nf lang tr|en | /nf letters | /nf reset"
+			"Komutlar: /nf (panel) | /nf gorev | /nf meslek | /nf ayar | /nf siradaki | /nf tur | /nf durum | /nf sis | /nf nokta | /nf ikon | /nf stil | /nf way X Y | /nf temizle | /nf ok pusula||tomtom | /nf dil tr|en | /nf harf | /nf sure (süre testi) | /nf sifirla",
+			"Commands: /nf (panel) | /nf quests | /nf prof | /nf settings | /nf next | /nf tour | /nf status | /nf fog | /nf pins | /nf icon | /nf style | /nf way X Y | /nf clear | /nf arrow compass||tomtom | /nf lang tr|en | /nf letters | /nf timer (timer test) | /nf reset"
 		))
 	end
 end

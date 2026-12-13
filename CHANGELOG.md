@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.8
+
+- **Quest timer bars in Forever's own art:** the bars in the `Quest Timers` window are drawn like the game's breath bar and cast bar on WoW Forever: its fill, background and frame, with the time left in the text box under the bar. The fill is the breath bar's, a channel's green once the quest is complete, and an interrupted cast's red in its last minute. Classic Era keeps a plain bar in the same colours.
+- **`Time Left:` in the quest list too:** a timed quest's row says `Time Left: 34:30` (`Kalan Süre: 34:30` in Turkish) instead of `34:30 left`, as the timer window does; the tag widens to keep it on one line and the quest's name gives way.
+- **The timer window under the minimap's menus:** the `Quest Timers` window sits in the minimap's own layer, below it, so a minimap button bin or menu opened over it covers it whole instead of slipping between its parts.
+- **Timer test:** `/nf timer` (`/nf sure`) puts made-up timers of 1:30 and 45:00 on the first two quests of your Quest Log, so the countdown, its tooltip line and the timer window can be seen without a timed quest. The short one turns red and runs out; run the command again to stop it.
+
+### Türkçe
+
+- **Görev süresi çubukları Forever'ın kendi görünümünde:** `Görev Süreleri` penceresindeki çubuklar WoW Forever'da oyunun nefes ve büyü çubuğu gibi çizilir: aynı dolgu, zemin ve çerçeve; kalan süre çubuğun altındaki yazı kutusunda. Dolgu nefes çubuğununki, görev tamamlanınca kanal büyüsünün yeşili, son dakikada kesilen büyünün kırmızısı. Classic Era'da aynı renklerde düz bir çubuk kalır.
+- **Görev listesinde de `Kalan Süre:`:** Süreli görevin satırında `Kalan 34:30` yerine, süre penceresindeki gibi `Kalan Süre: 34:30` yazar; etiket tek satırda kalacak kadar genişler, görevin adı ona yer açar.
+- **Süre penceresi minimap menülerinin altında:** `Görev Süreleri` penceresi minimap'in kendi katmanında, onun altında durur; üstüne açılan bir minimap simge kutusu ya da menü pencerenin parçalarının arasına girmeden onu bütün olarak örter.
+- **Süre testi:** `/nf sure` (`/nf timer`) Görev Günlüğündeki ilk iki göreve 1:30 ve 45:00'lık sahte süreler verir; süreli görev olmadan geri sayım, tooltip satırı ve süre penceresi görülebilir. Kısa olan kırmızıya döner ve biter; komut tekrar yazılınca test kapanır.
+
 ## 0.3.7
 
 - **Timed quests count down:** a quest with a timer shows its time left in its row instead of `Active` - `34:30 left`, or `1:02:05 left` past an hour - counting down while the panel is open: light blue like Questie's timer, green once the quest is complete, red in its last minute. Its tooltip says `Time left: 34 min 30 sec`.

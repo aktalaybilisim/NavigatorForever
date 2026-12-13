@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Version 0.3.7 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
+Version 0.3.8 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
 
 Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that name, so from 0.3.0 the folder is `NavigatorForever` and the command is `/nf`.
 
@@ -25,7 +25,7 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 
 ### 2. Quests Tab: What Is Left in This Zone
 - **Needs [Questie](https://www.curseforge.com/wow/addons/questie)** (read at runtime; no Questie code or data is bundled). Everything else in Navigator Forever works without it.
-- **The current zone's quests you haven't done yet, the ones in your Quest Log, and quest chains** (where each chain starts, and locked quests with the quest they require), each row with level, XP, money and reputation rewards. Only your faction's quests and the ones both factions share are listed. The filters show what is left at a glance: `All`, `Avail (21)`, `Active (1)`, `Chain (16)`. An active quest whose objectives are done says `Complete`; a timed quest shows its time left instead (`34:30 left`), counting down, and running quest timers are also shown with the map closed, in a small window with a bar per quest that empties as the time runs out (drag it to move it, its X closes it), and an elite quest shows `+` in its level (`[46+]`). Hovering a quest you are on lists its objectives with progress (`0/4 Thick Leather (4 left)`); one you have not picked up shows its objective summary. The map opens on `Active`, your quests in that zone; where you have none it opens on `Avail`, and a filter you pick stays until you close the map. The quests of a dungeon whose entrance is in the zone are listed too, after the zone's own quests under a header with the dungeon's name, each with a `D` after the level (`[41] D Key Ingredients` under `Krol'dok Stronghold` in Riverglades).
+- **The current zone's quests you haven't done yet, the ones in your Quest Log, and quest chains** (where each chain starts, and locked quests with the quest they require), each row with level, XP, money and reputation rewards. Only your faction's quests and the ones both factions share are listed. The filters show what is left at a glance: `All`, `Avail (21)`, `Active (1)`, `Chain (16)`. An active quest whose objectives are done says `Complete`; a timed quest shows its time left instead (`Time Left: 34:30`), counting down, and running quest timers are also shown with the map closed, in a small window with a bar per quest that empties as the time runs out (drag it to move it, its X closes it), and an elite quest shows `+` in its level (`[46+]`). Hovering a quest you are on lists its objectives with progress (`0/4 Thick Leather (4 left)`); one you have not picked up shows its objective summary. The map opens on `Active`, your quests in that zone; where you have none it opens on `Avail`, and a filter you pick stays until you close the map. The quests of a dungeon whose entrance is in the zone are listed too, after the zone's own quests under a header with the dungeon's name, each with a `D` after the level (`[41] D Key Ingredients` under `Krol'dok Stronghold` in Riverglades).
 - **Collapsible Crafting, Profession & Class categories on every map:** Crafting (`Craftsman's Writ`), Camping, Fishing, Cooking, First Aid, primary profession and your own Class quests appear in Blizzard Quest Log-style collapsible bars (`+` / `-`) on every zone and continent map. Categories with work on the map you are viewing open expanded and highlight `Here`; active quests in other zones stay collapsed (`+`) until expanded, list their target zone right on the row, and right-clicking jumps the World Map straight to that zone and sets the 3D arrow.
 - **Zone header:** level range, fishing skill (yours against the zone's requirement), quest progress (`1/39 (3%)`) and exploration progress (`3/20 (15%)`).
 - **Search & `Hide low-level quests`:** search by name, prerequisite or level; the tick box hides gray quests using WoW's own cutoff (`GetQuestGreenRange()`), never hides quests in your Quest Log, and shows how many it hid.
@@ -140,6 +140,7 @@ Everything above can be switched on or off in the **Settings** tab (gear button 
 | `/nf arrow compass\|tomtom` | `/nf ok pusula\|tomtom` | Show the way with the Navigator compass or TomTom's arrow (TomTom must be loaded) |
 | `/nf lang tr\|en` | `/nf dil` | Switch between Turkish and English |
 | `/nf letters` | `/nf harf` | Toggle real Turkish letters (`ş ğ ı`) vs font-safe ASCII fallback (`s g i`) |
+| `/nf timer` | `/nf sure` | Timer test: made-up quest timers (1:30 and 45:00) on the first two quests of your Quest Log, to see the countdown and the timer window without a timed quest; run it again to stop |
 | `/nf reset` | `/nf sifirla` | Reset map scale, Zone Info Plaque scale/offset, and HUD position |
 
 ---

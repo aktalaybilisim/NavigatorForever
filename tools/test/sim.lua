@@ -77,6 +77,8 @@ local VALID_EVENTS = {
 		if k == "GetPoint" then return function() return "TOP", nil, "TOP", 0, -110 end end
 		if k == "GetFrameLevel" then return function(self) return self._level or 10 end end
 		if k == "SetFrameLevel" then return function(self, l) self._level = l end end
+		if k == "SetFrameStrata" then return function(self, st) self._strata = st end end
+		if k == "GetFrameStrata" then return function(self) return self._strata or "MEDIUM" end end
 		if k == "SetScrollChild" then return function(self, c) self._scrollChild = c end end
 		if k == "SetVerticalScroll" then return function(self, v) self._vScroll = v or 0 end end
 		if k == "GetVerticalScroll" then return function(self) return self._vScroll or 0 end end
@@ -236,7 +238,8 @@ C_Texture = {
 			or name == "questlog-icon-ticksquare" or name == "questlog-icon-checkmark-yellow"
 			or name == "questlog-icon-setting" or name == "StoryHeader-BG"
 			or name == "common-search-border-left" or name == "common-search-border-middle" or name == "common-search-border-right"
-			or name == "TaxiNode_Alliance" or name == "Dungeon" or name == "Raid" then
+			or name == "TaxiNode_Alliance" or name == "Dungeon" or name == "Raid"
+			or name:find("^ui%-castingbar%-") then
 			return { width = 32, height = 32 }
 		end
 		return nil
@@ -1878,9 +1881,9 @@ expect(openRow ~= nil and openRow._item.right == "Aktif" and openRow._item.compl
 	nsC.UI.refreshMenu()
 	local timedRow = findQuestRow(1102)
 	local timedColor = timedRow and timedRow._right._textColor
-	expect(timedRow ~= nil and timedRow._item.right == "Kalan 34:30" and timedRow._item.timerQid == 1102
+	expect(timedRow ~= nil and timedRow._item.right == "Kalan Süre: 34:30" and timedRow._item.timerQid == 1102
 		and timedColor ~= nil and timedColor[3] > 0.9 and timedColor[1] < 0.6,
-		"A timed quest shows its time left, Kalan 34:30, in light blue instead of Aktif")
+		"A timed quest shows its time left, Kalan Süre: 34:30, in light blue instead of Aktif")
 	local timedTip = {}
 	GameTooltip.AddLine = function(_, line) timedTip[#timedTip + 1] = tostring(line) end
 	timedRow._OnEnter(timedRow)
@@ -1890,15 +1893,26 @@ expect(openRow ~= nil and openRow._item.right == "Aktif" and openRow._item.compl
 	expect(timedTipLine, "The timed quest's tooltip says how long is left: 34 dk 30 sn")
 	mockQuestTimers[1].questTimer = 3725
 	NavigatorForeverMenuFrame._OnUpdate(NavigatorForeverMenuFrame, 0.6)
-	expect(timedRow._right._text == "Kalan 1:02:05", "The countdown runs while the panel is open and shows hours past an hour")
+	expect(timedRow._right._text == "Kalan Süre: 1:02:05", "The countdown runs while the panel is open and shows hours past an hour")
+	;(function()
+		timedRow._right.GetUnboundedStringWidth = function() return 95 end
+		NavigatorForeverMenuFrame._OnUpdate(NavigatorForeverMenuFrame, 0.6)
+		local wide = timedRow._right._w
+		timedRow._right.GetUnboundedStringWidth = function() return 30 end
+		NavigatorForeverMenuFrame._OnUpdate(NavigatorForeverMenuFrame, 0.6)
+		local narrow = timedRow._right._w
+		timedRow._right.GetUnboundedStringWidth = nil
+		expect(wide == 102 and narrow == 72,
+			"The countdown tag widens to fit Kalan Süre on one line, and a short tag keeps the usual 72 px")
+	end)()
 	mockReadyTurnIn[1102] = true
 	nsC.UI.refreshMenu()
 	timedRow = findQuestRow(1102)
-	expect(timedRow._right._text == "Kalan 1:02:05" and timedRow._right._textColor[2] > 0.9 and timedRow._right._textColor[1] < 0.5,
+	expect(timedRow._right._text == "Kalan Süre: 1:02:05" and timedRow._right._textColor[2] > 0.9 and timedRow._right._textColor[1] < 0.5,
 		"A complete timed quest keeps its countdown, in green")
 	mockQuestTimers[1].questTimer = 42
 	NavigatorForeverMenuFrame._OnUpdate(NavigatorForeverMenuFrame, 0.6)
-	expect(timedRow._right._text == "Kalan 0:42" and timedRow._right._textColor[1] == 1 and timedRow._right._textColor[2] < 0.5,
+	expect(timedRow._right._text == "Kalan Süre: 0:42" and timedRow._right._textColor[1] == 1 and timedRow._right._textColor[2] < 0.5,
 		"The countdown turns red in its last minute")
 	-- On screen, with the map closed too: a window with the quest's name over a bar that empties as time runs out
 	local onScreen = NavigatorForeverQuestTimers
@@ -1907,13 +1921,22 @@ expect(openRow ~= nil and openRow._item.right == "Aktif" and openRow._item.compl
 	local tr = onScreen and onScreen._rows and onScreen._rows[1]
 	expect(onScreen ~= nil and onScreen:IsShown() and tr ~= nil and tr._name._text == "Key Ingredients" and tr._time._text == "Kalan Süre: 0:42",
 		"A running quest timer is shown on screen: Key Ingredients over a bar saying Kalan Süre: 0:42")
-	local fill
+	expect(onScreen._borderFrame ~= nil and onScreen._borderFrame:GetFrameLevel() - onScreen:GetFrameLevel() <= 4
+		and onScreen._close:GetFrameLevel() - onScreen:GetFrameLevel() <= 4,
+		"The timer window keeps its border and X within a few frame levels, so a menu opened over it covers it whole")
+	expect(onScreen:GetFrameStrata() == "LOW", "The timer window sits in the minimap's own layer, so what opens from the minimap draws over it")
+	expect(tr._art == true and tr._fill == "low",
+		"On Forever the timer bar is drawn in the game's own timer-bar art, with an interrupted cast's red fill in its last minute")
+	local fill, barTex
 	tr._sb.SetValue = function(_, v) fill = v end
+	tr._sb.SetStatusBarTexture = function(_, t) barTex = t end
 	mockQuestTimers[1].questTimer = 1800
 	onScreen._OnUpdate(onScreen, 0.6)
 	expect(tr._time._text == "Kalan Süre: 30:00" and fill ~= nil and math.abs(fill - 0.5) < 0.001,
 		"The on-screen timer counts down and its bar is half empty at half the time allowed")
+	expect(barTex == "ui-castingbar-filling-channel", "A complete quest's timer bar gets a channel's green fill")
 	tr._sb.SetValue = nil
+	tr._sb.SetStatusBarTexture = nil
 	onScreen._OnDragStart(onScreen)
 	onScreen._OnDragStop(onScreen)
 	expect(type(nsC.db.questTimerPoint) == "table" and nsC.db.questTimerPoint[1] ~= nil, "Dragging the timer window keeps its new place")
@@ -1925,6 +1948,7 @@ expect(openRow ~= nil and openRow._item.right == "Aktif" and openRow._item.compl
 	nsC.UI.refreshAll()
 	expect(onScreen:IsShown() and onScreen._rows[2] ~= nil and onScreen._rows[2]:IsShown() and onScreen._rows[2]._name._text == "Gold Dust Exchange",
 		"A timed quest that starts later opens the window again, with a row per timer")
+	expect(onScreen._rows[2]._fill == "normal", "A quest not yet complete has the breath bar's fill")
 	mockQuestTimers[2] = nil
 	nsC.db.showQuestTimers = false
 	nsC.UI.refreshAll()
@@ -1941,6 +1965,43 @@ expect(openRow ~= nil and openRow._item.right == "Aktif" and openRow._item.compl
 	timedRow = findQuestRow(1102)
 	expect(timedRow ~= nil and timedRow._item.right == "Aktif" and timedRow._item.timerQid == nil,
 		"When the timer is gone the list refreshes and the quest says Aktif again")
+
+	-- Timer test (/nf sure): made-up timers on the first two quests of the Quest Log, without a timed quest
+	;(function()
+		local onScreen = NavigatorForeverQuestTimers
+		C_QuestLog.GetInfo = function(i)
+			if i == 1 then return { isHeader = true, questID = 0, title = "Elwynn Forest" } end
+			if i == 2 then return { questID = 1003, title = "Gold Dust Exchange" } end
+			if i == 3 then return { questID = 1102, title = "Key Ingredients" } end
+			return nil
+		end
+		SlashCmdList["NAVIGATORFOREVER"]("sure")
+		local r1, r2 = onScreen._rows[1], onScreen._rows[2]
+		expect(onScreen:IsShown() and r1._name._text == "Gold Dust Exchange" and r1._time._text == "Kalan Süre: 1:30"
+			and r2:IsShown() and r2._name._text == "Key Ingredients" and r2._time._text == "Kalan Süre: 45:00",
+			"/nf sure shows made-up timers on the first two quests of the Quest Log, 1:30 and 45:00")
+		expect(nsC.Core.getQuestTimeLeft(1003) == 90 and nsC.Core.getQuestTimeAllowed(1003) == 90,
+			"The test timers read like real ones, with their whole time as the bar's length")
+		clock = clock + 40
+		onScreen._OnUpdate(onScreen, 0.6)
+		expect(r1._time._text == "Kalan Süre: 0:50" and r1._fill == "low", "The short test timer counts down and turns red in its last minute")
+		local before = #chatLog
+		clock = clock + 3000
+		onScreen._OnUpdate(onScreen, 0.6)
+		local ended = false
+		for i = before + 1, #chatLog do if tostring(chatLog[i]):find("testi bitti", 1, true) then ended = true end end
+		expect(not onScreen:IsShown() and nsC.Core.timerTest == nil and ended, "The test ends by itself when its timers run out")
+		SlashCmdList["NAVIGATORFOREVER"]("timer")
+		expect(onScreen:IsShown(), "/nf timer starts the test again")
+		SlashCmdList["NAVIGATORFOREVER"]("timer")
+		expect(not onScreen:IsShown() and nsC.Core.timerTest == nil, "Running the command again stops the test")
+		C_QuestLog.GetInfo = nil
+		C_QuestLog.GetNumQuestLogEntries = function() return 0, 0 end
+		SlashCmdList["NAVIGATORFOREVER"]("sure")
+		expect(onScreen:IsShown() and onScreen._rows[1]._name._text == "Test Görevi 1", "With an empty Quest Log the test uses two test quests")
+		SlashCmdList["NAVIGATORFOREVER"]("sure")
+		C_QuestLog.GetNumQuestLogEntries = function() return 45, 40 end
+	end)()
 end)()
 WorldMapFrame:SetMapID(1429)
 runTimers();
