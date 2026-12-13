@@ -99,7 +99,7 @@ Use the `## 0.3.7` section of `CHANGELOG.md` verbatim (both the English half and
 awk '/^## 0.3.7/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.7.md
 ```
 
-For `0.3.6`, also update the CurseForge Description tab from `docs/curseforge.md` (own 3D arrow without Blizzard Map Pin, Right-click/Shift-click map nav + Questie right-click, Left-click discovery toggle, collapsible Crafting/Profession/Class quest categories on every map, faction filtering, Quest Log-style tooltips, dungeon quests, Elite `+`/Raid `R`/Complete tags, in English and Turkish); 0.3.0 to 0.3.5 are approved there. The project's Donation Method is BuyMeACoffee, user `plusworks` (General tab).
+For `0.3.7` the file was uploaded on 2026-12-13 (Uploading, then moderator review) and the CurseForge Description tab was updated from `docs/curseforge.md` (timed quests count down, and quest timers in a small movable window with the map closed, in English and Turkish); 0.3.0 to 0.3.6 are approved there. The project's Donation Method is BuyMeACoffee, user `plusworks` (General tab).
 
 ---
 
