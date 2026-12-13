@@ -101,6 +101,8 @@ awk '/^## 0.3.8/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.8.md
 
 For `0.3.8` the file was uploaded on 2026-12-13 (Uploading, then moderator review) and the CurseForge Description tab was updated from `docs/curseforge.md` (the timer example now reads `Time Left: 34:30` / `Kalan Süre: 34:30`); 0.3.0 to 0.3.7 are approved there. The project's Donation Method is BuyMeACoffee, user `plusworks` (General tab).
 
+**Left to do on CurseForge (2026-12-13, Chrome disconnected mid-way):** `media/shot_quest_timers.png` is uploaded to Media as the 13th image, but its title still reads `image-attachment_...png`; set it to `Quest Timers window: a bar per timed quest, in the game's own timer-bar art`. The Description tab still needs the new `Quest timers` / `Görev süreleri` bullets and the shortened Quests tab sentence from `docs/curseforge.md` (commit 2011ef1).
+
 ---
 
 ## 7. Architecture Summary (Quick Reference)
