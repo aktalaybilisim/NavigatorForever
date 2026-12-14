@@ -99,9 +99,7 @@ Use the `## 0.3.11` section of `CHANGELOG.md` verbatim (both the English half an
 awk '/^## 0.3.11/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.11.md
 ```
 
-`0.3.11` was tagged and pushed on 2026-12-15; it is not on GitHub Releases or CurseForge yet.
-
-For `0.3.10` the file (File ID `10287679`, `1.60.1` + `1.15.9`, Release) was uploaded on 2026-12-14 (Processing -> moderator review) and the live Description tab was synced with `docs/curseforge.md`; `0.3.0` to `0.3.9` are approved on CurseForge. The project's Donation Method is BuyMeACoffee, user `plusworks` (General tab).
+For `0.3.11` the GitHub release (with the zip) was created and the file (File ID `10315193`, `1.60.1` + `1.15.9`, Release) was uploaded on 2026-12-15 (Uploading -> moderator review), and the live Description tab was synced with `docs/curseforge.md`; `0.3.0` to `0.3.9` are approved on CurseForge, `0.3.10` was uploaded on 2026-12-14. The project's Donation Method is BuyMeACoffee, user `plusworks` (General tab).
 
 **Quest timers on CurseForge (2026-12-13):** `media/shot_quest_timers.png` is the 13th Media image, titled `Quest Timers window: a bar per timed quest, in the game's own timer-bar art`, and the Description tab has the `Quest timers` / `Görev süreleri` bullets from `docs/curseforge.md`. 0.3.8 is approved.
 
