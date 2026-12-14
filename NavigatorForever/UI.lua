@@ -320,8 +320,10 @@ local function styleCamelotWindow(frame)
 		setAtlas(border, HEAVY.border, false)
 
 		-- TL & BR rivets only (leave TR open for UIPanelCloseButton!)
+		frame._rivets = {}
 		for _, pair in ipairs({ { HEAVY.tl, "TOPLEFT" }, { HEAVY.br, "BOTTOMRIGHT" } }) do
 			local rv = bFrame:CreateTexture(nil, "ARTWORK", nil, 2)
+			frame._rivets[#frame._rivets + 1] = rv
 			if setAtlas(rv, pair[1], true) then
 				local rw, rh = rv:GetSize()
 				if type(rw) == "number" and rw > 24 and type(rh) == "number" then
@@ -2541,8 +2543,65 @@ local function acquireListRow(idx, parent)
 			GameTooltip:ClearAllPoints()
 			GameTooltip:SetPoint("TOPRIGHT", self, "TOPLEFT", -4, 0)
 			GameTooltip:ClearLines()
-			GameTooltip:AddLine(T(it.plainName), it.diffR or C_TITLE[1], it.diffG or C_TITLE[2], it.diffB or C_TITLE[3])
-			GameTooltip:AddLine(T(L("Sol tık: Bölge haritasını aç", "Left-click: Open zone map")), 0.75, 0.88, 1.0)
+			local zHeader = T(it.plainName)
+			local zInfo = ns.ZONE_INFO and ns.ZONE_INFO[it.zoneID]
+			if zInfo then
+				local zMin, zMax = Explore.resolveZoneLevels(zInfo, Core.getPlayerFactionBit())
+				if zMin and zMax then
+					zHeader = zHeader .. string.format(" (Lv %d-%d)", zMin, zMax)
+				end
+			end
+			GameTooltip:AddLine(zHeader, it.diffR or C_TITLE[1], it.diffG or C_TITLE[2], it.diffB or C_TITLE[3])
+			if it.questCounts then
+				local zc = it.questCounts
+				local prog = string.format(L("Görev: %d/%d (%%%d)", "Quests: %d/%d (%d%%)"), zc.completed, zc.total, zc.percent)
+				if it.activeCount and it.activeCount > 0 then
+					if it.completeCount and it.completeCount > 0 then
+						prog = prog .. " | " .. string.format(
+							L("Aktif: %d (%d hazır)", "Active: %d (%d ready)"),
+							it.activeCount, it.completeCount
+						)
+					else
+						prog = prog .. " | " .. string.format(L("Aktif: %d", "Active: %d"), it.activeCount)
+					end
+				end
+				GameTooltip:AddLine(T(prog), 0.90, 0.85, 0.72)
+			elseif it.activeCount and it.activeCount > 0 then
+				local actLine = (it.completeCount and it.completeCount > 0)
+					and string.format(L("Aktif görev: %d (%d teslime hazır)", "Active quests: %d (%d ready)"), it.activeCount, it.completeCount)
+					or string.format(L("Aktif görev: %d", "Active quests: %d"), it.activeCount)
+				GameTooltip:AddLine(T(actLine), 0.62, 0.88, 1.0)
+			end
+			if it.activeQuests and #it.activeQuests > 0 then
+				GameTooltip:AddLine(" ")
+				GameTooltip:AddLine(
+					T(string.format(L("Aktif Görevler (%d):", "Active Quests (%d):"), #it.activeQuests)),
+					0.46, 0.85, 1.0
+				)
+				local shownMax = math.min(#it.activeQuests, 10)
+				for qi = 1, shownMax do
+					local aq = it.activeQuests[qi]
+					local lvlStr = (aq.level and aq.level > 0) and ("[" .. tostring(aq.level) .. "] ") or ""
+					local dgPrefix = aq.dungeon and "D " or ""
+					local dgSuffix = aq.dungeon and (" (" .. T(aq.dungeon) .. ")") or ""
+					local line = "  " .. lvlStr .. dgPrefix .. T(aq.name) .. dgSuffix
+					if aq.complete then
+						line = line .. " - " .. T(L("Tamamlandı", "Complete"))
+						GameTooltip:AddLine(line, 0.40, 0.95, 0.40)
+					else
+						local qr, qg, qb = H.getQuestDifficultyColor(aq.level)
+						GameTooltip:AddLine(line, qr, qg, qb)
+					end
+				end
+				if #it.activeQuests > shownMax then
+					GameTooltip:AddLine(
+						T(string.format(L("  ... (+%d görev daha)", "  ... (+%d more)"), #it.activeQuests - shownMax)),
+						0.72, 0.68, 0.60
+					)
+				end
+			end
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine(T(L("<Sol tık: Bölge haritasını aç>", "<Left-click: Open zone map>")), 0.40, 0.95, 0.40)
 			GameTooltip:Show()
 			H.placeRowTip(self)
 		end
@@ -2961,44 +3020,48 @@ local function refreshQuestsList(mapID, qSum)
 		end
 	end
 
-	-- Until the player picks a filter, show the quests they are on here; with none, the ones they can pick up
+	-- Until the player picks a filter, show the quests they are on here; with none, the ones they can pick up.
+	-- On continent maps, default to All so every zone stays visible with active-quest zones highlighted at the top.
+	local isContView = (not qSum) and mapID and ns.CONTINENT_MAPS and ns.CONTINENT_MAPS[mapID]
 	local flt = S.questFilter
 	if not flt then
 		flt = "all"
-		local hasAvail, hasOtherActive = false, false
-		local list = qSum and qSum.missing or {}
-		for i = 1, #list do
-			local q = list[i]
-			if q.status == "active" then
-				flt = "active"
-				break
-			elseif q.status == "available" and not (hideLow and Explore.isLowLevelQuest(q.level, pLvl, greenRange)) then
-				hasAvail = true
-			end
-		end
-		if flt ~= "active" then
-			for gi = 1, #specialGroups do
-				local qs = specialGroups[gi].quests
-				for qi = 1, #qs do
-					local q = qs[qi]
-					if q.status == "active" then
-						if q.onMap then
-							flt = "active"
-							break
-						else
-							hasOtherActive = true
-						end
-					elseif q.status == "available" and q.onMap and not (hideLow and Explore.isLowLevelQuest(q.level, pLvl, greenRange)) then
-						hasAvail = true
-					end
+		if not isContView then
+			local hasAvail, hasOtherActive = false, false
+			local list = qSum and qSum.missing or {}
+			for i = 1, #list do
+				local q = list[i]
+				if q.status == "active" then
+					flt = "active"
+					break
+				elseif q.status == "available" and not (hideLow and Explore.isLowLevelQuest(q.level, pLvl, greenRange)) then
+					hasAvail = true
 				end
-				if flt == "active" then break end
 			end
-		end
-		if flt == "all" and hasAvail then
-			flt = "available"
-		elseif flt == "all" and hasOtherActive and not (mapID and ns.CONTINENT_MAPS[mapID]) then
-			flt = "active"
+			if flt ~= "active" then
+				for gi = 1, #specialGroups do
+					local qs = specialGroups[gi].quests
+					for qi = 1, #qs do
+						local q = qs[qi]
+						if q.status == "active" then
+							if q.onMap then
+								flt = "active"
+								break
+							else
+								hasOtherActive = true
+							end
+						elseif q.status == "available" and q.onMap and not (hideLow and Explore.isLowLevelQuest(q.level, pLvl, greenRange)) then
+							hasAvail = true
+						end
+					end
+					if flt == "active" then break end
+				end
+			end
+			if flt == "all" and hasAvail then
+				flt = "available"
+			elseif flt == "all" and hasOtherActive then
+				flt = "active"
+			end
 		end
 	end
 
@@ -3050,11 +3113,47 @@ local function refreshQuestsList(mapID, qSum)
 	elseif mapID and ns.CONTINENT_MAPS[mapID] then
 		local cz = Explore.getContinentZones(mapID, ns.isForever)
 		if cz then
+			local activeByZone = Core.getActiveQuestsByZone and Core.getActiveQuestsByZone() or {}
+			local capParent = {
+				[1453] = 1415, [1455] = 1415, [1458] = 1415, -- Stormwind, Ironforge, Undercity -> Eastern Kingdoms
+				[1454] = 1414, [1456] = 1414, [1457] = 1414, -- Orgrimmar, Thunder Bluff, Darnassus -> Kalimdor
+			}
+			local zoneList, inZoneList = {}, {}
+			-- Compute zones with active quests FIRST so they appear complete on Frame 1
+			for i = 1, #cz do
+				local zid = cz[i][1]
+				if activeByZone[zid] and activeByZone[zid].count > 0 then
+					zoneList[#zoneList + 1] = zid
+					inZoneList[zid] = true
+				end
+			end
+			for zid, ab in pairs(activeByZone) do
+				if ab and ab.count > 0 and not inZoneList[zid] then
+					local pMap = capParent[zid]
+					if not pMap and C_Map and C_Map.GetMapInfo then
+						local okI, minfo = pcall(C_Map.GetMapInfo, zid)
+						if okI and type(minfo) == "table" then pMap = minfo.parentMapID end
+					end
+					if pMap == mapID then
+						zoneList[#zoneList + 1] = zid
+						inZoneList[zid] = true
+					end
+				end
+			end
+			for i = 1, #cz do
+				local zid = cz[i][1]
+				if not inZoneList[zid] then
+					zoneList[#zoneList + 1] = zid
+					inZoneList[zid] = true
+				end
+			end
+
 			local profFn = _G.debugprofilestop
 			local t0 = type(profFn) == "function" and profFn() or nil
 			local computed, pending = 0, false
-			for i = 1, #cz do
-				local zid = cz[i][1]
+			for i = 1, #zoneList do
+				local zid = zoneList[i]
+				local az = activeByZone[zid]
 				local zq, hit = nil, false
 				if Core.peekZoneQuestCounts then
 					zq, hit = Core.peekZoneQuestCounts(zid)
@@ -3071,33 +3170,98 @@ local function refreshQuestsList(mapID, qSum)
 						pending = true
 					end
 				end
-				if hit and zq and zq.remaining > 0 then
+
+				local activeCount = az and az.count or 0
+				if hit and zq and (zq.logActive or 0) > activeCount then
+					activeCount = zq.logActive
+				end
+				local completeCount = (az and az.count > 0) and (az.complete or 0)
+					or ((hit and zq and (zq.logComplete or 0)) or 0)
+				local activeQuests = az and az.quests or nil
+
+				visActive = visActive + activeCount
+				if hit and zq then
+					visAvail = visAvail + (zq.available or 0)
+					visLocked = visLocked + (zq.locked or 0)
+				end
+
+				local includeZone = false
+				if flt == "active" then
+					includeZone = (activeCount > 0)
+				elseif flt == "available" then
+					includeZone = (not hit) or (zq ~= nil and (zq.available or 0) > 0)
+				elseif flt == "locked" then
+					includeZone = (not hit) or (zq ~= nil and (zq.locked or 0) > 0)
+				else
+					includeZone = (activeCount > 0) or (not hit) or (zq ~= nil and zq.remaining > 0)
+				end
+
+				if includeZone then
 					local zName = Core.getMapName(zid)
-					if query == "" or zName:lower():find(query, 1, true) then
-						items[#items + 1] = {
-							kind = "zone",
-							zoneID = zid,
-							display = T(zName),
-							plainName = zName,
-							right = string.format("%d/%d (%d%%)", zq.completed, zq.total, zq.percent),
-							sortKey = zq.percent,
-						}
+					local matchZ = (query == "") or (zName:lower():find(query, 1, true) ~= nil)
+					if not matchZ and activeQuests then
+						for qi = 1, #activeQuests do
+							local aq = activeQuests[qi]
+							if (aq.name and aq.name:lower():find(query, 1, true))
+								or (aq.dungeon and aq.dungeon:lower():find(query, 1, true)) then
+								matchZ = true
+								break
+							end
+						end
 					end
-				elseif not hit then
-					local zName = Core.getMapName(zid)
-					if query == "" or zName:lower():find(query, 1, true) then
+					if matchZ then
+						local subText = nil
+						if activeCount > 0 then
+							if activeCount == 1 and activeQuests and activeQuests[1] then
+								local q1 = activeQuests[1]
+								local lvlPrefix = (q1.level and q1.level > 0) and ("[" .. tostring(q1.level) .. "] ") or ""
+								local dTag = q1.dungeon and "D " or ""
+								local badge = q1.complete
+									and ("|cff66f266" .. T(L("1 aktif (Tamam)", "1 active (Done)")) .. "|r")
+									or ("|cff6fd8ff" .. T(L("1 aktif", "1 active")) .. "|r")
+								subText = badge .. " |cff776b5e|||r |cffedd9ad" .. lvlPrefix .. dTag .. T(q1.name) .. "|r"
+							elseif completeCount > 0 then
+								subText = "|cff6fd8ff" .. T(string.format(L("%d aktif görev", "%d active quests"), activeCount)) .. "|r"
+									.. " |cff776b5e|||r |cff66f266"
+									.. T(string.format(L("%d teslime hazır", "%d ready"), completeCount)) .. "|r"
+							else
+								subText = "|cff6fd8ff" .. T(string.format(
+									activeCount == 1 and L("1 aktif görev", "1 active quest") or L("%d aktif görev", "%d active quests"),
+									activeCount
+								)) .. "|r"
+							end
+						end
+						local rightStr = (hit and zq) and string.format("%d/%d (%d%%)", zq.completed, zq.total, zq.percent)
+							or ((not hit) and "..." or "")
 						items[#items + 1] = {
 							kind = "zone",
 							zoneID = zid,
 							display = T(zName),
 							plainName = zName,
-							right = "...",
-							sortKey = 200 + i,
+							sub = subText,
+							right = rightStr,
+							questCounts = (hit and zq) or nil,
+							activeCount = activeCount,
+							completeCount = completeCount,
+							activeQuests = activeQuests,
+							sortKey = (hit and zq) and zq.percent or (200 + i),
 						}
 					end
 				end
 			end
-			table.sort(items, function(a, b) return a.sortKey < b.sortKey end)
+			table.sort(items, function(a, b)
+				local aAct = (a.activeCount or 0) > 0
+				local bAct = (b.activeCount or 0) > 0
+				if aAct ~= bAct then return aAct end
+				if aAct and bAct then
+					local aComp = (a.completeCount or 0) > 0
+					local bComp = (b.completeCount or 0) > 0
+					if aComp ~= bComp then return aComp end
+					if a.activeCount ~= b.activeCount then return a.activeCount > b.activeCount end
+				end
+				if a.sortKey ~= b.sortKey then return a.sortKey < b.sortKey end
+				return (a.plainName or "") < (b.plainName or "")
+			end)
 			if pending and C_Timer and C_Timer.After then
 				local gen = (S.contBatchGen or 0) + 1
 				S.contBatchGen = gen
@@ -3113,7 +3277,6 @@ local function refreshQuestsList(mapID, qSum)
 	end
 
 	-- Collapsible non-zone category sections (Crafting, Camping, Professions, Class) on every map
-	local isContView = (not qSum) and mapID and ns.CONTINENT_MAPS and ns.CONTINENT_MAPS[mapID]
 	local specialRows = {}
 	for gi = 1, #specialGroups do
 		local sg = specialGroups[gi]
@@ -3228,7 +3391,7 @@ local function refreshQuestsList(mapID, qSum)
 		end
 	end
 
-	if qSum or #specialGroups > 0 then
+	if qSum or #specialGroups > 0 or (isContView and (visAvail + visActive + visLocked) > 0) then
 		setCamelotButtonText(sub._fltAll, L("Tümü", "All"))
 		setCamelotButtonText(sub._fltAvail, string.format(L("Alınabilir (%d)", "Avail (%d)"), visAvail))
 		setCamelotButtonText(sub._fltActive, string.format(L("Aktif (%d)", "Active (%d)"), visActive))
@@ -3387,6 +3550,18 @@ local function refreshQuestsList(mapID, qSum)
 			if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
 			row._icon:SetVertexColor(1, 1, 1, 1)
 			row._name:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		elseif it.kind == "zone" and it.activeCount and it.activeCount > 0 then
+			row._icon:SetTexture("Interface\\GossipFrame\\ActiveQuestIcon")
+			if it.completeCount and it.completeCount > 0 then
+				if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
+				row._icon:SetVertexColor(1, 1, 1, 1)
+				row._name:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
+			else
+				if row._icon.SetDesaturated then row._icon:SetDesaturated(true) end
+				row._icon:SetVertexColor(0.58, 0.88, 1.0, 1)
+				row._name:SetTextColor(1.0, 0.96, 0.82)
+			end
+			row._right:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
 		else
 			row._icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
 			if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
@@ -3421,6 +3596,8 @@ local function refreshQuestsList(mapID, qSum)
 				or L("Bu bölgede görev günlüğünde aktif görev yok.", "No active quests in your log for this zone.")
 		elseif qSum and flt == "locked" then
 			msg = L("Ön görev bekleyen kilitli görev yok.", "No prerequisite-locked quests here.")
+		elseif isContView and flt == "active" then
+			msg = L("Bu kıtada görev günlüğünde aktif görev yok.", "No active quests in your log on this continent.")
 		else
 			msg = L("Eksik görevleri görmek için bir bölge aç.", "Open a zone to view missing quests.")
 		end
@@ -5962,10 +6139,18 @@ end
 
 -- On-screen quest timers: a small window in the game's own frame art, like its Clock and Stopwatch, with the
 -- quest's name and a bar per timed quest that empties as the time runs out ("Kalan 24:50" on it). Drag it to move
--- it; its X closes it until another timed quest starts.
+-- it; the button at its top right shrinks it to its title row and brings it back.
 local TIMER = { w = 240, head = 32, row = 46, pad = 12,
 	-- Forever's own timer-bar fills (its breath bar's, a channel's green, an interrupted cast's red)
-	fill = { normal = "ui-castingbar-filling-applyingcrafting", done = "ui-castingbar-filling-channel", low = "ui-castingbar-interrupted" } }
+	fill = { normal = "ui-castingbar-filling-applyingcrafting", done = "ui-castingbar-filling-channel", low = "ui-castingbar-interrupted" },
+	-- The minimize / restore button in the game's own art: the world map's red condense / expand buttons on Forever
+	-- (atlas, pressed atlas), its smaller / bigger buttons on Classic Era (texture, pressed texture)
+	mini = {
+		[false] = { "RedButton-Condense", "RedButton-Condense-Pressed",
+			"Interface\\Buttons\\UI-Panel-SmallerButton-Up", "Interface\\Buttons\\UI-Panel-SmallerButton-Down" },
+		[true] = { "RedButton-Expand", "RedButton-Expand-Pressed",
+			"Interface\\Buttons\\UI-Panel-BiggerButton-Up", "Interface\\Buttons\\UI-Panel-BiggerButton-Down" },
+	} }
 local function buildQuestTimerFrame()
 	local f = CreateFrame("Frame", "NavigatorForeverQuestTimers", UIParent, BD)
 	f:SetSize(TIMER.w, TIMER.head + TIMER.row + 6)
@@ -5977,7 +6162,7 @@ local function buildQuestTimerFrame()
 	f:EnableMouse(true)
 	f:RegisterForDrag("LeftButton")
 	styleCamelotWindow(f)
-	-- Keep the whole window within a few frame levels (border just above the bars, X above the border), so another
+	-- Keep the whole window within a few frame levels (border just above the bars, button above the border), so another
 	-- addon's menu opened over it, such as a minimap button bin, covers it whole instead of slipping between its layers
 	if f._borderFrame then f._borderFrame:SetFrameLevel((f:GetFrameLevel() or 1) + 3) end
 	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
@@ -5998,14 +6183,41 @@ local function buildQuestTimerFrame()
 	local title = makeText(f, 12, FONT, C_TITLE[1], C_TITLE[2], C_TITLE[3])
 	title:SetPoint("LEFT", icon, "RIGHT", 6, 0)
 	title:SetText(T(L("Görev Süreleri", "Quest Timers")))
+	f._title = title
 
-	-- The game's own close button inside the title row's right end, as on the Clock window, above the border art
-	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-	close:SetSize(22, 22)
-	close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -5, -6)
-	close:SetFrameLevel((f:GetFrameLevel() or 1) + 4)
-	close:SetScript("OnClick", function() H.closeQuestTimers() end)
-	f._close = close
+	-- One button at the title row's right end, above the border art: minimize / restore, in the world map's own art.
+	-- There is no X: the window never hides while a timer runs (Settings > Show Quest Timers on Screen turns it off).
+	-- Minimized, only the title row stays, with the time left of the timer that runs out first.
+	local mini = CreateFrame("Button", nil, f)
+	mini:SetSize(22, 22)
+	mini:SetPoint("TOPRIGHT", f, "TOPRIGHT", -5, -6)
+	mini:SetFrameLevel((f:GetFrameLevel() or 1) + 4)
+	mini._atlas = atlasExists(TIMER.mini[false][1]) and atlasExists(TIMER.mini[true][1])
+	mini._normal = mini:CreateTexture(nil, "ARTWORK")
+	mini._normal:SetAllPoints(mini)
+	mini:SetNormalTexture(mini._normal)
+	mini._pushed = mini:CreateTexture(nil, "ARTWORK")
+	mini._pushed:SetAllPoints(mini)
+	mini:SetPushedTexture(mini._pushed)
+	local hl = mini:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetAllPoints(mini)
+	if not (mini._atlas and atlasExists("RedButton-Highlight") and setAtlas(hl, "RedButton-Highlight", false)) then
+		hl:SetTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Highlight")
+	end
+	if hl.SetBlendMode then hl:SetBlendMode("ADD") end
+	mini:SetHighlightTexture(hl)
+	mini:SetScript("OnClick", function()
+		H.setQuestTimersMinimized(not (ns.db and ns.db.questTimersMinimized == true))
+	end)
+	H.paintQuestTimerMiniButton(mini, ns.db and ns.db.questTimersMinimized == true)
+	f._mini = mini
+
+	-- Minimized: the time left, between the title and the buttons
+	local left = makeText(f, 12, FONT, 1, 1, 1)
+	left:SetPoint("RIGHT", mini, "LEFT", -4, 0)
+	left:SetJustifyH("RIGHT")
+	left:Hide()
+	f._left = left
 
 	f:SetScript("OnUpdate", function(self, elapsed)
 		self._acc = (self._acc or 0) + (elapsed or 0)
@@ -6105,38 +6317,56 @@ function H.paintQuestTimerBar(r, secs, complete)
 	end
 end
 
--- The X: hides the window for the timers running now; one that starts later opens it again
-function H.closeQuestTimers()
-	S.timersClosed = S.timersClosed or {}
-	for _, t in ipairs(Core.getQuestTimers()) do S.timersClosed[t.id] = true end
-	if W.questTimers then W.questTimers:Hide() end
+-- The minimize button's art: condense while the window is whole, expand while it is minimized
+function H.paintQuestTimerMiniButton(b, minimized)
+	minimized = minimized == true
+	local art = TIMER.mini[minimized]
+	if b._atlas then
+		setAtlas(b._normal, art[1], false)
+		setAtlas(b._pushed, art[2], false)
+	else
+		b._normal:SetTexture(art[3])
+		b._pushed:SetTexture(art[4])
+	end
+	b._minimized = minimized
 end
 
--- Shows a row per running quest timer; hidden when none runs, the window was closed, or the setting is off
+-- Minimizes the window to its title row (true) or brings its rows back (false); kept over a reload
+function H.setQuestTimersMinimized(on)
+	if not ns.db then return end
+	ns.db.questTimersMinimized = on == true
+	local f = W.questTimers
+	if f then
+		-- Pinned by its top right corner, so the window shrinks and grows around its button: the button stays under
+		-- the mouse and the title row stays at its height
+		if f:GetPoint() ~= "TOPRIGHT" then
+			local x, y = f:GetRight(), f:GetTop()
+			if x and y then
+				f:ClearAllPoints()
+				f:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", x, y)
+				ns.db.questTimerPoint = { "TOPRIGHT", "BOTTOMLEFT", x, y }
+			end
+		end
+	end
+	H.updateQuestTimerFrame()
+end
+
+-- Shows a row per running quest timer; hidden when none runs or the setting is off.
+-- Minimized, the title row only, with the time left of the timer that runs out first.
 function H.updateQuestTimerFrame()
 	local f = W.questTimers
 	if not f then return end
-	S.timersClosed = S.timersClosed or {}
-	local closed = S.timersClosed
 	if not ns.db or ns.db.showQuestTimers == false then
-		S.timersClosed = {}
 		f:Hide()
 		return
 	end
 	local timers = Core.getQuestTimers(true)
-	local running, anyOpen = {}, false
-	for _, t in ipairs(timers) do
-		running[t.id] = true
-		if not closed[t.id] then anyOpen = true end
-	end
-	for id in pairs(closed) do
-		if not running[id] then closed[id] = nil end
-	end
-	if not anyOpen then
+	if #timers == 0 then
 		f:Hide()
 		return
 	end
-	S.timersClosed = {}
+	local running = {}
+	for _, t in ipairs(timers) do running[t.id] = true end
 
 	-- The bar's full length: the game's time allowed, else the longest time left seen (kept over a reload)
 	ns.db.questTimerTotals = ns.db.questTimerTotals or {}
@@ -6144,19 +6374,49 @@ function H.updateQuestTimerFrame()
 	for id in pairs(totals) do
 		if not running[id] then totals[id] = nil end
 	end
+	local mini = ns.db.questTimersMinimized == true
+	local first
 	for i, t in ipairs(timers) do
 		local total = Core.getQuestTimeAllowed(t.id) or math.max(totals[t.id] or 0, t.secs)
 		totals[t.id] = total
-		local r = H.getQuestTimerRow(f, i)
-		r._name:SetText(T(t.name or ("#" .. tostring(t.id))))
-		r._time:SetText(T(H.formatQuestTimerTag(t.secs)))
-		r._sb:SetValue(math.max(0, math.min(1, t.secs / total)))
-		H.paintQuestTimerBar(r, t.secs, Core.isQuestComplete(t.id))
-		r:Show()
+		if not first or t.secs < first.secs then first = t end
+		if not mini then
+			local r = H.getQuestTimerRow(f, i)
+			r._name:SetText(T(t.name or ("#" .. tostring(t.id))))
+			r._time:SetText(T(H.formatQuestTimerTag(t.secs)))
+			r._sb:SetValue(math.max(0, math.min(1, t.secs / total)))
+			H.paintQuestTimerBar(r, t.secs, Core.isQuestComplete(t.id))
+			r:Show()
+		end
 	end
-	for i = #timers + 1, #f._rows do f._rows[i]:Hide() end
-	f:SetHeight(TIMER.head + #timers * TIMER.row + 6)
+	for i = (mini and 1 or #timers + 1), #f._rows do f._rows[i]:Hide() end
+	if f._mini._minimized ~= mini then H.paintQuestTimerMiniButton(f._mini, mini) end
+	-- The corner rivets are left out on the small title row, as on a minimized dock
+	for _, rv in ipairs(f._rivets or {}) do rv:SetShown(not mini) end
+	if mini then
+		f._left:SetText(T(H.formatQuestTimer(first.secs)))
+		f._left:SetTextColor(H.questTimerColor(first.secs, Core.isQuestComplete(first.id)))
+		f._left:Show()
+		f:SetSize(H.questTimerMiniWidth(f), TIMER.head + 2)
+	else
+		f._left:Hide()
+		f:SetSize(TIMER.w, TIMER.head + #timers * TIMER.row + 6)
+	end
 	f:Show()
+end
+
+-- The minimized window is just as wide as its title row needs, with no empty room between the title and the time:
+-- the title's left edge (pad, icon, 6 px), the title, 10 px, the time, 4 px, the button and its 5 px margin. The
+-- time's room is rounded up to 6 px, so the countdown's changing digits do not make the window jitter.
+function H.questTimerMiniWidth(f)
+	local function width(fs)
+		local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+		return (type(w) == "number" and not ns.isSecret(w) and w > 0) and w or nil
+	end
+	local tw, lw = width(f._title), width(f._left)
+	if not tw or not lw then return TIMER.w end
+	local need = TIMER.pad + 18 + 6 + tw + 10 + math.ceil((lw + 2) / 6) * 6 + 4 + 22 + 5
+	return math.min(TIMER.w, math.ceil(need))
 end
 
 function UI.resetQuestTimerPosition(useSaved)

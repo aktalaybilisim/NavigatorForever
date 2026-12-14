@@ -240,7 +240,7 @@ C_Texture = {
 			or name == "questlog-icon-setting" or name == "StoryHeader-BG"
 			or name == "common-search-border-left" or name == "common-search-border-middle" or name == "common-search-border-right"
 			or name == "TaxiNode_Alliance" or name == "Dungeon" or name == "Raid"
-			or name:find("^ui%-castingbar%-") then
+			or name:find("^ui%-castingbar%-") or name:find("^RedButton%-") then
 			return { width = 32, height = 32 }
 		end
 		return nil
@@ -1923,8 +1923,8 @@ expect(openRow ~= nil and openRow._item.right == "Aktif" and openRow._item.compl
 	expect(onScreen ~= nil and onScreen:IsShown() and tr ~= nil and tr._name._text == "Key Ingredients" and tr._time._text == "Kalan Süre: 0:42",
 		"A running quest timer is shown on screen: Key Ingredients over a bar saying Kalan Süre: 0:42")
 	expect(onScreen._borderFrame ~= nil and onScreen._borderFrame:GetFrameLevel() - onScreen:GetFrameLevel() <= 4
-		and onScreen._close:GetFrameLevel() - onScreen:GetFrameLevel() <= 4,
-		"The timer window keeps its border and X within a few frame levels, so a menu opened over it covers it whole")
+		and onScreen._mini:GetFrameLevel() - onScreen:GetFrameLevel() <= 4,
+		"The timer window keeps its border and button within a few frame levels, so a menu opened over it covers it whole")
 	expect(onScreen:GetFrameStrata() == "LOW", "The timer window sits in the minimap's own layer, so what opens from the minimap draws over it")
 	expect(tr._art == true and tr._fill == "low",
 		"On Forever the timer bar is drawn in the game's own timer-bar art, with an interrupted cast's red fill in its last minute")
@@ -1941,15 +1941,60 @@ expect(openRow ~= nil and openRow._item.right == "Aktif" and openRow._item.compl
 	onScreen._OnDragStart(onScreen)
 	onScreen._OnDragStop(onScreen)
 	expect(type(nsC.db.questTimerPoint) == "table" and nsC.db.questTimerPoint[1] ~= nil, "Dragging the timer window keeps its new place")
-	onScreen._close._OnClick(onScreen._close)
-	onScreen._OnUpdate(onScreen, 0.6)
-	nsC.UI.refreshAll()
-	expect(not onScreen:IsShown(), "Its X closes the timer window, and it stays closed while the same timer runs")
+	expect(onScreen._close == nil and onScreen._mini ~= nil,
+		"The timer window has no X that hides it until a reload: its one button minimizes it")
 	mockQuestTimers[2] = { questID = 1003, questTimer = 300 }
 	nsC.UI.refreshAll()
 	expect(onScreen:IsShown() and onScreen._rows[2] ~= nil and onScreen._rows[2]:IsShown() and onScreen._rows[2]._name._text == "Gold Dust Exchange",
-		"A timed quest that starts later opens the window again, with a row per timer")
+		"A timed quest that starts later gets a row of its own")
 	expect(onScreen._rows[2]._fill == "normal", "A quest not yet complete has the breath bar's fill")
+	-- The button at the top right, where an X would be, shrinks the window to its title row with the time left of the
+	-- timer that runs out first; a second click brings the rows back. Kept in SavedVariables.
+	;(function()
+		local mini = onScreen._mini
+		expect(mini._atlas == true and mini._minimized == false and not onScreen._left:IsShown(),
+			"The timer window's button is the world map's own red minimize button")
+		local art
+		mini._normal.SetAtlas = function(_, a) art = a end
+		onScreen._title.GetStringWidth = function() return 80 end
+		onScreen._left.GetStringWidth = function() return 40 end
+		mini._OnClick(mini)
+		expect(nsC.db.questTimersMinimized == true and onScreen:IsShown()
+			and not onScreen._rows[1]:IsShown() and not onScreen._rows[2]:IsShown() and onScreen._h == 34,
+			"Minimized, the timer window keeps only its title row and the setting is saved")
+		expect(onScreen._w == 12 + 18 + 6 + 80 + 10 + 42 + 4 + 22 + 5,
+			"The minimized window is just as wide as its title row needs: no empty room between the title and the time")
+		expect(onScreen._left:IsShown() and onScreen._left._text == "5:00" and art == "RedButton-Expand" and mini._minimized == true,
+			"The title row shows the time left of the timer that runs out first, 5:00, and the button turns to restore")
+		expect(onScreen._rivets ~= nil and #onScreen._rivets > 0 and not onScreen._rivets[1]:IsShown(),
+			"The corner rivets are left out on the minimized title row")
+		mockQuestTimers[2].questTimer = 42
+		onScreen._OnUpdate(onScreen, 0.6)
+		nsC.UI.refreshAll()
+		expect(onScreen:IsShown() and onScreen._left._text == "0:42" and onScreen._left._textColor[1] == 1
+			and not onScreen._rows[2]:IsShown(),
+			"Minimized, the window stays on screen, the time left counts down and turns red in its last minute")
+		nsC.db.questTimerPoint = nil
+		onScreen._OnDragStart(onScreen)
+		onScreen._OnDragStop(onScreen)
+		expect(type(nsC.db.questTimerPoint) == "table" and nsC.db.questTimerPoint[1] ~= nil and nsC.db.questTimersMinimized == true,
+			"The minimized window still moves by dragging and keeps its new place")
+		-- The window grows back around its button: pinned by its top right corner, the button stays under the mouse
+		onScreen.GetPoint = function() return "CENTER", UIParent, "CENTER", 0, 0 end
+		onScreen.GetRight = function() return 340 end
+		mini._OnClick(mini)
+		onScreen.GetPoint, onScreen.GetRight = nil, nil
+		local pt = nsC.db.questTimerPoint
+		expect(pt[1] == "TOPRIGHT" and pt[2] == "BOTTOMLEFT" and pt[3] == 340 and pt[4] == 800,
+			"Restoring pins the window by its top right corner, so its button and title row stay put")
+		expect(nsC.db.questTimersMinimized == false and onScreen._rows[1]:IsShown() and onScreen._rows[2]:IsShown()
+			and onScreen._h == 32 + 2 * 46 + 6 and onScreen._w == 240 and not onScreen._left:IsShown()
+			and art == "RedButton-Condense" and onScreen._rivets[1]:IsShown(),
+			"A second click brings back the full width, a row per timer, the rivets and the minimize art")
+		mini._normal.SetAtlas = nil
+		onScreen._title.GetStringWidth, onScreen._left.GetStringWidth = nil, nil
+		mockQuestTimers[2].questTimer = 300
+	end)()
 	mockQuestTimers[2] = nil
 	nsC.db.showQuestTimers = false
 	nsC.UI.refreshAll()
@@ -3019,6 +3064,235 @@ end)();
 	nsD.Core.clearQuestCache(true)
 	WorldMapFrame:SetMapID(1429)
 	runTimers()
+end)();
+
+-- Scenario 26: Continent zone list surfaces zones with active quests at the top (icons, counts, ready badge, filter, search, tooltip)
+(function()
+	local origMapInfo = C_Map.GetMapInfo
+	local origGetInfo = C_QuestLog.GetInfo
+	local origNumEntries = C_QuestLog.GetNumQuestLogEntries
+	local origIsOnQuest = C_QuestLog.IsOnQuest
+	local origIsComplete = C_QuestLog.IsComplete
+	local origQueryQ = mockQuestieMods.QuestieDB.QueryQuestSingle
+	local origDoable = mockQuestieMods.QuestieDB.IsDoableVerbose
+	local origUiByArea = mockQuestieMods.ZoneDB.GetUiMapIdByAreaId
+	local origAreaByUi = mockQuestieMods.ZoneDB.GetAreaIdByUiMapId
+	local nsE = newSession({ lang = "tr" })
+	nsE.UI.openMenu("quests")
+	local origSummaryFn = nsE.Core.getZoneQuestSummary
+
+	local mockLog = {
+		{ isHeader = true, title = "Feralas" },
+		{ isHeader = false, questID = 2980, title = "The Ogres of Feralas", level = 44 },
+		{ isHeader = false, questID = 3123, title = "Testing the Vessel", level = 47 },
+		{ isHeader = true, title = "Maraudon" },
+		{ isHeader = false, questID = 7041, title = "Vyletongue Corruption", level = 48 },
+		{ isHeader = true, title = "Orgrimmar" },
+		{ isHeader = false, questID = 6562, title = "Trouble in the Deeps", level = 22 },
+		{ isHeader = true, title = "Mage" },
+		{ isHeader = false, questID = 1951, title = "Rituals of Power", level = 40 },
+	}
+	local onLogSet = { [2980] = true, [3123] = true, [7041] = true, [6562] = true, [1951] = true }
+	local completeSet = { [2980] = true }
+
+	C_QuestLog.GetNumQuestLogEntries = function() return #mockLog end
+	C_QuestLog.GetInfo = function(idx) return mockLog[idx] end
+	C_QuestLog.IsOnQuest = function(qid) return onLogSet[qid] == true end
+	C_QuestLog.IsComplete = function(qid) return completeSet[qid] == true end
+
+	C_Map.GetMapInfo = function(mid)
+		local extra = {
+			[1414] = { mapID = 1414, name = "Kalimdor", parentMapID = 947 },
+			[1411] = { mapID = 1411, name = "Durotar", parentMapID = 1414 },
+			[1443] = { mapID = 1443, name = "Desolace", parentMapID = 1414 },
+			[1444] = { mapID = 1444, name = "Feralas", parentMapID = 1414 },
+			[1454] = { mapID = 1454, name = "Orgrimmar", parentMapID = 1414 },
+		}
+		if extra[mid] then return extra[mid] end
+		return origMapInfo(mid)
+	end
+
+	mockQuestieMods.ZoneDB.GetAreaIdByUiMapId = function(self, mid)
+		if mid == 1411 then return 14 end
+		if mid == 1443 then return 405 end
+		if mid == 1444 then return 357 end
+		if mid == 1454 then return 1637 end
+		return origAreaByUi(self, mid)
+	end
+	mockQuestieMods.ZoneDB.GetUiMapIdByAreaId = function(self, aid)
+		if aid == 14 then return 1411 end
+		if aid == 405 then return 1443 end
+		if aid == 357 then return 1444 end
+		if aid == 1637 then return 1454 end
+		return origUiByArea(self, aid)
+	end
+
+	mockQuestieDungeons[2100] = { "Maraudon", {}, 405, { { 405, 29.1, 62.5 } } }
+	mockQuestieMods.QuestieJourney.zoneMap[14] = { [788] = true, [789] = true } -- Durotar (0% done, 0 active)
+	mockQuestieMods.QuestieJourney.zoneMap[357] = { [2980] = true, [3123] = true, [2981] = true } -- Feralas (2 active, 1 ready)
+	mockQuestieMods.QuestieJourney.zoneMap[405] = { [5501] = true } -- Desolace (1 done, plus Maraudon dungeon active!)
+	mockQuestieMods.QuestieJourney.zoneMap[2100] = { [7041] = true }
+	mockQuestieMods.QuestieJourney.zoneMap[1637] = { [6562] = true }
+	mockQuestieMods.QuestieJourney.zoneMap[-161] = { [1951] = true }
+	for _, qid in ipairs({ 788, 789, 2980, 3123, 2981, 5501, 7041, 6562, 1951 }) do
+		mockQuestieMods.QuestieDB.QuestPointers[qid] = true
+	end
+
+	mockQuestieMods.QuestieDB.QueryQuestSingle = function(qid, field)
+		local zmap = {
+			[788] = 14, [789] = 14, [2980] = 357, [3123] = 357, [2981] = 357,
+			[5501] = 405, [7041] = 2100, [6562] = 1637, [1951] = -161,
+		}
+		local nmap = {
+			[2980] = "The Ogres of Feralas", [3123] = "Testing the Vessel",
+			[7041] = "Vyletongue Corruption", [6562] = "Trouble in the Deeps", [1951] = "Rituals of Power",
+		}
+		if field == "zoneOrSort" and zmap[qid] then return zmap[qid] end
+		if field == "name" and nmap[qid] then return nmap[qid] end
+		return origQueryQ(qid, field)
+	end
+	local DS26 = mockQuestieMods.QuestieDB.DoableStates
+	mockQuestieMods.QuestieDB.IsDoableVerbose = function(qid, ...)
+		if qid == 2981 or qid == 5501 then return false, nil, DS26.COMPLETED end
+		if qid == 788 or qid == 789 then return true, nil, DS26.AVAILABLE end
+		return origDoable(qid, ...)
+	end
+
+	local fullSummaryCalls = 0
+	nsE.Core.getZoneQuestSummary = function(mid)
+		fullSummaryCalls = fullSummaryCalls + 1
+		return origSummaryFn(mid)
+	end
+
+	nsE.Core.clearQuestCache(true)
+	WorldMapFrame:Hide()
+	WorldMapFrame:SetMapID(1414) -- Kalimdor
+	WorldMapFrame:Show()
+	runTimers(10)
+
+	local zoneRows = {}
+	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+		if ch:IsShown() and ch._item and ch._item.kind == "zone" then
+			zoneRows[#zoneRows + 1] = ch
+		end
+	end
+	expect(fullSummaryCalls == 0,
+		"Continent active-quest display still makes zero heavy getZoneQuestSummary calls (full=" .. tostring(fullSummaryCalls) .. ")")
+	local zDbg = {}
+	for _, r in ipairs(zoneRows) do
+		zDbg[#zDbg + 1] = tostring(r._item.zoneID) .. "(a=" .. tostring(r._item.activeCount) .. ",c=" .. tostring(r._item.completeCount) .. ",r=" .. tostring(r._item.right) .. ")"
+	end
+	expect(#zoneRows >= 4 and zoneRows[1]._item.zoneID == 1444 and zoneRows[4]._item.zoneID == 1411,
+		"Active-quest zones (Feralas, Desolace, Orgrimmar) float to the top ahead of 0% Durotar [" .. table.concat(zDbg, "; ") .. "]")
+
+	local ferRow, desRow, orgRow, durRow = nil, nil, nil, nil
+	for _, r in ipairs(zoneRows) do
+		if r._item.zoneID == 1444 then ferRow = r
+		elseif r._item.zoneID == 1443 then desRow = r
+		elseif r._item.zoneID == 1454 then orgRow = r
+		elseif r._item.zoneID == 1411 then durRow = r end
+	end
+	expect(ferRow ~= nil and ferRow._item.activeCount == 2 and ferRow._item.completeCount == 1
+		and ferRow._icon._tex == "Interface\\GossipFrame\\ActiveQuestIcon" and ferRow._icon._desat == false
+		and ferRow._sub:IsShown() and (ferRow._item.sub or ""):find("2 aktif", 1, true) ~= nil
+		and (ferRow._item.sub or ""):find("1 teslime", 1, true) ~= nil,
+		"Feralas shows golden '?' icon, 2 active quests and 1 ready-to-turn-in badge in subtitle")
+	expect(desRow ~= nil and desRow._item.activeCount == 1 and desRow._item.completeCount == 0
+		and desRow._icon._tex == "Interface\\GossipFrame\\ActiveQuestIcon" and desRow._icon._desat == true
+		and desRow._sub:IsShown() and (desRow._item.sub or ""):find("Vyletongue Corruption", 1, true) ~= nil,
+		"Desolace surfaces its active Maraudon dungeon quest with sky-blue '?' icon and quest title in subtitle")
+	expect(orgRow ~= nil and orgRow._item.activeCount == 1
+		and (orgRow._item.sub or ""):find("Trouble in the Deeps", 1, true) ~= nil,
+		"Orgrimmar capital city appears on Kalimdor list when player has an active quest there")
+	expect(durRow ~= nil and (durRow._item.activeCount or 0) == 0
+		and durRow._icon._tex == "Interface\\GossipFrame\\AvailableQuestIcon" and not durRow._sub:IsShown(),
+		"Durotar (no active quests) keeps compact 1-line row with '!' icon")
+
+	-- Hovering Feralas lists its active quests and completion state in tooltip
+	local zTip = {}
+	GameTooltip.AddLine = function(_, line) zTip[#zTip + 1] = tostring(line) end
+	ferRow._OnEnter(ferRow)
+	GameTooltip.AddLine = nil
+	local hasOgres, hasVessel = false, false
+	for _, ln in ipairs(zTip) do
+		if ln:find("The Ogres of Feralas", 1, true) and ln:find("Tamamland", 1, true) then hasOgres = true end
+		if ln:find("Testing the Vessel", 1, true) then hasVessel = true end
+	end
+	expect(hasOgres and hasVessel,
+		"Hovering an active zone row on Kalimdor lists its active quests and Complete status in tooltip")
+
+	-- Clicking Active filter on Kalimdor filters down to ONLY zones with active quests
+	local qSub = NavigatorForeverMenuFrame._subBars.quests
+	qSub._fltActive._OnClick(qSub._fltActive, "LeftButton")
+	runTimers(5)
+	local actZoneCount, sawDurotar = 0, false
+	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+		if ch:IsShown() and ch._item and ch._item.kind == "zone" then
+			actZoneCount = actZoneCount + 1
+			if ch._item.zoneID == 1411 then sawDurotar = true end
+		end
+	end
+	expect(actZoneCount == 3 and not sawDurotar,
+		"Clicking Active filter on Kalimdor shows only the 3 zones with active quests (hides Durotar)")
+
+	-- Searching by active quest title ("vessel") while on Kalimdor finds Feralas
+	qSub._fltAll._OnClick(qSub._fltAll, "LeftButton")
+	NavigatorForeverMenuFrame._searchBox:SetText("vessel")
+	if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
+		NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
+	end
+	runTimers(5)
+	local searchMatches = {}
+	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+		if ch:IsShown() and ch._item and ch._item.kind == "zone" then
+			searchMatches[#searchMatches + 1] = ch._item.zoneID
+		end
+	end
+	expect(#searchMatches == 1 and searchMatches[1] == 1444,
+		"Searching active quest name 'vessel' on Kalimdor filters straight to Feralas")
+
+	-- Restore mocks cleanly
+	NavigatorForeverMenuFrame._searchBox:SetText("")
+	if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
+		NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
+	end
+	C_Map.GetMapInfo = origMapInfo
+	C_QuestLog.GetInfo = origGetInfo
+	C_QuestLog.GetNumQuestLogEntries = origNumEntries
+	C_QuestLog.IsOnQuest = origIsOnQuest
+	C_QuestLog.IsComplete = origIsComplete
+	mockQuestieMods.QuestieDB.QueryQuestSingle = origQueryQ
+	mockQuestieMods.QuestieDB.IsDoableVerbose = origDoable
+	mockQuestieMods.ZoneDB.GetUiMapIdByAreaId = origUiByArea
+	mockQuestieMods.ZoneDB.GetAreaIdByUiMapId = origAreaByUi
+	nsE.Core.getZoneQuestSummary = origSummaryFn
+	mockQuestieDungeons[2100] = nil
+	mockQuestieMods.QuestieJourney.zoneMap[14] = nil
+	mockQuestieMods.QuestieJourney.zoneMap[357] = nil
+	mockQuestieMods.QuestieJourney.zoneMap[405] = nil
+	mockQuestieMods.QuestieJourney.zoneMap[2100] = nil
+	mockQuestieMods.QuestieJourney.zoneMap[1637] = nil
+	mockQuestieMods.QuestieJourney.zoneMap[-161] = nil
+	for _, qid in ipairs({ 788, 789, 2980, 3123, 2981, 5501, 7041, 6562, 1951 }) do
+		mockQuestieMods.QuestieDB.QuestPointers[qid] = nil
+	end
+	nsE.Core.clearQuestCache(true)
+	WorldMapFrame:SetMapID(1429)
+	runTimers()
+end)()
+
+-- After a /reload the quest timer window comes back minimized: the state is in SavedVariables
+;(function()
+	mockQuestTimers = { { questID = 1102, questTimer = 600 } }
+	local nsR = newSession({ lang = "tr", questTimersMinimized = true })
+	nsR.UI.refreshAll()
+	local f = NavigatorForeverQuestTimers
+	expect(f:IsShown() and f._mini._minimized == true and f._left:IsShown() and f._left._text == "10:00"
+		and #f._rows == 0 and f._h == 34 and f._w <= 240,
+		"After a reload the timer window comes back minimized: its title row with 10:00 left, no rows")
+	mockQuestTimers = {}
+	f._OnUpdate(f, 0.6)
+	expect(not f:IsShown(), "The minimized timer window hides when no quest timer runs")
 end)()
 
 print("SIM DONE")

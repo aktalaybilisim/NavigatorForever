@@ -20,6 +20,7 @@ local PerfCache = {
 	worldSummary = nil,
 	worldSummaryForever = nil,
 	questCounts = {},
+	activeByZone = nil,
 	focusMeta = {},
 	otherFaction = {},
 	entranceDungeons = {},
@@ -523,6 +524,7 @@ function Core.clearQuestCache(resetSpecialIndex, keepCounts)
 	for k in pairs(PerfCache.focusMeta) do
 		PerfCache.focusMeta[k] = nil
 	end
+	PerfCache.activeByZone = nil
 	if not keepCounts then
 		for k in pairs(PerfCache.questCounts) do
 			PerfCache.questCounts[k] = nil
@@ -722,7 +724,7 @@ function Core.getZoneQuestCounts(mapID)
 	local myFaction = UnitFactionGroup and UnitFactionGroup("player")
 	if ns.isSecret(myFaction) then myFaction = nil end
 
-	local completed, available, active, locked = 0, 0, 0, 0
+	local completed, available, active, locked, logActive, logComplete = 0, 0, 0, 0, 0, 0
 	local seen = {}
 	for gi = 1, #groups do
 		for qid in pairs(groups[gi]) do
@@ -742,6 +744,10 @@ function Core.getZoneQuestCounts(mapID)
 						completed = completed + 1
 					elseif onLog then
 						active = active + 1
+						logActive = logActive + 1
+						if Core.isQuestComplete(qidNum) then
+							logComplete = logComplete + 1
+						end
 					else
 						local okV, _, _, state = pcall(QDB.IsDoableVerbose, qidNum, false, true, false)
 						if okV then
@@ -776,6 +782,8 @@ function Core.getZoneQuestCounts(mapID)
 		completed = completed,
 		available = available,
 		active = active,
+		logActive = logActive,
+		logComplete = logComplete,
 		locked = locked,
 		remaining = available + active + locked,
 		total = total,
@@ -974,12 +982,25 @@ function Core.getZoneQuestSummary(mapID)
 		return a.name < b.name
 	end)
 
+	local logActive, logComplete = 0, 0
+	for i = 1, #missing do
+		local q = missing[i]
+		if q.status == "active" and isQuestOnLogAPI(q.id) then
+			logActive = logActive + 1
+			if Core.isQuestComplete(q.id) then
+				logComplete = logComplete + 1
+			end
+		end
+	end
+
 	local summary = {
 		mapID = mapID,
 		areaId = areaId,
 		completed = completed,
 		available = available,
 		active = active,
+		logActive = logActive,
+		logComplete = logComplete,
 		locked = locked,
 		remaining = available + active + locked,
 		total = total,
@@ -1766,6 +1787,234 @@ function Core.getSpecialQuestGroups(mapID)
 
 	Special.cache[cacheKey] = groups
 	return groups
+end
+
+-- Fast cached index of the player's active Quest Log quests grouped by zone uiMapID (skips Special categories
+-- like Crafting/Professions/Class that already have their own collapsible bars). Used by continent maps so zones
+-- with active quests surface instantly at the top with counts, completion badges, and hover tooltips.
+function Core.getActiveQuestsByZone()
+	if PerfCache.activeByZone then return PerfCache.activeByZone end
+
+	local m = getQuestieModules()
+	local QDB = m and m.DB or nil
+	local ZDB = m and m.ZoneDB or nil
+
+	-- Known outdoor continent zones + capitals (for header fallback & rolling up micro sub-maps)
+	local knownZoneSet = {
+		[1453] = true, [1454] = true, [1455] = true, [1456] = true, [1457] = true, [1458] = true,
+	}
+	local nameToZone = nil
+	local function ensureNameLookup()
+		if nameToZone then return nameToZone end
+		nameToZone = {}
+		local contIds = { 1414, 1415 }
+		for ci = 1, #contIds do
+			local cz = Explore.getContinentZones(contIds[ci], ns.isForever)
+			if cz then
+				for zi = 1, #cz do
+					local zid = cz[zi][1]
+					knownZoneSet[zid] = true
+					local nm = Core.getMapName(zid)
+					if type(nm) == "string" and nm ~= "" then
+						nameToZone[nm:lower()] = { mapID = zid }
+					end
+				end
+			end
+		end
+		for zid in pairs(knownZoneSet) do
+			local nm = Core.getMapName(zid)
+			if type(nm) == "string" and nm ~= "" and not nameToZone[nm:lower()] then
+				nameToZone[nm:lower()] = { mapID = zid }
+			end
+		end
+		if type(ns.DUNGEONS) == "table" then
+			for mid, list in pairs(ns.DUNGEONS) do
+				if type(list) == "table" then
+					for di = 1, #list do
+						local e = list[di]
+						local dName = e and e[3]
+						if type(dName) == "string" and dName ~= "" then
+							local low = dName:lower()
+							if not nameToZone[low] then
+								nameToZone[low] = { mapID = mid, dungeon = dName }
+							end
+							local stripped = dName:gsub("%s*%b()", ""):lower()
+							if stripped ~= "" and not nameToZone[stripped] then
+								nameToZone[stripped] = { mapID = mid, dungeon = dName }
+							end
+						end
+					end
+				end
+			end
+		end
+		return nameToZone
+	end
+
+	local function resolveZoneForQuest(qid, curHeader)
+		local zoneOrSort = nil
+		if QDB and QDB.QueryQuestSingle then
+			local okZ, zs = pcall(QDB.QueryQuestSingle, qid, "zoneOrSort")
+			if okZ and type(zs) == "number" then zoneOrSort = zs end
+		end
+		-- Skip Crafting / Camping / Profession / Class quests (shown in collapsible category bars)
+		if zoneOrSort and Special.CATS[zoneOrSort] then return nil, nil end
+		if (not zoneOrSort or zoneOrSort <= 0) and Special.matchHeaderName(curHeader) then return nil, nil end
+
+		local targetMapID, dungeonName = nil, nil
+		if ZDB and type(zoneOrSort) == "number" and zoneOrSort > 0 then
+			-- 1. Check if this quest belongs to a dungeon whose entrance is in an outdoor zone
+			if type(ZDB.GetDungeonLocation) == "function" then
+				local dArea = zoneOrSort
+				local okL, locs = pcall(ZDB.GetDungeonLocation, ZDB, dArea)
+				if (not okL or type(locs) ~= "table" or #locs == 0) and type(ZDB.GetParentZoneId) == "function" then
+					local okP, pArea = pcall(ZDB.GetParentZoneId, ZDB, zoneOrSort)
+					if okP and type(pArea) == "number" and pArea > 0 and pArea ~= zoneOrSort then
+						local okL2, locs2 = pcall(ZDB.GetDungeonLocation, ZDB, pArea)
+						if okL2 and type(locs2) == "table" and #locs2 > 0 then
+							dArea = pArea
+							locs = locs2
+						end
+					end
+				end
+				if type(locs) == "table" and type(locs[1]) == "table" and type(locs[1][1]) == "number" then
+					local entArea = locs[1][1]
+					if type(ZDB.GetUiMapIdByAreaId) == "function" then
+						local okM, mid = pcall(ZDB.GetUiMapIdByAreaId, ZDB, entArea)
+						if okM and type(mid) == "number" and mid > 0 then
+							targetMapID = mid
+						end
+					end
+					if type(ZDB.GetLocalizedDungeonName) == "function" then
+						local okN, dn = pcall(ZDB.GetLocalizedDungeonName, ZDB, dArea)
+						if okN and type(dn) == "string" and dn ~= "" and not ns.isSecret(dn) then
+							dungeonName = dn
+						end
+					end
+					if not dungeonName and type(curHeader) == "string" and curHeader ~= "" then
+						dungeonName = curHeader
+					end
+				end
+			end
+
+			-- 2. Otherwise map outdoor zone areaId -> uiMapID
+			if not targetMapID and type(ZDB.GetUiMapIdByAreaId) == "function" then
+				local okM, mid = pcall(ZDB.GetUiMapIdByAreaId, ZDB, zoneOrSort)
+				if okM and type(mid) == "number" and mid > 0 then
+					targetMapID = mid
+				else
+					local pArea = Special.resolveParentArea(ZDB, zoneOrSort)
+					if pArea and pArea ~= zoneOrSort then
+						local okM2, mid2 = pcall(ZDB.GetUiMapIdByAreaId, ZDB, pArea)
+						if okM2 and type(mid2) == "number" and mid2 > 0 then
+							targetMapID = mid2
+						end
+					end
+				end
+			end
+
+			-- Roll up micro sub-maps (caves/towns) to their parent outdoor zone if not already a listed zone/capital
+			if targetMapID and not knownZoneSet[targetMapID] and C_Map and C_Map.GetMapInfo then
+				ensureNameLookup()
+				if not knownZoneSet[targetMapID] then
+					local okI, minfo = pcall(C_Map.GetMapInfo, targetMapID)
+					if okI and type(minfo) == "table" and type(minfo.parentMapID) == "number"
+						and minfo.parentMapID > 0 and not ns.CONTINENT_MAPS[minfo.parentMapID]
+						and knownZoneSet[minfo.parentMapID] then
+						targetMapID = minfo.parentMapID
+					end
+				end
+			end
+		end
+
+		-- 3. Header-name fallback (handles custom Forever zones/dungeons or clients without Questie)
+		if not targetMapID and type(curHeader) == "string" and curHeader ~= "" then
+			local hit = ensureNameLookup()[curHeader:lower()]
+			if hit then
+				targetMapID = hit.mapID
+				dungeonName = dungeonName or hit.dungeon
+			end
+		end
+
+		return targetMapID, dungeonName
+	end
+
+	local byZone = {}
+	local seen = {}
+	local function addQuest(qid, title, level, isComplete, curHeader)
+		if type(qid) ~= "number" or qid <= 0 or seen[qid] then return end
+		seen[qid] = true
+		local zid, dName = resolveZoneForQuest(qid, curHeader)
+		if not zid then return end
+		local nm = (type(title) == "string" and title ~= "" and not ns.isSecret(title)) and title or nil
+		local lv = (type(level) == "number" and not ns.isSecret(level) and level > 0) and level or 0
+		if (not nm or lv == 0) and QDB and QDB.QueryQuestSingle then
+			local qn, ql = queryQuestNameAndLevel(QDB, qid)
+			if not nm and qn then nm = qn end
+			if lv == 0 and ql and ql > 0 then lv = ql end
+		end
+		nm = nm or ("Quest #" .. tostring(qid))
+		local done = (isComplete == true) or Core.isQuestComplete(qid)
+		local bucket = byZone[zid]
+		if not bucket then
+			bucket = { count = 0, complete = 0, quests = {} }
+			byZone[zid] = bucket
+		end
+		bucket.count = bucket.count + 1
+		if done then bucket.complete = bucket.complete + 1 end
+		bucket.quests[#bucket.quests + 1] = {
+			id = qid,
+			name = nm,
+			level = lv,
+			complete = done,
+			dungeon = dName,
+		}
+	end
+
+	local scanned = false
+	if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
+		local okN, numEntries = pcall(C_QuestLog.GetNumQuestLogEntries)
+		if okN and type(numEntries) == "number" and not ns.isSecret(numEntries) and numEntries > 0 then
+			scanned = true
+			local curHeader = nil
+			for i = 1, numEntries do
+				local okI, info = pcall(C_QuestLog.GetInfo, i)
+				if okI and type(info) == "table" then
+					if info.isHeader then
+						curHeader = (type(info.title) == "string" and not ns.isSecret(info.title)) and info.title or nil
+					elseif info.questID then
+						addQuest(info.questID, info.title, info.level, nil, curHeader)
+					end
+				end
+			end
+		end
+	end
+	if not scanned and GetNumQuestLogEntries and GetQuestLogTitle then
+		local okN, numEntries = pcall(GetNumQuestLogEntries)
+		if okN and type(numEntries) == "number" and not ns.isSecret(numEntries) and numEntries > 0 then
+			local curHeader = nil
+			for i = 1, numEntries do
+				local okT, title, level, _, isHeader, _, isComplete, _, qid = pcall(GetQuestLogTitle, i)
+				if okT then
+					if isHeader then
+						curHeader = (type(title) == "string" and not ns.isSecret(title)) and title or nil
+					elseif qid then
+						addQuest(qid, title, level, isComplete == 1, curHeader)
+					end
+				end
+			end
+		end
+	end
+
+	for _, bucket in pairs(byZone) do
+		table.sort(bucket.quests, function(a, b)
+			if a.complete ~= b.complete then return a.complete end
+			if a.level ~= b.level then return a.level < b.level end
+			return a.name < b.name
+		end)
+	end
+
+	PerfCache.activeByZone = byZone
+	return byZone
 end
 
 -- ---------------------------------------------------------------------------------------------

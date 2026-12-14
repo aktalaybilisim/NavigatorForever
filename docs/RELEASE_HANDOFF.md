@@ -8,7 +8,7 @@ This document gives the release/upload agent every exact detail required to pack
 
 - **Addon / Display Name:** `Navigator Forever`
 - **Addon Folder (Zip Root):** `NavigatorForever/`
-- **Current Version:** `0.3.10` (synced across `NavigatorForever/NavigatorForever.toc`, `NavigatorForever/Data.lua`, `README.md`, `README.tr.md`, `CHANGELOG.md`)
+- **Current Version:** `0.3.11` (synced across `NavigatorForever/NavigatorForever.toc`, `NavigatorForever/Data.lua`, `README.md`, `README.tr.md`, `CHANGELOG.md`)
 - **Author:** `aktalaybilisim`
 - **License:** `MIT`
 - **Source Repository:** `https://github.com/aktalaybilisim/NavigatorForever`
@@ -66,7 +66,7 @@ npm test
 npm run globals
 Pop-Location
 
-# 2. Build clean CurseForge/GitHub zip at .release\NavigatorForever-0.3.10.zip
+# 2. Build clean CurseForge/GitHub zip at .release\NavigatorForever-0.3.11.zip
 powershell -NoProfile -File tools\package.ps1
 ```
 
@@ -91,13 +91,15 @@ Expected zip layout (forward slashes, `NavigatorForever/` at zip root):
 
 ---
 
-## 6. CurseForge File Upload Changelog (v0.3.10)
+## 6. CurseForge File Upload Changelog (v0.3.11)
 
-Use the `## 0.3.10` section of `CHANGELOG.md` verbatim (both the English half and `### Türkçe` half) as the CurseForge file changelog and the GitHub release notes (Display Name: `Navigator Forever 0.3.10`). Cut it with:
+Use the `## 0.3.11` section of `CHANGELOG.md` verbatim (both the English half and `### Türkçe` half) as the CurseForge file changelog and the GitHub release notes (Display Name: `Navigator Forever 0.3.11`). Cut it with:
 
 ```bash
-awk '/^## 0.3.10/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.10.md
+awk '/^## 0.3.11/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.11.md
 ```
+
+`0.3.11` was tagged and pushed on 2026-12-15; it is not on GitHub Releases or CurseForge yet.
 
 For `0.3.10` the file (File ID `10287679`, `1.60.1` + `1.15.9`, Release) was uploaded on 2026-12-14 (Processing -> moderator review) and the live Description tab was synced with `docs/curseforge.md`; `0.3.0` to `0.3.9` are approved on CurseForge. The project's Donation Method is BuyMeACoffee, user `plusworks` (General tab).
 
@@ -109,7 +111,7 @@ For `0.3.10` the file (File ID `10287679`, `1.60.1` + `1.15.9`, Release) was upl
 
 | File | Role |
 |---|---|
-| `NavigatorForever/Data.lua` | Version (`0.3.10`), client detection (`ns.isForever`/`ns.isClassicEra`), default language from `GetLocale()` (`ns.lang`), `ns.isSecret`, Turkish font fallback `ns.T`, `ns.DEFAULTS`, 9 navigation arrow styles (`ns.ARROW_STYLES`), 4 discovery icon styles (`ns.DISCOVERY_ICONS`), verified `ns.ZONE_INFO` (levels & fishing), `ns.DUNGEONS` (incl. 9 Forever dungeons), `ns.PROF_META` & `ns.PROFESSION_NPCS` (35 NPCs). |
+| `NavigatorForever/Data.lua` | Version (`0.3.11`), client detection (`ns.isForever`/`ns.isClassicEra`), default language from `GetLocale()` (`ns.lang`), `ns.isSecret`, Turkish font fallback `ns.T`, `ns.DEFAULTS`, 9 navigation arrow styles (`ns.ARROW_STYLES`), 4 discovery icon styles (`ns.DISCOVERY_ICONS`), verified `ns.ZONE_INFO` (levels & fishing), `ns.DUNGEONS` (incl. 9 Forever dungeons), `ns.PROF_META` & `ns.PROFESSION_NPCS` (35 NPCs). |
 | `NavigatorForever/MapData.lua` | Generated official Blizzard DB2 overlay, HitRect discovery regions, and Flight Master coordinates for 45 Forever + 41 Classic zones (`tools/fetch_map_data.py`). |
 | `NavigatorForever/Explore.lua` | Pure logic (unit-testable): zone analysis, tile slicing, nearest point, compass bearing/heading colors, metric/yard distance, ETA, level/fishing/quest colors, `isLowLevelQuest`. |
 | `NavigatorForever/Core.lua` | Event handling (`pcall`-guarded `RegisterEvent`), Fog of War taint-safe child overlay hook, learned-profession detection (`GetProfessions`/`C_SkillInfo`/`GetSkillLineInfo`), optional Questie runtime interop (quest data, two-way Quest Focus sync, Questie Tracker right-click menu integration), lightweight zone-count & exploration caching, active/per-objective quest nav resolver, chat link / share / abandon helpers, waypoint/arrival auto-clear, corpse tracking, slash commands. |
