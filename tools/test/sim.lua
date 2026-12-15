@@ -3293,6 +3293,259 @@ end)()
 	mockQuestTimers = {}
 	f._OnUpdate(f, 0.6)
 	expect(not f:IsShown(), "The minimized timer window hides when no quest timer runs")
+end)();
+
+-- Scenario 27: Minimap pins sit above Minimap+10 click overlays (FlareUI square surface) and support Left toggle + Shift+Click nearest
+(function()
+	local nsM = newSession({ lang = "tr" })
+	local origShift = IsShiftKeyDown
+	local origPos = C_Map.GetPlayerMapPosition
+	local analysis = nsM.Core.getZoneAnalysis(1429)
+	local pt = analysis and analysis.unexplored and analysis.unexplored[1]
+	expect(pt ~= nil, "Elwynn Forest has an unexplored discovery point for minimap click test")
+
+	-- Stand right near the discovery point so it renders inside the Minimap view radius
+	C_Map.GetPlayerMapPosition = function()
+		return { x = pt.nx + 0.01, y = pt.ny + 0.01, GetXY = function() return pt.nx + 0.01, pt.ny + 0.01 end }
+	end
+	nsM.UI.refreshAll()
+	runTimers()
+
+	local overlay = _G.NavigatorForeverMinimapOverlay
+	local mmLvl = Minimap:GetFrameLevel()
+	expect(overlay ~= nil and overlay:GetFrameLevel() > mmLvl + 10,
+		"Minimap pin overlay sits strictly above Minimap+10 click surfaces (overlay=" .. tostring(overlay and overlay:GetFrameLevel()) .. ", minimap=" .. tostring(mmLvl) .. ")")
+
+	local discPin = nil
+	for _, ch in ipairs(overlay._children) do
+		if ch:IsShown() and ch._entry and ch._entry.kind == "discovery" then
+			discPin = ch
+			break
+		end
+	end
+	expect(discPin ~= nil and discPin:GetFrameLevel() > mmLvl + 10,
+		"Minimap discovery pin sits strictly above Minimap+10 so clicks are never swallowed")
+
+	-- Left-click sets 3D arrow to that discovery point
+	IsShiftKeyDown = function() return false end
+	discPin._OnClick(discPin, "LeftButton")
+	expect(nsM.activeTarget ~= nil and nsM.activeTarget.overlayKey == discPin._entry.data.key,
+		"Left-clicking a minimap discovery pin sets the 3D arrow to that discovery point")
+
+	-- Second Left-click on the active discovery pin clears it (matches tooltip: '3D ok koy / Kaldir')
+	discPin._OnClick(discPin, "LeftButton")
+	expect(nsM.activeTarget == nil,
+		"Left-clicking the active minimap discovery pin a second time clears the 3D arrow")
+
+	-- Shift+Left-click guides to the nearest unexplored discovery point (matches tooltip: 'Shift+Tik: En yakin')
+	IsShiftKeyDown = function() return true end
+	discPin._OnClick(discPin, "LeftButton")
+	expect(nsM.activeTarget ~= nil and nsM.activeTarget.overlayKey ~= nil,
+		"Shift+Left-clicking a minimap discovery pin guides to the nearest unexplored discovery point")
+
+	IsShiftKeyDown = origShift
+	C_Map.GetPlayerMapPosition = origPos
+	nsM.Core.clearWaypoint(true)
+end)();
+
+-- Scenario 28: Cross-zone active quests (e.g. Feralas's Testing the Vessel & STV's Whiskey Slim's Lost Grog with work in The Hinterlands)
+(function()
+	local nsX = newSession({ lang = "tr" })
+	nsX.UI.openMenu("quests")
+	local menuX = NavigatorForeverMenuFrame
+
+	local origMapInfo = C_Map.GetMapInfo
+	local origGetInfo = C_QuestLog.GetInfo
+	local origNumEntries = C_QuestLog.GetNumQuestLogEntries
+	local origIsOnQuest = C_QuestLog.IsOnQuest
+	local origIsComplete = C_QuestLog.IsComplete
+	local origQuestsOnMap = C_QuestLog.GetQuestsOnMap
+	local origSuperTrack = _G.C_SuperTrack
+	local origQueryQ = mockQuestieMods.QuestieDB.QueryQuestSingle
+	local origQueryNPC = mockQuestieMods.QuestieDB.QueryNPCSingle
+	local origDoable = mockQuestieMods.QuestieDB.IsDoableVerbose
+	local origUiByArea = mockQuestieMods.ZoneDB.GetUiMapIdByAreaId
+	local origAreaByUi = mockQuestieMods.ZoneDB.GetAreaIdByUiMapId
+
+	local mockLog = {
+		{ isHeader = true, title = "The Hinterlands" },
+		{ isHeader = false, questID = 2995, title = "Summoning Shadra", level = 55 },
+		{ isHeader = true, title = "Feralas" },
+		{ isHeader = false, questID = 3123, title = "Testing the Vessel", level = 47 },
+		{ isHeader = true, title = "Stranglethorn Vale" },
+		{ isHeader = false, questID = 580, title = "Whiskey Slim's Lost Grog", level = 50 },
+		{ isHeader = true, title = "Mage" },
+		{ isHeader = false, questID = 1951, title = "Rituals of Power", level = 40 },
+	}
+	local onLogSet = { [2995] = true, [3123] = true, [580] = true, [1951] = true }
+	local completeSet = {}
+	local mockSuperQ = 580
+
+	_G.C_SuperTrack = {
+		GetSuperTrackedQuestID = function() return mockSuperQ end,
+		SetSuperTrackedQuestID = function(q) mockSuperQ = q or 0 end,
+		SetSuperTrackedUserWaypoint = function() end,
+	}
+	C_QuestLog.GetNumQuestLogEntries = function() return #mockLog end
+	C_QuestLog.GetInfo = function(idx) return mockLog[idx] end
+	C_QuestLog.IsOnQuest = function(qid) return onLogSet[qid] == true end
+	C_QuestLog.IsComplete = function(qid) return completeSet[qid] == true end
+	-- Blizzard native map blobs on The Hinterlands (1425): includes Whiskey Slim's Lost Grog (580) & Mage quest (1951)
+	C_QuestLog.GetQuestsOnMap = function(mid)
+		if mid == 1425 then
+			return { { questID = 2995 }, { questID = 580 }, { questID = 1951 } }
+		end
+		return {}
+	end
+
+	C_Map.GetMapInfo = function(mid)
+		local extra = {
+			[1415] = { mapID = 1415, name = "Eastern Kingdoms", parentMapID = 947 },
+			[1425] = { mapID = 1425, name = "The Hinterlands", parentMapID = 1415 },
+			[1434] = { mapID = 1434, name = "Stranglethorn Vale", parentMapID = 1415 },
+			[1444] = { mapID = 1444, name = "Feralas", parentMapID = 1414 },
+		}
+		if extra[mid] then return extra[mid] end
+		return origMapInfo(mid)
+	end
+	mockQuestieMods.ZoneDB.GetAreaIdByUiMapId = function(self, mid)
+		if mid == 1425 then return 47 end
+		if mid == 1434 then return 33 end
+		if mid == 1444 then return 357 end
+		return origAreaByUi(self, mid)
+	end
+	mockQuestieMods.ZoneDB.GetUiMapIdByAreaId = function(self, aid)
+		if aid == 47 then return 1425 end
+		if aid == 33 then return 1434 end
+		if aid == 357 then return 1444 end
+		return origUiByArea(self, aid)
+	end
+
+	-- The Hinterlands (47) only owns quest 2995 (+ 1 available quest 2996); 3123 belongs to Feralas (357), 580 to STV (33)
+	mockQuestieMods.QuestieJourney.zoneMap[47] = { [2995] = true, [2996] = true }
+	mockQuestieMods.QuestieJourney.zoneMap[357] = { [3123] = true }
+	mockQuestieMods.QuestieJourney.zoneMap[33] = { [580] = true }
+	mockQuestieMods.QuestieJourney.zoneMap[-161] = { [1951] = true }
+	for _, qid in ipairs({ 2995, 2996, 3123, 580, 1951 }) do
+		mockQuestieMods.QuestieDB.QuestPointers[qid] = true
+	end
+
+	local DS28 = mockQuestieMods.QuestieDB.DoableStates
+	mockQuestieMods.QuestieDB.QueryQuestSingle = function(qid, field)
+		local zmap = { [2995] = 47, [2996] = 47, [3123] = 357, [580] = 33, [1951] = -161 }
+		local nmap = {
+			[2995] = "Summoning Shadra", [2996] = "Troll Necklace Bounty",
+			[3123] = "Testing the Vessel", [580] = "Whiskey Slim's Lost Grog", [1951] = "Rituals of Power",
+		}
+		if field == "zoneOrSort" and zmap[qid] then return zmap[qid] end
+		if field == "name" and nmap[qid] then return nmap[qid] end
+		if field == "questLevel" then
+			local lm = { [2995] = 55, [2996] = 45, [3123] = 47, [580] = 50, [1951] = 40 }
+			if lm[qid] then return lm[qid] end
+		end
+		-- Testing the Vessel (3123): objective Wildkin NPC 2927 spawns in The Hinterlands (area 47), turn-in NPC 7764 in Feralas (357)
+		if qid == 3123 and field == "objectives" then
+			return { { { 2927, "Wildkin Muisek" } } }
+		end
+		if qid == 3123 and field == "finishedBy" then
+			return { { 7764 } }
+		end
+		return origQueryQ(qid, field)
+	end
+	mockQuestieMods.QuestieDB.QueryNPCSingle = function(nid, field)
+		if nid == 2927 and field == "spawns" then return { [47] = { { 36.4, 56.9 } } } end
+		if nid == 7764 and field == "spawns" then return { [357] = { { 74.4, 43.4 } } } end
+		return origQueryNPC(nid, field)
+	end
+	mockQuestieMods.QuestieDB.IsDoableVerbose = function(qid, ...)
+		if qid == 2996 then return true, nil, DS28.AVAILABLE end
+		return origDoable(qid, ...)
+	end
+
+	nsX.Core.clearQuestCache(true)
+	WorldMapFrame:Hide()
+	WorldMapFrame:SetMapID(1425) -- The Hinterlands
+	WorldMapFrame:Show()
+	runTimers(5)
+
+	local sum = nsX.Core.getZoneQuestSummary(1425)
+	expect(sum ~= nil and sum.total == 2,
+		"Cross-zone active quests do not inflate The Hinterlands' own total quest count (total=" .. tostring(sum and sum.total) .. ")")
+
+	local rowsByQid, hasDetachedFocusCard, mageRegularCount = {}, false, 0
+	for _, ch in ipairs(menuX._listHolder._children) do
+		if ch:IsShown() and ch._item then
+			if ch._item.kind == "focusedQuest" then
+				hasDetachedFocusCard = true
+			elseif ch._item.kind == "quest" and ch._item.quest then
+				rowsByQid[ch._item.quest.id] = ch
+				if ch._item.quest.id == 1951 and not ch._item.quest.specialCat then
+					mageRegularCount = mageRegularCount + 1
+				end
+			end
+		end
+	end
+	expect(rowsByQid[2995] ~= nil and rowsByQid[3123] ~= nil and rowsByQid[580] ~= nil,
+		"The Hinterlands Active tab shows native (2995) AND cross-zone active quests Testing the Vessel (3123) and Whiskey Slim's Lost Grog (580)")
+	expect((rowsByQid[3123]._item.sub or ""):find("Feralas", 1, true) ~= nil
+		and (rowsByQid[580]._item.sub or ""):find("Stranglethorn Vale", 1, true) ~= nil,
+		"Cross-zone active quest rows show their Quest Log origin zone (Feralas / Stranglethorn Vale) in subtitle")
+	expect(not hasDetachedFocusCard,
+		"Focused cross-zone quest (Whiskey Slim's Lost Grog) highlights in-place on The Hinterlands instead of duplicating as a detached focus card")
+	expect(mageRegularCount == 0,
+		"Special category quest (Mage 1951) from GetQuestsOnMap is not duplicated outside its collapsible Mage category")
+
+	-- On Eastern Kingdoms continent map (1415), The Hinterlands (1425) includes cross-zone Testing the Vessel (3123)!
+	WorldMapFrame:SetMapID(1415)
+	runTimers(10)
+	local hintRow = nil
+	for _, ch in ipairs(menuX._listHolder._children) do
+		if ch:IsShown() and ch._item and ch._item.kind == "zone" and ch._item.zoneID == 1425 then
+			hintRow = ch
+			break
+		end
+	end
+	expect(hintRow ~= nil and hintRow._item.activeCount == 3,
+		"Eastern Kingdoms continent list counts native and cross-zone active quests (3) for The Hinterlands (got=" .. tostring(hintRow and hintRow._item.activeCount) .. ")")
+
+	-- Once Testing the Vessel (3123) is COMPLETE (turn-in is in Feralas, not The Hinterlands),
+	-- a normal QUEST_LOG_UPDATE invalidates the cache and removes it from The Hinterlands cleanly
+	completeSet[3123] = true
+	fire("QUEST_LOG_UPDATE")
+	WorldMapFrame:SetMapID(1425)
+	runTimers(5)
+	local stillOnHinterlands = false
+	for _, ch in ipairs(menuX._listHolder._children) do
+		if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest and ch._item.quest.id == 3123 then
+			stillOnHinterlands = true
+		end
+	end
+	expect(not stillOnHinterlands,
+		"Once Testing the Vessel is Complete (turn-in in Feralas), QUEST_LOG_UPDATE removes it from The Hinterlands")
+
+	-- Restore mocks cleanly
+	C_Map.GetMapInfo = origMapInfo
+	C_QuestLog.GetInfo = origGetInfo
+	C_QuestLog.GetNumQuestLogEntries = origNumEntries
+	C_QuestLog.IsOnQuest = origIsOnQuest
+	C_QuestLog.IsComplete = origIsComplete
+	C_QuestLog.GetQuestsOnMap = origQuestsOnMap
+	_G.C_SuperTrack = origSuperTrack
+	mockQuestieMods.QuestieDB.QueryQuestSingle = origQueryQ
+	mockQuestieMods.QuestieDB.QueryNPCSingle = origQueryNPC
+	mockQuestieMods.QuestieDB.IsDoableVerbose = origDoable
+	mockQuestieMods.ZoneDB.GetUiMapIdByAreaId = origUiByArea
+	mockQuestieMods.ZoneDB.GetAreaIdByUiMapId = origAreaByUi
+	mockQuestieMods.QuestieJourney.zoneMap[47] = nil
+	mockQuestieMods.QuestieJourney.zoneMap[357] = nil
+	mockQuestieMods.QuestieJourney.zoneMap[33] = nil
+	mockQuestieMods.QuestieJourney.zoneMap[-161] = nil
+	for _, qid in ipairs({ 2995, 2996, 3123, 580, 1951 }) do
+		mockQuestieMods.QuestieDB.QuestPointers[qid] = nil
+	end
+	nsX.Core.clearQuestCache(true)
+	WorldMapFrame:SetMapID(1429)
+	runTimers()
 end)()
 
 print("SIM DONE")

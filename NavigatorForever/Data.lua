@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.3.11"
+ns.VERSION = "0.3.12"
 ns.LOGO = "Interface\\AddOns\\NavigatorForever\\Media\\Logo"
 ns.ARROW_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\Arrow"
 ns.ARROW_GEM_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\ArrowGem"

@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Version 0.3.11 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
+Version 0.3.12 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
 
 Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that name, so from 0.3.0 the folder is `NavigatorForever` and the command is `/nf`.
 
@@ -27,6 +27,7 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 - **Needs [Questie](https://www.curseforge.com/wow/addons/questie)** (read at runtime; no Questie code or data is bundled). Everything else in Navigator Forever works without it.
 - **The current zone's quests you haven't done yet, the ones in your Quest Log, and quest chains** (where each chain starts, and locked quests with the quest they require), each row with level, XP, money and reputation rewards. Only your faction's quests and the ones both factions share are listed. The filters show what is left at a glance: `All`, `Avail (21)`, `Active (1)`, `Chain (16)`. An active quest whose objectives are done says `Complete`; a timed quest shows its time left instead (`Time Left: 34:30`, see Quest timers below), and an elite quest shows `+` in its level (`[46+]`). Hovering a quest you are on lists its objectives with progress (`0/4 Thick Leather (4 left)`); one you have not picked up shows its objective summary. The map opens on `Active`, your quests in that zone; where you have none it opens on `Avail`, and a filter you pick stays until you close the map. The quests of a dungeon whose entrance is in the zone are listed too, after the zone's own quests under a header with the dungeon's name, each with a `D` after the level (`[41] D Key Ingredients` under `Krol'dok Stronghold` in Riverglades) — and while you are **inside a dungeon or raid**, opening the map automatically displays that instance's quests, level range, progress, and entrance zone right in the panel (including active Quest Log entries and cross-zone dungeon objectives) instead of an empty `Azeroth` world view.
 - **Collapsible Crafting, Profession & Class categories on every map:** Crafting (`Craftsman's Writ`), Camping, Fishing, Cooking, First Aid, primary profession and your own Class quests appear in Blizzard Quest Log-style collapsible bars (`+` / `-`) on every zone and continent map. Categories with work on the map you are viewing open expanded and highlight `Here`; active quests in other zones stay collapsed (`+`) until expanded, list their target zone right on the row, and right-clicking jumps the World Map straight to that zone and sets the 3D arrow.
+- **Active quests from other zones:** a quest filed under another zone in your Quest Log is listed on the map where its live objective or turn-in is too (`Testing the Vessel` from Feralas while you look at The Hinterlands), with the zone it is filed under on its row and in its tooltip. It counts as active work on the continent maps and leaves the list once its work is elsewhere; the zone's own quest total stays its own.
 - **Quest timers:** a timed quest counts down in its row instead of `Active` (`Time Left: 34:30`), and its tooltip says `Time left: 34 min 30 sec`. Running quest timers are also shown with the map closed, in a small `Quest Timers` window in WoW Forever's own frame art: per timed quest its name over a bar drawn like the game's breath bar, emptying as the time runs out, with `Time Left: 34:30` under it. The bar is blue, green once the quest is complete and red in its last minute. Drag the window to move it; the button at its top right shrinks it to its title row with the time left, and brings it back. `Show Quest Timers on Screen` in Settings turns it off and `Reset` puts it back under the navigation arrow. The window stays under the minimap's own menus. `/nf timer` tries it all without a timed quest: made-up timers of 1:30 and 45:00 on the first two quests of your Quest Log.
 - **Zone header:** level range, fishing skill (yours against the zone's requirement), quest progress (`1/39 (3%)`) and exploration progress (`3/20 (15%)`).
 - **Search & `Hide low-level quests`:** search by name, prerequisite or level; the tick box hides gray quests using WoW's own cutoff (`GetQuestGreenRange()`), never hides quests in your Quest Log, and shows how many it hid.
@@ -82,6 +83,7 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 ### 6. Minimap Pin Mirroring
 - Renders all enabled Navigator Forever World Map pins directly onto the **Minimap** (`NavigatorForeverMinimapOverlay`): Profession Trainers / Book Vendors / Spec Quest NPCs (with matching circular icon + `!`/Book corner badge), Discovery Points, Dungeons (when enabled), and Classic Era Flight Masters / custom waypoints.
 - Supports live `C_Minimap.GetViewRadius()` scaling (plus Classic Era indoor/outdoor zoom fallback), both **Square (FlareUI)** and **Round** minimap shapes (`GetMinimapShape()`), rotating minimaps, hover tooltips, click-to-navigate, and a Settings toggle (`showMinimapPins = true`).
+- **The same clicks as on the World Map:** Left-click sets the 3D arrow and clears it on the active pin; `Shift+Left-click` on a discovery pin guides to the nearest undiscovered point. The pins sit above click layers other addons put on the Minimap (FlareUI's square minimap) and below minimap button drawers and menus.
 
 ### 7. True-3D Navigation Arrow HUD (9 Styles), Arrival Auto-Clear & Corpse Tracking
 - **8 True-3D Perspective Sprite-Sheet Arrow Styles + Classic Compass Ring** (switchable live in Settings or via `/nf style`, zero `/reload` needed): **Crest 3D** *(default)*, **Gold 3D**, **Spear 3D**, **Chevron 3D**, **Crystal 3D**, **Obsidian**, **Frost 3D**, **Drake 3D** (each rendered as an 88-angle true-3D beveled sprite sheet with a recessed core that shifts dynamically from Emerald ahead → Amber Gold angled → Ruby Red behind), plus the hand-painted **Compass** ring (`CompassRing.tga` + `Arrow.tga` + `ArrowGem.tga`). Displays crisp metric/yard distance and live speed-based ETA.
@@ -158,7 +160,7 @@ Everything above can be switched on or off in the **Settings** tab (gear button 
 
 ## Installation
 
-1. Download the latest `NavigatorForever-0.3.11.zip` release (or install via CurseForge).
+1. Download the latest `NavigatorForever-0.3.12.zip` release (or install via CurseForge).
 2. Extract the `NavigatorForever` folder into your client's `Interface\AddOns\` directory:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`
@@ -181,7 +183,7 @@ npm install   # first time only
 npm test
 npm run globals
 
-# Package CurseForge / GitHub release zip (.release/NavigatorForever-0.3.11.zip)
+# Package CurseForge / GitHub release zip (.release/NavigatorForever-0.3.12.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 

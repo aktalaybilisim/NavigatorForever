@@ -1944,6 +1944,8 @@ local function formatQuestSubtitle(q)
 		elseif q.onMap and q.status == "active" then
 			parts[#parts + 1] = "|cff5ce68a" .. T(L("Bu bölgede", "Here")) .. "|r"
 		end
+	elseif q.fromZone and q.fromZone ~= "" then
+		parts[#parts + 1] = "|cff66c8ff" .. T(q.fromZone) .. "|r"
 	end
 	if q.status == "locked" and q.preHintName then
 		local pl = (q.preHintLvl and q.preHintLvl > 0) and ("[" .. tostring(q.preHintLvl) .. "] ") or ""
@@ -2372,6 +2374,8 @@ local function acquireListRow(idx, parent)
 				add(T(L("Zindan: ", "Dungeon: ") .. q.dungeon), 1, 1, 1)
 			elseif q.specialCatName then
 				add(T(L("Kategori: ", "Category: ") .. q.specialCatName), 0.78, 0.88, 1.0)
+			elseif q.fromZone and q.fromZone ~= "" then
+				add(T(L("Görev Günlüğü: ", "Quest Log: ") .. q.fromZone), 0.62, 0.85, 1.0)
 			end
 			H.tipTimerLine = nil
 			local timeLeft = it.timerQid and Core.getQuestTimeLeft(it.timerQid)
@@ -3089,10 +3093,11 @@ local function refreshQuestsList(mapID, qSum)
 						or (q.name and q.name:lower():find(query, 1, true))
 						or (q.preHintName and q.preHintName:lower():find(query, 1, true))
 						or (q.dungeon and q.dungeon:lower():find(query, 1, true))
+						or (q.fromZone and q.fromZone:lower():find(query, 1, true))
 						or (q.level and tostring(q.level):find(query, 1, true))
 					if matchQ then
 						local list = items
-						if q.dungeon and not qSum.isInstance then
+						if q.dungeon and not qSum.isInstance and not q.crossZone then
 							local grp = dungeonGroupByName[q.dungeon]
 							if not grp then
 								grp = { name = q.dungeon, items = {} }
@@ -4472,7 +4477,7 @@ updateMenuContent = function()
 				local r, g, b = Explore.fishingColor(info.fishMin, info.fishMax, skill)
 				metaParts[#metaParts + 1] = string.format("%s %s%d (%d)|r", FISH_ICON_TAG, rgbHex(r, g, b), info.fishMin, info.fishMax or info.fishMin)
 			end
-			if qSum then
+			if qSum and qSum.total and qSum.total > 0 then
 				local qr, qg, qb = Explore.questProgressColor(qSum.completed, qSum.total)
 				metaParts[#metaParts + 1] = string.format("%s %s%d/%d (%d%%)|r", QUEST_ICON_TAG, rgbHex(qr, qg, qb), qSum.completed, qSum.total, qSum.percent)
 			end
@@ -6631,6 +6636,8 @@ function H.acquireMinimapPin(idx)
 
 	pin = CreateFrame("Button", nil, W.miniOverlay)
 	pin:SetSize(18, 18)
+	if pin.EnableMouse then pin:EnableMouse(true) end
+	if pin.SetMouseClickEnabled then pin:SetMouseClickEnabled(true) end
 	pin:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 
 	local glow = pin:CreateTexture(nil, "BACKGROUND", nil, -1)
@@ -6708,26 +6715,47 @@ function H.acquireMinimapPin(idx)
 	pin:SetScript("OnClick", function(self, btn)
 		local e = self._entry
 		if not e then return end
+		local sameCoordTarget = ns.activeTarget and ns.activeTarget.mapID == e.mapID
+			and not ns.activeTarget.isCorpse
+			and math.abs((ns.activeTarget.nx or -9) - (e.nx or -99)) < 0.005
+			and math.abs((ns.activeTarget.ny or -9) - (e.ny or -99)) < 0.005
 		if e.kind == "profession" then
-			Core.setWaypoint(e.mapID, e.data[1], e.data[2], e.data[3], nil)
+			if sameCoordTarget then
+				Core.clearWaypoint()
+			else
+				Core.setWaypoint(e.mapID, e.data[1], e.data[2], e.data[3], nil)
+			end
 		elseif e.kind == "discovery" then
 			local pt = e.data
-			if btn == "RightButton" then
-				if ns.activeTarget and ns.activeTarget.overlayKey == pt.key and ns.activeTarget.mapID == e.mapID then
+			local isActivePt = ns.activeTarget and ns.activeTarget.overlayKey == pt.key and ns.activeTarget.mapID == e.mapID
+			if btn == "LeftButton" and IsShiftKeyDown and IsShiftKeyDown() then
+				Core.guideNearest(e.mapID)
+			elseif btn == "RightButton" then
+				if isActivePt then
 					Core.clearWaypoint()
 				else
 					Core.guideNearest(e.mapID)
 				end
+			elseif isActivePt then
+				Core.clearWaypoint()
 			else
 				Core.setWaypoint(e.mapID, pt.nx, pt.ny, pt.areaName, pt.key)
 			end
 		elseif e.kind == "dungeon" then
 			if not (IsShiftKeyDown and IsShiftKeyDown() and Core.openDungeonJournal(e.data[3])) then
-				Core.setWaypoint(e.mapID, e.data[1], e.data[2], e.data[3], nil)
+				if sameCoordTarget then
+					Core.clearWaypoint()
+				else
+					Core.setWaypoint(e.mapID, e.data[1], e.data[2], e.data[3], nil)
+				end
 			end
 		elseif e.kind == "flight" then
-			Core.setWaypoint(e.mapID, e.data[1], e.data[2], e.data[4], nil)
-		elseif e.kind == "waypoint" and btn == "RightButton" then
+			if sameCoordTarget then
+				Core.clearWaypoint()
+			else
+				Core.setWaypoint(e.mapID, e.data[1], e.data[2], e.data[4], nil)
+			end
+		elseif e.kind == "waypoint" then
 			Core.clearWaypoint()
 		end
 	end)
@@ -6865,7 +6893,11 @@ function H.styleMinimapPin(pin, e, baseLvl)
 			pin._glow:SetVertexColor(ACTIVE_RGB[1], ACTIVE_RGB[2], ACTIVE_RGB[3], 0.85)
 			pin._glow:Show()
 		end
-		pin:SetFrameLevel(baseLvl + (isActive and 8 or 5))
+		local lvl = baseLvl + (isActive and 8 or 5)
+		if pin._lastLvl ~= lvl then
+			pin:SetFrameLevel(lvl)
+			pin._lastLvl = lvl
+		end
 		return
 	end
 
@@ -6876,6 +6908,7 @@ function H.styleMinimapPin(pin, e, baseLvl)
 	pin._plain:Show()
 	if pin._plain.SetTexCoord then pin._plain:SetTexCoord(0, 1, 0, 1) end
 
+	local lvl = baseLvl + 4
 	if e.kind == "discovery" then
 		local pt = e.data
 		local isActive = ns.activeTarget and ns.activeTarget.mapID == e.mapID and ns.activeTarget.overlayKey == pt.key
@@ -6883,7 +6916,7 @@ function H.styleMinimapPin(pin, e, baseLvl)
 			pin._plain:SetSize(12, 12)
 			pin._plain:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
 			pin._plain:SetVertexColor(GREEN_RGB[1], GREEN_RGB[2], GREEN_RGB[3], 0.78)
-			pin:SetFrameLevel(baseLvl + 1)
+			lvl = baseLvl + 1
 		else
 			local ic = H.getDiscoveryIcon()
 			pin._plain:SetSize(isActive and 17 or 15, isActive and 17 or 15)
@@ -6895,7 +6928,7 @@ function H.styleMinimapPin(pin, e, baseLvl)
 			else
 				pin._plain:SetVertexColor(ic.r, ic.g, ic.b, 1)
 			end
-			pin:SetFrameLevel(baseLvl + (isActive and 9 or 4))
+			lvl = baseLvl + (isActive and 9 or 4)
 		end
 	elseif e.kind == "dungeon" then
 		pin._plain:SetSize(16, 16)
@@ -6905,7 +6938,7 @@ function H.styleMinimapPin(pin, e, baseLvl)
 		else
 			setTextureOrAtlas(pin._plain, "Dungeon", "Interface\\Minimap\\Dungeon_Icon")
 		end
-		pin:SetFrameLevel(baseLvl + 3)
+		lvl = baseLvl + 3
 	elseif e.kind == "flight" then
 		pin._plain:SetSize(15, 15)
 		pin._plain:SetVertexColor(1, 1, 1, 1)
@@ -6917,7 +6950,7 @@ function H.styleMinimapPin(pin, e, baseLvl)
 		else
 			setTextureOrAtlas(pin._plain, "TaxiNode_Neutral", "Interface\\TaxiFrame\\UI-Taxi-Icon-Yellow")
 		end
-		pin:SetFrameLevel(baseLvl + 2)
+		lvl = baseLvl + 2
 	else
 		local ic = H.getDiscoveryIcon()
 		pin._plain:SetSize(15, 15)
@@ -6925,7 +6958,11 @@ function H.styleMinimapPin(pin, e, baseLvl)
 		pin._plain:SetVertexColor(ic.ar, ic.ag, ic.ab, 1)
 		pin._glow:SetVertexColor(ACTIVE_RGB[1], ACTIVE_RGB[2], ACTIVE_RGB[3], 0.85)
 		pin._glow:Show()
-		pin:SetFrameLevel(baseLvl + 7)
+		lvl = baseLvl + 7
+	end
+	if pin._lastLvl ~= lvl then
+		pin:SetFrameLevel(lvl)
+		pin._lastLvl = lvl
 	end
 end
 
@@ -7000,8 +7037,13 @@ function H.updateMinimapPins(forceRebuild)
 	local limY = halfH * maxEdge
 	local limR = math.min(halfW, halfH) * maxEdge
 	local limRSq = limR * limR
-	local baseLvl = ((Minimap.GetFrameLevel and num(Minimap:GetFrameLevel())) or 5) + 6
-	W.miniOverlay:SetFrameLevel(baseLvl)
+	-- Sit above Minimap click-capture overlays (e.g. FlareUI square minimap surface at Minimap + 10)
+	-- while staying in Minimap's own strata (below MEDIUM/HIGH/DIALOG buttons, drawers and menus).
+	local baseLvl = ((Minimap.GetFrameLevel and num(Minimap:GetFrameLevel())) or 5) + 12
+	if W.miniOverlay._lastLvl ~= baseLvl then
+		W.miniOverlay:SetFrameLevel(baseLvl)
+		W.miniOverlay._lastLvl = baseLvl
+	end
 
 	local shownCount = 0
 	for i = 1, #entries do
@@ -7046,7 +7088,9 @@ function H.buildMinimapPins()
 	if W.miniOverlay or not Minimap then return end
 	local overlay = CreateFrame("Frame", "NavigatorForeverMinimapOverlay", Minimap)
 	overlay:SetAllPoints(Minimap)
-	overlay:SetFrameLevel(((Minimap.GetFrameLevel and num(Minimap:GetFrameLevel())) or 5) + 6)
+	local initLvl = ((Minimap.GetFrameLevel and num(Minimap:GetFrameLevel())) or 5) + 12
+	overlay:SetFrameLevel(initLvl)
+	overlay._lastLvl = initLvl
 	if overlay.EnableMouse then overlay:EnableMouse(false) end
 
 	local acc = 0

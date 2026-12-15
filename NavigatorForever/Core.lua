@@ -963,15 +963,103 @@ function Core.getZoneQuestSummary(mapID)
 			if type(dq) == "table" then groups[#groups + 1] = { quests = dq, dungeon = dg.name } end
 		end
 	end
-	if #groups == 0 then
-		questCache[mapID] = false
-		return nil
+	local completed, available, active, locked, missing, added
+	if #groups > 0 then
+		completed, available, active, locked, missing, added = collectGroupsQuestSummary(m, groups, false)
+	else
+		completed, available, active, locked, missing, added = 0, 0, 0, 0, {}, {}
 	end
 
-	local completed, available, active, locked, missing = collectGroupsQuestSummary(m, groups, false)
+	-- Also surface active quests from other zones whose live objective or turn-in sits on this map
+	-- (e.g. Feralas's "Testing the Vessel" or STV's "Whiskey Slim's Lost Grog" while viewing The Hinterlands).
+	-- These appear in Active/All with their Quest Log zone noted, without inflating this zone's own total/completed counts.
+	local activeByZone = Core.getActiveQuestsByZone and Core.getActiveQuestsByZone() or nil
+	local az = activeByZone and activeByZone[mapID] or nil
+	if az and az.quests then
+		for i = 1, #az.quests do
+			local aq = az.quests[i]
+			if aq and aq.id and not added[aq.id] then
+				added[aq.id] = true
+				local rec = buildMissingQuestRecord(m, aq.id, "active", 2, aq.crossZone and nil or aq.dungeon, aq.name, aq.level, false)
+				if aq.fromZone and aq.fromZone ~= "" then
+					rec.fromZone = aq.fromZone
+				end
+				if aq.crossZone then rec.crossZone = true end
+				missing[#missing + 1] = rec
+			end
+		end
+	end
+
+	-- Blizzard native live map pins (C_QuestLog.GetQuestsOnMap on WoW Forever 1.60+): catches even custom quests
+	-- whose objective blobs are drawn on this map by the client without QuestieDB spawn metadata.
+	if C_QuestLog and C_QuestLog.GetQuestsOnMap then
+		local okQ, qlist = pcall(C_QuestLog.GetQuestsOnMap, mapID)
+		if okQ and type(qlist) == "table" and #qlist > 0 then
+			local QDB = m.DB
+			local curZoneName = Core.getMapName(mapID)
+			local curZoneLow = type(curZoneName) == "string" and curZoneName:lower() or ""
+			local logMeta = nil
+			local function getLogEntryMeta(qid)
+				if logMeta == nil then
+					logMeta = {}
+					if C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
+						local okN, n = pcall(C_QuestLog.GetNumQuestLogEntries)
+						if okN and type(n) == "number" and not ns.isSecret(n) then
+							local curHdr = nil
+							for li = 1, n do
+								local okI, info = pcall(C_QuestLog.GetInfo, li)
+								if okI and type(info) == "table" then
+									if info.isHeader then
+										curHdr = (type(info.title) == "string" and not ns.isSecret(info.title)) and info.title or nil
+									elseif type(info.questID) == "number" and info.questID > 0 then
+										logMeta[info.questID] = {
+											title = (type(info.title) == "string" and not ns.isSecret(info.title)) and info.title or nil,
+											level = (type(info.level) == "number" and not ns.isSecret(info.level)) and info.level or nil,
+											header = curHdr,
+										}
+									end
+								end
+							end
+						end
+					end
+				end
+				return logMeta[qid]
+			end
+			for i = 1, #qlist do
+				local entry = qlist[i]
+				local qid = type(entry) == "table" and tonumber(entry.questID) or nil
+				if qid and qid > 0 and not added[qid] and isQuestOnLogAPI(qid) then
+					local zs = nil
+					if QDB and QDB.QueryQuestSingle then
+						local okZ, v = pcall(QDB.QueryQuestSingle, qid, "zoneOrSort")
+						if okZ and type(v) == "number" then zs = v end
+					end
+					local lm = getLogEntryMeta(qid)
+					local isSpec = (zs and Special.CATS[zs])
+						or ((not zs or zs <= 0) and lm and Special.matchHeaderName(lm.header))
+					if not isSpec then
+						added[qid] = true
+						local rec = buildMissingQuestRecord(m, qid, "active", 2, nil, lm and lm.title, lm and lm.level, false)
+						local fromZone = lm and lm.header or nil
+						if not fromZone and zs and zs > 0 and m.ZoneDB and m.ZoneDB.GetUiMapIdByAreaId then
+							local okM, hm = pcall(m.ZoneDB.GetUiMapIdByAreaId, m.ZoneDB, zs)
+							if okM and type(hm) == "number" and hm > 0 and hm ~= mapID then
+								fromZone = Core.getMapName(hm)
+							end
+						end
+						if type(fromZone) == "string" and fromZone ~= "" and fromZone:lower() ~= curZoneLow then
+							rec.fromZone = fromZone
+						end
+						rec.crossZone = true
+						missing[#missing + 1] = rec
+					end
+				end
+			end
+		end
+	end
 
 	local total = completed + available + active + locked
-	if total == 0 then
+	if total == 0 and #missing == 0 then
 		questCache[mapID] = false
 		return nil
 	end
@@ -1004,7 +1092,7 @@ function Core.getZoneQuestSummary(mapID)
 		locked = locked,
 		remaining = available + active + locked,
 		total = total,
-		percent = math.floor((completed / total) * 100 + 0.5),
+		percent = total > 0 and math.floor((completed / total) * 100 + 0.5) or 0,
 		missing = missing,
 	}
 	questCache[mapID] = summary
@@ -1319,6 +1407,133 @@ function Special.collectActiveWorkMaps(m, qid, isComplete, blizzMapQuestSet, cur
 	end
 
 	return { mapSet = mapSet, mapList = mapList, primaryMapID = mapList[1] }
+end
+
+-- Resolve current live work uiMapIDs for a regular active quest (objectives when incomplete, turn-in when complete)
+-- without dragging unrelated future turn-in zones onto incomplete quests or old objective zones onto completed ones.
+function Special.collectCrossZoneWorkMaps(m, qid, isComplete)
+	local mapSet, mapList = {}, {}
+	local function addMap(uMap)
+		if type(uMap) == "number" and uMap > 0 and not mapSet[uMap] then
+			mapSet[uMap] = true
+			mapList[#mapList + 1] = uMap
+		end
+	end
+	local function addArea(aid)
+		if not m or not m.ZoneDB or type(aid) ~= "number" then return end
+		local resolved = Special.resolveParentArea(m.ZoneDB, aid)
+		if not resolved then return end
+		local okM, uMap = pcall(m.ZoneDB.GetUiMapIdByAreaId, m.ZoneDB, resolved)
+		if okM and type(uMap) == "number" and uMap > 0 then
+			addMap(uMap)
+		end
+	end
+	local function addAreaSet(areas)
+		local sorted = {}
+		for aid in pairs(areas) do sorted[#sorted + 1] = aid end
+		table.sort(sorted)
+		for i = 1, #sorted do addArea(sorted[i]) end
+	end
+
+	-- 1. Live QuestieMap pins (most accurate for multi-step quests where earlier objectives are already done)
+	local hasLivePins = false
+	if QuestieLoader and QuestieLoader.ImportModule then
+		local okM, QMap = pcall(QuestieLoader.ImportModule, QuestieLoader, "QuestieMap")
+		if okM and type(QMap) == "table" and type(QMap.questIdFrames) == "table" then
+			local frameMap = QMap.questIdFrames[qid]
+			if type(frameMap) == "table" then
+				for _, ref in pairs(frameMap) do
+					local f = (type(ref) == "string") and _G[ref] or ref
+					local tf = type(f)
+					if (tf == "table" or tf == "userdata") and not f.miniMapIcon and not f.hidden and type(f.data) == "table" then
+						local fMap = tonumber(f.UiMapID)
+						local typ = f.data.Type
+						local want
+						if isComplete then
+							want = (typ == "complete")
+						else
+							want = (typ ~= "available" and typ ~= "complete" and typ ~= "incomplete")
+						end
+						if want and fMap and fMap > 0 then
+							addMap(fMap)
+							hasLivePins = true
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- 2. Blizzard native next waypoint
+	if C_QuestLog and C_QuestLog.GetNextWaypoint then
+		local okW, wMap, wx, wy = pcall(C_QuestLog.GetNextWaypoint, qid)
+		if okW and not ns.isSecret(wMap) and not ns.isSecret(wx) and not ns.isSecret(wy)
+			and type(wMap) == "number" and wMap > 0
+			and type(wx) == "number" and type(wy) == "number" and wx > 0 and wy > 0 then
+			addMap(wMap)
+		end
+	end
+
+	-- 3. Static Questie DB fallback when no live non-hidden Questie pins exist (e.g. focused-only mode or Classic)
+	if not hasLivePins and m and m.DB and m.DB.QueryQuestSingle then
+		local QDB = m.DB
+		if isComplete then
+			local finAreas = {}
+			local okF, finBy = pcall(QDB.QueryQuestSingle, qid, "finishedBy")
+			if okF and type(finBy) == "table" then
+				if type(finBy[1]) == "table" and QDB.QueryNPCSingle then
+					Special.collectEntityAreas(m, finBy[1], QDB.QueryNPCSingle, finAreas)
+				end
+				if type(finBy[2]) == "table" and QDB.QueryObjectSingle then
+					Special.collectEntityAreas(m, finBy[2], QDB.QueryObjectSingle, finAreas)
+				end
+			end
+			addAreaSet(finAreas)
+		else
+			local objAreas = {}
+			local okO, objs = pcall(QDB.QueryQuestSingle, qid, "objectives")
+			if okO and type(objs) == "table" then
+				if type(objs[1]) == "table" and QDB.QueryNPCSingle then
+					local ids = {}
+					for _, e in pairs(objs[1]) do
+						if type(e) == "table" and type(e[1]) == "number" then ids[#ids + 1] = e[1] end
+					end
+					Special.collectEntityAreas(m, ids, QDB.QueryNPCSingle, objAreas)
+				end
+				if type(objs[2]) == "table" and QDB.QueryObjectSingle then
+					local ids = {}
+					for _, e in pairs(objs[2]) do
+						if type(e) == "table" and type(e[1]) == "number" then ids[#ids + 1] = e[1] end
+					end
+					Special.collectEntityAreas(m, ids, QDB.QueryObjectSingle, objAreas)
+				end
+				if type(objs[3]) == "table" then
+					for _, e in pairs(objs[3]) do
+						if type(e) == "table" and type(e[1]) == "number" then
+							Special.collectLocalizedItemAreas(m, e[1], objAreas)
+						end
+					end
+				end
+				if type(objs[5]) == "table" and QDB.QueryNPCSingle then
+					for _, e in pairs(objs[5]) do
+						if type(e) == "table" and type(e[1]) == "table" then
+							Special.collectEntityAreas(m, e[1], QDB.QueryNPCSingle, objAreas)
+						end
+					end
+				end
+			end
+			local okT, trig = pcall(QDB.QueryQuestSingle, qid, "triggerEnd")
+			if okT and type(trig) == "table" and type(trig[2]) == "table" then
+				for zAid in pairs(trig[2]) do
+					local resolved = Special.resolveParentArea(m.ZoneDB, zAid)
+					if resolved then objAreas[resolved] = true end
+				end
+			end
+			addAreaSet(objAreas)
+		end
+	end
+
+	return mapList
 end
 
 -- Resolve a static objective coordinate from Questie DB for an active quest (used when no live pin exists)
@@ -1850,6 +2065,22 @@ function Core.getActiveQuestsByZone()
 		return nameToZone
 	end
 
+	local function rollupZoneMap(mid)
+		if not mid then return nil end
+		if not knownZoneSet[mid] and C_Map and C_Map.GetMapInfo then
+			ensureNameLookup()
+			if not knownZoneSet[mid] then
+				local okI, minfo = pcall(C_Map.GetMapInfo, mid)
+				if okI and type(minfo) == "table" and type(minfo.parentMapID) == "number"
+					and minfo.parentMapID > 0 and not ns.CONTINENT_MAPS[minfo.parentMapID]
+					and knownZoneSet[minfo.parentMapID] then
+					return minfo.parentMapID
+				end
+			end
+		end
+		return mid
+	end
+
 	local function resolveZoneForQuest(qid, curHeader)
 		local zoneOrSort = nil
 		if QDB and QDB.QueryQuestSingle then
@@ -1857,8 +2088,8 @@ function Core.getActiveQuestsByZone()
 			if okZ and type(zs) == "number" then zoneOrSort = zs end
 		end
 		-- Skip Crafting / Camping / Profession / Class quests (shown in collapsible category bars)
-		if zoneOrSort and Special.CATS[zoneOrSort] then return nil, nil end
-		if (not zoneOrSort or zoneOrSort <= 0) and Special.matchHeaderName(curHeader) then return nil, nil end
+		if zoneOrSort and Special.CATS[zoneOrSort] then return nil, nil, true end
+		if (not zoneOrSort or zoneOrSort <= 0) and Special.matchHeaderName(curHeader) then return nil, nil, true end
 
 		local targetMapID, dungeonName = nil, nil
 		if ZDB and type(zoneOrSort) == "number" and zoneOrSort > 0 then
@@ -1913,17 +2144,7 @@ function Core.getActiveQuestsByZone()
 			end
 
 			-- Roll up micro sub-maps (caves/towns) to their parent outdoor zone if not already a listed zone/capital
-			if targetMapID and not knownZoneSet[targetMapID] and C_Map and C_Map.GetMapInfo then
-				ensureNameLookup()
-				if not knownZoneSet[targetMapID] then
-					local okI, minfo = pcall(C_Map.GetMapInfo, targetMapID)
-					if okI and type(minfo) == "table" and type(minfo.parentMapID) == "number"
-						and minfo.parentMapID > 0 and not ns.CONTINENT_MAPS[minfo.parentMapID]
-						and knownZoneSet[minfo.parentMapID] then
-						targetMapID = minfo.parentMapID
-					end
-				end
-			end
+			targetMapID = rollupZoneMap(targetMapID)
 		end
 
 		-- 3. Header-name fallback (handles custom Forever zones/dungeons or clients without Questie)
@@ -1935,25 +2156,21 @@ function Core.getActiveQuestsByZone()
 			end
 		end
 
-		return targetMapID, dungeonName
+		return targetMapID, dungeonName, false
 	end
 
 	local byZone = {}
 	local seen = {}
-	local function addQuest(qid, title, level, isComplete, curHeader)
-		if type(qid) ~= "number" or qid <= 0 or seen[qid] then return end
-		seen[qid] = true
-		local zid, dName = resolveZoneForQuest(qid, curHeader)
-		if not zid then return end
-		local nm = (type(title) == "string" and title ~= "" and not ns.isSecret(title)) and title or nil
-		local lv = (type(level) == "number" and not ns.isSecret(level) and level > 0) and level or 0
-		if (not nm or lv == 0) and QDB and QDB.QueryQuestSingle then
-			local qn, ql = queryQuestNameAndLevel(QDB, qid)
-			if not nm and qn then nm = qn end
-			if lv == 0 and ql and ql > 0 then lv = ql end
+	local seenInZone = {}
+	local function pushToZone(zid, qid, nm, lv, done, dName, fromZone, crossZone)
+		if not zid or zid <= 0 or (ns.CONTINENT_MAPS and ns.CONTINENT_MAPS[zid]) then return end
+		local zSeen = seenInZone[zid]
+		if not zSeen then
+			zSeen = {}
+			seenInZone[zid] = zSeen
 		end
-		nm = nm or ("Quest #" .. tostring(qid))
-		local done = (isComplete == true) or Core.isQuestComplete(qid)
+		if zSeen[qid] then return end
+		zSeen[qid] = true
 		local bucket = byZone[zid]
 		if not bucket then
 			bucket = { count = 0, complete = 0, quests = {} }
@@ -1967,7 +2184,44 @@ function Core.getActiveQuestsByZone()
 			level = lv,
 			complete = done,
 			dungeon = dName,
+			fromZone = fromZone,
+			crossZone = crossZone and true or nil,
 		}
+	end
+
+	local function addQuest(qid, title, level, isComplete, curHeader)
+		if type(qid) ~= "number" or qid <= 0 or seen[qid] then return end
+		seen[qid] = true
+		local homeMapID, dName, isSpecial = resolveZoneForQuest(qid, curHeader)
+		if isSpecial then return end
+		local nm = (type(title) == "string" and title ~= "" and not ns.isSecret(title)) and title or nil
+		local lv = (type(level) == "number" and not ns.isSecret(level) and level > 0) and level or 0
+		if (not nm or lv == 0) and QDB and QDB.QueryQuestSingle then
+			local qn, ql = queryQuestNameAndLevel(QDB, qid)
+			if not nm and qn then nm = qn end
+			if lv == 0 and ql and ql > 0 then lv = ql end
+		end
+		nm = nm or ("Quest #" .. tostring(qid))
+		local done = (isComplete == true) or Core.isQuestComplete(qid)
+		if homeMapID then
+			pushToZone(homeMapID, qid, nm, lv, done, dName, nil, false)
+		end
+		-- Also index on every zone where this quest currently has live objective or turn-in work!
+		local workMaps = Special.collectCrossZoneWorkMaps(m, qid, done)
+		if workMaps and #workMaps > 0 then
+			local homeName = dName
+				or (homeMapID and Core.getMapName(homeMapID))
+				or (type(curHeader) == "string" and curHeader ~= "" and curHeader)
+				or nil
+			for wi = 1, #workMaps do
+				local wMap = rollupZoneMap(workMaps[wi])
+				if wMap and wMap ~= homeMapID then
+					local wName = Core.getMapName(wMap)
+					local origin = (homeName and wName and homeName:lower() ~= wName:lower()) and homeName or nil
+					pushToZone(wMap, qid, nm, lv, done, nil, origin, true)
+				end
+			end
+		end
 	end
 
 	local scanned = false

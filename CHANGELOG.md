@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.12
+
+- **Active quests from other zones on the map where their work is:** a quest filed under another zone in your Quest Log, whose objective or turn-in is on the map you are looking at (`Testing the Vessel` from *Feralas* or `Whiskey Slim's Lost Grog` from *Stranglethorn Vale* while you look at *The Hinterlands*), now appears in that zone's `Active` and `All` lists. Its row and tooltip name the zone it is filed under, the search box finds it by that zone too, a focused one is highlighted in the list instead of being repeated in a card on top, and right-clicking points the 3D arrow to its objective on this map. It also counts as active work on the continent maps. Once it is complete, it moves to the map of its turn-in. The zone's own quest total (`3/33`) does not change.
+- **Minimap pins can be clicked again on minimaps with a click layer:** on FlareUI's square minimap the pins showed their tooltip, but the click went to the minimap. The pins now sit above that layer, still below the minimap's button drawers and menus.
+- **The same clicks on the Minimap as on the World Map:** Left-click on a pin sets the 3D arrow, and clicking the active one clears it. Shift+Left-click on a discovery pin guides you to the nearest undiscovered point, as its tooltip says. A click on your own waypoint clears it.
+
+### Türkçe
+
+- **Başka bölgenin aktif görevleri, işi olan haritada:** Görev Günlüğü'nde başka bir bölgenin altında duran, ama hedefi ya da teslimi baktığın haritada olan görevler (*The Hinterlands* haritasındayken *Feralas*'tan `Testing the Vessel`, *Stranglethorn Vale*'den `Whiskey Slim's Lost Grog`) artık o bölgenin `Aktif` ve `Tümü` listesinde görünür. Satırında ve ipucunda kayıtlı olduğu bölge yazar, arama kutusu onu bu bölge adıyla da bulur, odaktaysa üstte ayrı bir kartta tekrarlanmak yerine listede vurgulanır, sağ tık 3D oku bu haritadaki hedefine çevirir. Kıta haritalarında da aktif görev sayılır. Tamamlanınca teslim edileceği haritaya geçer. Bölgenin kendi görev sayacı (`3/33`) değişmez.
+- **Tıklama katmanı olan minimaplerde iğneler yeniden tıklanıyor:** FlareUI'nin kare minimap'inde iğnelerin ipucu çıkıyor ama tıklama minimap'e gidiyordu. İğneler artık o katmanın üstünde, minimap düğme çekmecelerinin ve menülerinin yine altında durur.
+- **Minimap'te de Dünya Haritası'ndaki tıklamalar:** bir iğneye Sol tık 3D oku kurar, etkin olana tıklamak onu kaldırır. Keşif iğnesinde Shift+Sol Tık, ipucunda yazdığı gibi en yakın keşfedilmemiş noktaya yönlendirir. Kendi işaretine tıklamak onu kaldırır.
+
 ## 0.3.11
 
 - **The Quest Timers window minimizes instead of closing:** its X, which hid the window until a `/reload`, is now the game's own minimize button (the world map's red condense / expand button on WoW Forever, its smaller / bigger button on Classic Era). It shrinks the on-screen `Quest Timers` window to its title row with the time left of the timer that runs out first, just as wide as that row needs (no empty room between the title and the time), and keeps the button where it was; a second click brings the bars back. The choice is kept over a `/reload`, and the window still moves by dragging. `Show Quest Timers on Screen` in Settings still turns it off.
