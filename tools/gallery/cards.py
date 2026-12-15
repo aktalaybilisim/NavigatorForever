@@ -1,0 +1,182 @@
+"""Navigator Forever's picture cards (CurseForge page and gallery). See gallery.py.
+
+Every game picture is a crop of a real screenshot; src/ keeps the crops. No character name may be in one. The arrows are
+the addon's own 3D arrows, rendered large by tools/make_3d_arrows.py.
+
+Two crops are retouched and have no crop() line here, so they must be kept:
+- src/timers.png: the Quest Timers window of 121326_082254 with the words of the English client written over the Turkish
+  ones and today's shrink button in its corner. Its card says "Drawn illustration". Replace it with a plain crop once
+  there is a screenshot of the window in English.
+- src/hyjal.png: 120726_111222 (350,165,1496,698) with the tooltip's last line as the addon writes it since 0.3.
+"""
+import math
+import os
+import sys
+
+sys.dont_write_bytecode = True
+from PIL import Image
+
+from gallery import ALL, DARK, HERO, LEFT, NOTE, ROOT, SRC, TOP, crop, page, render, scene
+
+LOGO = "../../../media/NavigatorForever_logo.png"  # seen from src/
+
+# ---- crops -------------------------------------------------------------------------------------------------------
+scene("121326_112402", (300, 50, 1420, 680), "bg_barrens")
+scene("121526_145011", (330, 50, 1414, 660), "bg_coast")
+scene("121526_134310", (480, 60, 1560, 667), "bg_forest")
+scene("121526_124950", (300, 170, 1250, 704), "bg_dune")
+scene("120826_193348", (560, 230, 1400, 703), "bg_ghost")
+scene("120626_120453", (300, 60, 1480, 723), "bg_path")
+
+crop("120726_111628", (1142, 168, 1489, 690), "quests")  # the panel, without the window around it
+crop("120826_100513", (450, 240, 1604, 842), "window")  # the map with the panel beside it
+crop("120726_111840", (1163, 326, 1506, 722), "detail")
+crop("121526_135302", (322, 262, 1100, 746), "hinterlands")
+crop("120726_111446", (1142, 168, 1489, 690), "profs")
+crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 206, 1148, 420), "set_explore")
+crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 424, 1148, 604), "set_map")
+
+
+def arrow(style, deg, corpse=False):
+    """One of the addon's arrows, seen large: src/arrow_<style>_<deg>.png. deg: 0 ahead, 90 to the left, 180 behind."""
+    name = "arrow_%s_%d%s" % (style, deg, "_corpse" if corpse else "")
+    to = os.path.join(SRC, name + ".png")
+    if not os.path.exists(to):
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import make_3d_arrows as m
+        rel = math.radians(deg)
+        body, core = m.render_frame(style, rel, 640, 460, ss=2)
+        tint = (1.0, 0.22, 0.22) if corpse else m.heading_color(rel if rel <= math.pi else rel - 2 * math.pi)
+        im = m.composite_tinted(body, core, tint)
+        x0, y0, x1, y1 = im.getbbox()
+        im.crop((max(0, x0 - 8), max(0, y0 - 8), x1 + 8, y1 + 8)).save(to)
+    return name
+
+
+def compass(deg):
+    """The ninth look, put together from the addon's own textures as UI.lua's buildTrackerHUD does (ring 74, arrow 64)."""
+    to = os.path.join(SRC, "compass.png")
+    if not os.path.exists(to):
+        ring, body, gem = (Image.open(os.path.join(ROOT, "NavigatorForever", "Media", n + ".tga")).convert("RGBA")
+                           for n in ("CompassRing", "Arrow", "ArrowGem"))
+        r, g, b, a = gem.split()
+        gem = Image.merge("RGBA", (r.point(lambda v: int(v * .22)), g.point(lambda v: int(v * .96)), b.point(lambda v: int(v * .44)), a))
+        out = ring.resize((370, 370), Image.LANCZOS)
+        for im in (body, gem):
+            im = im.resize((320, 320), Image.LANCZOS).rotate(deg, Image.BICUBIC)
+            lay = Image.new("RGBA", out.size)
+            lay.paste(im, (25, 25))
+            out = Image.alpha_composite(out, lay)
+        out.save(to)
+    return "compass"
+
+
+def art(name, w, more=""):
+    return '<img src=%s.png style="display:block;width:%dpx;%s">' % (name, w, more)
+
+
+def tall(name, h):
+    return '<img src=%s.png style="display:block;height:%dpx;margin:0 auto">' % (name, h)
+
+
+def hud(name, h, w, where, how_far, color="#ffd24a"):
+    """The arrow as it is on the screen: the arrow, where to, how far."""
+    return ('<div style="width:%dpx;text-align:center">%s<div style="font-size:40px;color:%s;text-shadow:0 2px 5px #000;margin-top:22px">%s</div>'
+            '<div style="font-size:34px;text-shadow:0 2px 5px #000;margin-top:6px">%s</div></div>' % (w, tall(name, h), color, where, how_far))
+
+
+C = {}
+
+C["01_hero"] = page("bg_barrens", HERO, '''
+<img class="abs logo" src=%s style="left:56px;top:24px;width:620px">
+<div class=abs style="left:96px;top:676px;width:1060px"><h1>See what is left, and be shown the way</h1>
+<p class=s style="width:980px">Quests, undiscovered places and profession trainers beside your map, and a 3D arrow that takes you there.</p></div>
+<div class=abs style="left:712px;top:200px">%s</div>
+<img class="shot abs" src=quests.png style="left:1226px;top:84px;width:600px">''' % (
+    LOGO, hud(arrow("crest3d", 25), 250, 470, "Wastewander Justice", "987 yd&ensp;(~2m 21s)")))
+
+C["02_quests"] = page("bg_forest", LEFT, '''<div class=in><div style="width:940px"><h1>Every quest you have not done here</h1>
+<p class=s>The quests of the zone your map shows: the ones to pick up, the ones in your Quest Log, and the ones a chain still hides.</p>
+<p class=s>Each with its level, XP, money and reputation, in the colour the game gives its difficulty.</p>
+<p class=s>A click tells you more. A right-click points the arrow at it.</p>
+<p class=s style="color:#ffd24a">Needs the Questie addon.</p></div></div>
+<img class="shot abs" src=quests.png style="left:1180px;top:56px;width:644px">''')
+
+C["03_map"] = page("bg_coast", TOP, '''<div class=in><h1>Open your map. It is already there</h1>
+<p class=s style="width:1700px">Beside the World Map, in the game&rsquo;s own art. The places you have not discovered are on the map, and the bar below counts what you have done.</p></div>
+<img class="shot abs" src=window.png style="left:300px;top:356px;width:1320px">''')
+
+C["04_detail"] = page("bg_path", LEFT, '''<div class=in><div style="width:860px"><h1>Know a quest before you take it</h1>
+<p class=s>What it asks for, what it pays, who gives it and where to bring it back.</p>
+<p class=s>Which quest comes before it, and which one it opens.</p>
+<p class=s>One click sends you to the quest giver, or to the first quest of the chain.</p></div></div>
+<img class="shot abs" src=detail.png style="left:1050px;top:92px;width:774px">''')
+
+
+def row(level, color, name, sub, sub_color="#f1e6d0"):
+    return ('<div style="display:flex;gap:18px;padding:17px 0;border-top:1px solid #a07c3a55"><span style="font-size:44px;line-height:1;color:#ffd24a">?</span>'
+            '<div style="flex:1"><div style="display:flex;font-size:32px;line-height:1.2;color:%s"><span style="flex:1">[%s] %s</span><span style="color:#bfe3ff">Active</span></div>'
+            '<div style="font-size:30px;margin-top:6px;color:%s">%s</div></div></div>' % (color, level, name, sub_color, sub))
+
+
+C["05_other_zones"] = page("bg_coast", DARK, '''<div class=in><h1>Took it there, do it here</h1>
+<p class=s style="width:1680px">Your Quest Log keeps a quest under the zone you took it in. Navigator Forever lists it on the map where its work is, and says where it came from.</p></div>
+<img class="shot abs" src=hinterlands.png style="left:96px;top:420px;width:900px">
+<div class="plate abs" style="left:1040px;top:417px;width:784px;height:566px;padding:26px 34px">
+<div style="display:flex;font-size:38px;color:#fff;margin-bottom:18px"><span style="flex:1">The Hinterlands</span><span style="color:#ffd24a">Active (4)</span></div>'''
+    + row(50, "#ffd24a", "Whiskey Slim&rsquo;s Lost Grog", "Stranglethorn Vale", "#66c8ff")
+    + row(47, "#6fdc6f", "Testing the Vessel", "Feralas", "#66c8ff")
+    + row("50+", "#ffd24a", "The Ancient Egg", "Chain: The Prophecy of Mosh&rsquo;aru")
+    + row("55+", "#ff8a4a", "Summoning Shadra", "Chain: The Spider God") + '</div>' + NOTE)
+
+
+def step(name, where, far, title, text, color="#ffd24a"):
+    return ('<div style="width:420px;text-align:center">%s<div style="width:340px;margin:38px auto 0;border-top:1px solid #a07c3a88;padding-top:30px">'
+            '<div class=h2>%s</div><div class=lab style="margin-top:10px">%s</div></div></div>' % (hud(name, 216, 420, where, far, color), title, text))
+
+
+C["06_arrow"] = page("bg_ghost", ALL, '''<div class=in><h1>An arrow that knows the way</h1>
+<p class=s style="width:1700px">It turns as you turn, and tells you how far it is and how long it will take. It hides in a fight and is gone when you arrive.</p></div>
+<div class="abs row" style="left:76px;top:392px;width:1768px;justify-content:space-between;align-items:flex-start">'''
+    + step(arrow("crest3d", 0), "Zul&rsquo;Farrak", "412 yd&ensp;(~59s)", "Green", "Straight ahead")
+    + step(arrow("crest3d", 75), "Dirge Quikcleave", "268 yd&ensp;(~38s)", "Amber", "Off to one side")
+    + step(arrow("crest3d", 180), "Sandsorrow Watch", "530 yd&ensp;(~1m 16s)", "Red", "Behind you, turn around")
+    + step(arrow("crest3d", 325, True), "Your Corpse", "201 yd&ensp;(~23s)", "When you die", "The way back to your body", "#ff6a5a")
+    + '</div>' + NOTE)
+
+STYLES = [(arrow("crest3d", 30), "Crest 3D"), (arrow("gold3d", 0), "Gold 3D"), (arrow("spear3d", 330), "Spear 3D"),
+          (arrow("chevron3d", 30), "Chevron 3D"), (arrow("crystal3d", 30), "Crystal 3D"), (arrow("obsidian3d", 0), "Obsidian"),
+          (arrow("frost3d", 330), "Frost 3D"), (arrow("drake3d", 30), "Drake 3D"), (compass(-20), "Compass")]
+
+
+def looks(some):
+    return '<div style="display:flex;justify-content:center;gap:24px;margin-bottom:34px">%s</div>' % "".join(
+        '<div style="width:330px;text-align:center">%s<div class=h2 style="margin-top:20px">%s</div></div>' % (tall(k, 210), n) for k, n in some)
+
+
+C["07_styles"] = page("bg_dune", DARK, '''<div class=in><h1>Eight 3D arrows and a compass</h1>
+<p class=s style="width:1640px">Pick the one you like in Settings. Put it where you want it with Alt + drag.</p></div>
+<div class=abs style="left:0;top:360px;width:1920px">''' + looks(STYLES[:5]) + looks(STYLES[5:]) + '</div>')
+
+C["08_explore"] = page("bg_barrens", TOP, '''<div class=in><h1>No corner left undiscovered</h1>
+<p class=s style="width:1720px">A pin for every place you have not found yet. Point at one and its area lights up, while the rest of the map stays hidden. One click guides you to the nearest.</p></div>
+<img class="shot abs" src=hyjal.png style="left:242px;top:370px;width:1436px">''')
+
+C["09_professions"] = page("bg_path", LEFT, '''<div class=in><div style="width:940px"><h1>Where to learn past 150 and 225</h1>
+<p class=s>All 35 book sellers, trainers, quests and specializations, for all nine professions, on both sides.</p>
+<p class=s>It knows your professions and shows those first. Look at the others to plan ahead.</p>
+<p class=s>Click one: its zone opens and the arrow points at it.</p></div></div>
+<img class="shot abs" src=profs.png style="left:1180px;top:56px;width:644px">''')
+
+C["10_timers"] = page("bg_dune", LEFT, '''<div class=in><div style="width:800px"><h1>Timed quests, always in sight</h1>
+<p class=s>While a quest timer runs, a small window counts it down, with your map closed too.</p>
+<p class=s>Blue while there is time, green once the quest is complete, red in its last minute.</p>
+<p class=s>Drag it where you like, or shrink it to one line.</p></div></div>
+<img class="shot abs" src=timers.png style="left:960px;top:250px;width:880px">''' + NOTE.replace("<div ", '<div style="background:#120d09cc;padding:4px 14px" '))
+
+C["11_settings"] = page("bg_forest", TOP, '''<div class=in><h1>Keep what you use, turn off the rest</h1>
+<p class=s style="width:1640px">Switch each feature on or off on the Settings tab of the same panel. It has a search box of its own.</p></div>
+<div class=abs style="left:96px;top:340px;width:840px"><img class=shot src=set_explore.png style="width:840px"><div class=lab style="margin-top:22px">What your map shows</div></div>
+<div class=abs style="left:984px;top:340px;width:840px"><img class=shot src=set_map.png style="width:840px"><div class=lab style="margin-top:22px">What the panel shows</div></div>''')
+
+render(C)
