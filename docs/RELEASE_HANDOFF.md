@@ -99,7 +99,9 @@ Use the `## 0.3.12` section of `CHANGELOG.md` verbatim (both the English half an
 awk '/^## 0.3.12/{f=1;next}/^## /{f=0}f' CHANGELOG.md > .release/notes-0.3.12.md
 ```
 
-For `0.3.12` the GitHub release (with the zip) was created and the file (File ID `10326523`, `1.60.1` + `1.15.9`, Release) was uploaded on 2026-12-15 (Processing -> moderator review), and the live Description tab was synced with `docs/curseforge.md`; `0.3.0` to `0.3.11` are approved on CurseForge. The project's Donation Method is BuyMeACoffee, user `plusworks` (General tab).
+For `0.3.12` the GitHub release (with the zip) was created and the file (File ID `10326523`, `1.60.1` + `1.15.9`, Release) was uploaded on 2026-12-15 (approved the same day), and the live Description tab was synced with `docs/curseforge.md`; `0.3.0` to `0.3.11` are approved on CurseForge. The project's Donation Method is BuyMeACoffee, user `plusworks` (General tab).
+
+**Store page with picture cards (2026-12-15):** the live Description is `docs/curseforge.md` from its first bold line on (checked word by word after a reload; the editor only turns `---` into `***`). Its pictures are linked from `media/gallery/` on `main`, so a card changed there changes on the page too. The same 11 cards are Media images 14 to 24, titled with their headlines. Render them with `python tools/gallery/cards.py [02 05]`, preview the page with `python tools/gallery/preview.py`. Headless Edge sometimes leaves the bottom 63 px of a card unpainted: look at each card, and render it again if so. The 13 plain images before them are still there, and the first one still has the Feature Media star, so it stands above the description.
 
 **Quest timers on CurseForge (2026-12-13):** `media/shot_quest_timers.png` is the 13th Media image, titled `Quest Timers window: a bar per timed quest, in the game's own timer-bar art`, and the Description tab has the `Quest timers` / `Görev süreleri` bullets from `docs/curseforge.md`. 0.3.8 is approved.
 
