@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.1
+
+- **Zephras Isle's bridges:** the way by road did not know the bridges of the Skyborne's island and led through its deep rivers. It now takes the roads and the bridges.
+- **The way into Twilight Grove:** it climbed the side of the pass in *Duskwood*; it now goes through it.
+- **The way up Forlorn Ridge:** the last dots to the top of the ridge in *Azshara* went straight over the cliffs; they now follow the path up.
+
+### Türkçe
+
+- **Zephras Isle'ın köprüleri:** yol tarifi Skyborne adasının köprülerini bilmiyor, derin nehirlerin içinden geçiriyordu. Artık yolları ve köprüleri kullanıyor.
+- **Twilight Grove'un girişi:** yol, *Duskwood*'daki geçidin yamacına tırmanıyordu; artık geçidin içinden gidiyor.
+- **Forlorn Ridge'in çıkışı:** *Azshara*'daki sırtın tepesine giden son noktalar uçurumların üstünden dümdüz geçiyordu; artık çıkan patikayı izliyor.
+
 ## 0.5.0
 
 - **The way on foot follows the roads:** what you walk or ride is no longer a straight line over the mountains. The dots on the World Map run along the real roads, valleys, bridges and tunnels, the arrow points a little ahead on the road, and the distance and time are the ones along it. The Minimap shows the same dots around you: they stand still on the ground while you walk along them, and those you have passed are gone. From *Splintertree Post* to *Talonbranch Glade* that is the road through the valley of *Felwood*, 6,800 yards instead of 3,900 across *Hyjal*. It works for every target 150 yards away or more on the same continent, also without other travel advice; close to the target, and to your corpse, the arrow points straight. The quickest way now counts the real length of each walk, so a flight or a boat is advised where the road is long, and no walk is advised where there is none (*Rut'theran Village*). The game has no roads for addons, so Navigator Forever has its own network, made from the terrain of the game itself: one for WoW Forever with Zephras Isle, one for Classic Era. The setting is now called `Directions (Roads, Flights, Hearthstone, Boats)`.

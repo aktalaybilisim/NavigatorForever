@@ -221,7 +221,7 @@ C["13_route"] = page("bg_path", DARK, '''<div class=in><h1>The whole way, drawn 
 <div class=abs style="left:978px;top:372px;width:846px"><img src=route_zeppelin.png style="width:846px;%s"><div class=lab style="margin-top:20px">The zeppelin to Grom&rsquo;gol, then a flight to Booty Bay</div></div>''' % (BARE, BARE))
 
 C["14_island"] = page("bg_coast", LEFT, '''<div class=in><div style="width:800px"><h1>From Zephras&nbsp;Isle to anywhere</h1>
-<p class=s>The arrow leads to your side&rsquo;s skyboat: to Dalaran for the Alliance, to Thunder Bluff for the Horde.</p>
+<p class=s>Roads and bridges lead to your side&rsquo;s skyboat: to Dalaran for the Alliance, to Thunder Bluff for the Horde.</p>
 <p class=s>Every step after that is there too, up to the target.</p></div></div>
 <img class=abs src=steps_boat.png style="left:96px;top:690px;width:780px;%s">
 <img class=abs src=route_island.png style="left:930px;top:300px;width:930px;%s">''' % (BARE, BARE))
