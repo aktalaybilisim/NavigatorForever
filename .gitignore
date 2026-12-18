@@ -6,3 +6,7 @@ graphify-out/
 
 .cache/
 __pycache__/
+
+# internal notes: agent instructions, handoffs, prompts
+AGENTS.md
+.private/
