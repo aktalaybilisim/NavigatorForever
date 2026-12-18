@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Sürüm 0.5.1 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.5.2 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 0.2.3'e kadar adı **Map Forever** idi. CurseForge'da bu adı başka bir eklenti kullandığı için 0.3.0'dan itibaren klasör `NavigatorForever`, komut `/nf`.
 
@@ -31,6 +31,7 @@ Sürüm 0.5.1 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 - **[Questie](https://www.curseforge.com/wow/addons/questie) gerekir** (oyun içinde canlı okunur; Questie'nin kodu veya verisi eklentiye dahil değildir). Navigator Forever'ın geri kalanı Questie olmadan da çalışır.
 - **Bölgede henüz yapmadığın görevler, Görev Günlüğündeki aktif görevlerin ve görev zincirleri** (zincirin nereden başladığı ve kilitli görevlerin hangi görevi gerektirdiği); her satırda seviye, XP, para ve itibar ödülü. Yalnızca kendi fraksiyonunun görevleri ve iki fraksiyonun ortak görevleri listelenir. Filtrelerdeki sayılar ne kaldığını bir bakışta gösterir: `Tümü`, `Alınabilir (21)`, `Aktif (1)`, `Ön Görev (16)`. Hedefleri biten aktif görevde `Tamamlandı` yazar; süreli görevde onun yerine kalan süre geri sayar (`Kalan Süre: 34:30`, aşağıdaki Görev süreleri maddesine bak), elit görevin seviyesinde `+` olur (`[46+]`). Aldığın bir görevin üstüne gelince hedefleri ilerlemesiyle listelenir (`0/4 Thick Leather (4 kaldı)`); almadığın görevde hedef özeti görünür. Harita `Aktif` ile, o bölgedeki görevlerinle açılır; bölgede aktif görevin yoksa `Alınabilir` ile açılır. Seçtiğin filtre harita kapanana kadar kalır. Girişi bölgede olan zindanların görevleri de listelenir: bölgenin kendi görevlerinden sonra, zindanın adını taşıyan bir başlığın altında, seviyeden sonra `D` ile (Riverglades'te `Krol'dok Stronghold` başlığı altında `[41] D Key Ingredients`) — ayrıca **bir zindan veya baskın içindeyken** haritayı açtığında boş `Azeroth` görünümü yerine bulunduğun zindanın adı, seviye aralığı, giriş bölgesi ve görevleri (canlı Görev Günlüğü ve hedefi zindanda olan çapraz bölge görevleri dahil) otomatik olarak gösterilir.
 - **Her haritada açılır-kapanır Zanaat, Meslek ve Sınıf kategorileri:** Zanaat (`Craftsman's Writ`), Kampçılık, Balıkçılık, Aşçılık, İlk Yardım, ana meslek ve kendi Sınıf görevlerin her bölge ve kıta haritasında Blizzard Görev Günlüğü görünümünde açılır-kapanır (`+` / `-`) ayrı kategorilerde listelenir. Baktığın haritada işi olan kategoriler açık gelir ve `Bu bölgede` diye işaretlenir; başka bölgelerdeki aktif görevler tıkla-aç (`+`) şeklinde derli toplu durur, alt satırda hedef bölgesini gösterir ve sağ tıkla Dünya Haritasını doğrudan o bölgeye geçirip 3D oku hedefe çevirir.
+- **Kıta haritalarında her zindan ve baskına kendi başlığı:** Kalimdor, Eastern Kingdoms ve Azeroth'ta, Görev Günlüğünde görevi olan her zindan ve baskın kendi açılır-kapanır başlığıyla durur (`Maraudon (2)`), teslime hazır görevi olanlar üstte; bölge satırları yalnızca zindan dışındaki görevleri sayar. Üzerine gelince seviye aralığı, girişi ve görevleri görünür, Sol tık açıp kapatır, Sağ tık girişin olduğu bölgenin haritasını açar.
 - **Başka bölgelerin aktif görevleri:** Görev Günlüğü'nde başka bir bölgenin altında duran görev, hedefi ya da teslimi hangi haritadaysa orada da listelenir (The Hinterlands'e bakarken Feralas'tan `Testing the Vessel`); kayıtlı olduğu bölge satırında ve tooltip'inde yazar. Kıta haritalarında aktif görev sayılır, o haritada işi kalmayınca listeden çıkar; bölgenin kendi görev sayacı değişmez.
 - **Görev süreleri:** Süreli bir görevin satırında `Aktif` yerine kalan süre geri sayar (`Kalan Süre: 34:30`), tooltip'inde `Kalan süre: 34 dk 30 sn` yazar. Çalışan görev süreleri harita kapalıyken de WoW Forever'ın kendi çerçevesindeki küçük `Görev Süreleri` penceresinde görünür: her süreli görevin adı ve altında oyunun nefes çubuğu gibi çizilen, süre bittikçe boşalan bir çubuk, onun altında `Kalan Süre: 34:30`. Çubuk mavi; görev tamamlanınca yeşil, son dakikada kırmızı. Pencere sürüklenerek taşınır; sağ üstteki düğme onu kalan süreyle yalnızca başlık satırına küçültür, tekrar basınca geri açar. Ayarlar'daki `Görev Sürelerini Ekranda Göster` kapatır, `Sıfırla` okun altına geri koyar. Pencere minimap'in kendi menülerinin altında kalır. `/nf sure` ile hepsini süreli görev olmadan deneyebilirsin: Görev Günlüğündeki ilk iki göreve 1:30 ve 45:00'lık sahte süreler verir.
 - **Bölge başlığı:** seviye aralığı, balıkçılık (senin becerin ve bölgenin istediği), görev ilerlemesi (`1/39 (%3)`) ve keşif ilerlemesi (`3/20 (%15)`).
@@ -167,7 +168,7 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 
 ## Kurulum
 
-1. Güncel `NavigatorForever-0.5.1.zip` dosyasını indir (veya CurseForge üzerinden kur).
+1. Güncel `NavigatorForever-0.5.2.zip` dosyasını indir (veya CurseForge üzerinden kur).
 2. `NavigatorForever` klasörünü oyun dizinindeki `Interface\AddOns\` içine çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`

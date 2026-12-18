@@ -51,7 +51,8 @@ local VALID_EVENTS = {
 			self._masks[#self._masks + 1] = m
 			return m
 		end end
-		if k == "SetTexture" then return function(self, tex) self._tex = tex end end
+		if k == "SetTexture" then return function(self, tex) self._tex = tex; self._atlas = nil end end
+		if k == "SetAtlas" then return function(self, atlas) self._atlas = atlas; self._tex = nil end end
 		if k == "SetPoint" then return function(self, ...) self._at = { ... } end end
 		if k == "SetVertexColor" then return function(self, r, g, b) self._rgb = { r, g, b } end end
 		if k == "SetTexCoord" then return function(self, l, r, t, b) self._tc = { l, r, t, b } end end
@@ -3288,10 +3289,14 @@ end)();
 	WorldMapFrame:Show()
 	runTimers(10)
 
-	local zoneRows = {}
+	local zoneRows, dungCatRows = {}, {}
 	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-		if ch:IsShown() and ch._item and ch._item.kind == "zone" then
-			zoneRows[#zoneRows + 1] = ch
+		if ch:IsShown() and ch._item then
+			if ch._item.kind == "zone" then
+				zoneRows[#zoneRows + 1] = ch
+			elseif ch._item.kind == "categoryHeader" and ch._item.isDungeonCat then
+				dungCatRows[#dungCatRows + 1] = ch
+			end
 		end
 	end
 	expect(fullSummaryCalls == 0,
@@ -3300,8 +3305,8 @@ end)();
 	for _, r in ipairs(zoneRows) do
 		zDbg[#zDbg + 1] = tostring(r._item.zoneID) .. "(a=" .. tostring(r._item.activeCount) .. ",c=" .. tostring(r._item.completeCount) .. ",r=" .. tostring(r._item.right) .. ")"
 	end
-	expect(#zoneRows >= 4 and zoneRows[1]._item.zoneID == 1444 and zoneRows[4]._item.zoneID == 1411,
-		"Active-quest zones (Feralas, Desolace, Orgrimmar) float to the top ahead of 0% Durotar [" .. table.concat(zDbg, "; ") .. "]")
+	expect(#zoneRows >= 4 and zoneRows[1]._item.zoneID == 1444 and zoneRows[2]._item.zoneID == 1454 and zoneRows[3]._item.zoneID == 1411,
+		"Outdoor active-quest zones (Feralas, Orgrimmar) float to the top ahead of 0% Durotar & Desolace [" .. table.concat(zDbg, "; ") .. "]")
 
 	local ferRow, desRow, orgRow, durRow = nil, nil, nil, nil
 	for _, r in ipairs(zoneRows) do
@@ -3310,15 +3315,19 @@ end)();
 		elseif r._item.zoneID == 1454 then orgRow = r
 		elseif r._item.zoneID == 1411 then durRow = r end
 	end
+	local maraHdr = nil
+	for _, r in ipairs(dungCatRows) do
+		if r._item.plainName == "Maraudon" then maraHdr = r; break end
+	end
 	expect(ferRow ~= nil and ferRow._item.activeCount == 2 and ferRow._item.completeCount == 1
 		and ferRow._icon._tex == "Interface\\GossipFrame\\ActiveQuestIcon" and ferRow._icon._desat == false
 		and ferRow._sub:IsShown() and (ferRow._item.sub or ""):find("2 aktif", 1, true) ~= nil
 		and (ferRow._item.sub or ""):find("1 teslime", 1, true) ~= nil,
 		"Feralas shows golden '?' icon, 2 active quests and 1 ready-to-turn-in badge in subtitle")
-	expect(desRow ~= nil and desRow._item.activeCount == 1 and desRow._item.completeCount == 0
-		and desRow._icon._tex == "Interface\\GossipFrame\\ActiveQuestIcon" and desRow._icon._desat == true
-		and desRow._sub:IsShown() and (desRow._item.sub or ""):find("Vyletongue Corruption", 1, true) ~= nil,
-		"Desolace surfaces its active Maraudon dungeon quest with sky-blue '?' icon and quest title in subtitle")
+	expect(maraHdr ~= nil and maraHdr._item.count == 1 and maraHdr._item.expanded == false
+		and maraHdr._item.display == "Maraudon (1)" and maraHdr._icon._atlas == "Dungeon"
+		and desRow ~= nil and (desRow._item.activeCount or 0) == 0,
+		"Maraudon appears as its own collapsible dungeon header on Kalimdor (not buried inside Desolace)")
 	expect(orgRow ~= nil and orgRow._item.activeCount == 1
 		and (orgRow._item.sub or ""):find("Trouble in the Deeps", 1, true) ~= nil,
 		"Orgrimmar capital city appears on Kalimdor list when player has an active quest there")
@@ -3326,7 +3335,64 @@ end)();
 		and durRow._icon._tex == "Interface\\GossipFrame\\AvailableQuestIcon" and not durRow._sub:IsShown(),
 		"Durotar (no active quests) keeps compact 1-line row with '!' icon")
 
+	-- Hovering Maraudon header lists entrance zone, active quest preview, and Left/Right-click hints
+	local mTip = {}
+	GameTooltip.AddLine = function(_, line) mTip[#mTip + 1] = tostring(line) end
+	maraHdr._OnEnter(maraHdr)
+	GameTooltip.AddLine = nil
+	local hasMaraHdr, hasMaraEnt, hasMaraQ, hasMaraRight = false, false, false, false
+	for _, ln in ipairs(mTip) do
+		if ln:find("Maraudon", 1, true) and ln:find("46-55", 1, true) then hasMaraHdr = true end
+		if ln:find("Desolace", 1, true) and ln:find("Giris", 1, true) then hasMaraEnt = true end
+		if ln:find("Vyletongue Corruption", 1, true) then hasMaraQ = true end
+		if ln:find("Desolace", 1, true) and ln:find("Sag tik", 1, true) then hasMaraRight = true end
+	end
+	expect(hasMaraHdr and hasMaraEnt and hasMaraQ and hasMaraRight,
+		"Hovering Maraudon dungeon header shows level range, Desolace entrance, quest preview, and right-click hint")
+
+	-- Left-clicking Maraudon header expands it inline to reveal Vyletongue Corruption; right-clicking the quest sets 3D arrow to Maraudon entrance
+	maraHdr._OnClick(maraHdr, "LeftButton")
+	runTimers(5)
+	local maraQRow = nil
+	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+		if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest and ch._item.quest.id == 7041 then
+			maraQRow = ch
+			break
+		end
+	end
+	expect(maraQRow ~= nil and maraQRow._item.display:find("[48] D Vyletongue Corruption", 1, true) ~= nil
+		and (maraQRow._item.sub or ""):find("Desolace", 1, true) ~= nil,
+		"Expanding Maraudon header on Kalimdor reveals '[48] D Vyletongue Corruption' with Desolace entrance tag")
+	maraQRow._OnClick(maraQRow, "RightButton")
+	expect(nsE.activeTarget ~= nil and nsE.activeTarget.mapID == 1443
+		and nsE.activeTarget.label:find("Maraudon", 1, true) ~= nil,
+		"Right-clicking an incomplete dungeon quest from continent header routes 3D arrow to the Maraudon entrance in Desolace")
+	nsE.Core.clearWaypoint(true)
+	WorldMapFrame:SetMapID(1414)
+	runTimers(5)
+	-- Collapse Maraudon back and test Right-click on the Maraudon header itself -> opens Desolace (1443)
+	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+		if ch:IsShown() and ch._item and ch._item.kind == "categoryHeader" and ch._item.plainName == "Maraudon" then
+			maraHdr = ch; break
+		end
+	end
+	maraHdr._OnClick(maraHdr, "LeftButton")
+	runTimers(5)
+	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+		if ch:IsShown() and ch._item and ch._item.kind == "categoryHeader" and ch._item.plainName == "Maraudon" then
+			maraHdr = ch; break
+		end
+	end
+	expect(maraHdr._item.expanded == false, "Clicking expanded Maraudon header collapses it cleanly")
+	maraHdr._OnClick(maraHdr, "RightButton")
+	expect(WorldMapFrame:GetMapID() == 1443, "Right-clicking Maraudon dungeon header opens its entrance zone map (Desolace)")
+	WorldMapFrame:SetMapID(1414)
+	runTimers(5)
+
 	-- Hovering Feralas lists its active quests and completion state in tooltip
+	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+		if ch:IsShown() and ch._item and ch._item.kind == "zone" and ch._item.zoneID == 1444 then ferRow = ch; break end
+	end
 	local zTip = {}
 	GameTooltip.AddLine = function(_, line) zTip[#zTip + 1] = tostring(line) end
 	ferRow._OnEnter(ferRow)
@@ -3339,22 +3405,51 @@ end)();
 	expect(hasOgres and hasVessel,
 		"Hovering an active zone row on Kalimdor lists its active quests and Complete status in tooltip")
 
-	-- Clicking Active filter on Kalimdor filters down to ONLY zones with active quests
+	-- Clicking Active filter on Kalimdor keeps Maraudon header + Feralas + Orgrimmar (hides Durotar & Desolace)
 	local qSub = NavigatorForeverMenuFrame._subBars.quests
 	qSub._fltActive._OnClick(qSub._fltActive, "LeftButton")
 	runTimers(5)
-	local actZoneCount, sawDurotar = 0, false
+	local actZoneCount, actDungCount, sawDurotar = 0, 0, false
 	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-		if ch:IsShown() and ch._item and ch._item.kind == "zone" then
-			actZoneCount = actZoneCount + 1
-			if ch._item.zoneID == 1411 then sawDurotar = true end
+		if ch:IsShown() and ch._item then
+			if ch._item.kind == "zone" then
+				actZoneCount = actZoneCount + 1
+				if ch._item.zoneID == 1411 then sawDurotar = true end
+			elseif ch._item.kind == "categoryHeader" and ch._item.isDungeonCat then
+				actDungCount = actDungCount + 1
+			end
 		end
 	end
-	expect(actZoneCount == 3 and not sawDurotar,
-		"Clicking Active filter on Kalimdor shows only the 3 zones with active quests (hides Durotar)")
+	expect(actZoneCount == 2 and actDungCount == 1 and not sawDurotar,
+		"Clicking Active filter on Kalimdor shows Maraudon header + 2 outdoor active zones (hides Durotar & Desolace)")
+
+	-- Clicking Available filter hides active-only dungeon headers on continent map
+	qSub._fltAvail._OnClick(qSub._fltAvail, "LeftButton")
+	runTimers(5)
+	local availDungCount = 0
+	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+		if ch:IsShown() and ch._item and ch._item.kind == "categoryHeader" and ch._item.isDungeonCat then
+			availDungCount = availDungCount + 1
+		end
+	end
+	expect(availDungCount == 0, "Clicking Available filter on Kalimdor hides active-only dungeon headers")
+
+	-- Searching by dungeon quest title ("vyletongue") on Kalimdor auto-expands Maraudon and reveals its quest
+	qSub._fltAll._OnClick(qSub._fltAll, "LeftButton")
+	NavigatorForeverMenuFrame._searchBox:SetText("vyletongue")
+	if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
+		NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
+	end
+	runTimers(5)
+	local foundMaraSearch = false
+	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+		if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest and ch._item.quest.id == 7041 then
+			foundMaraSearch = true
+		end
+	end
+	expect(foundMaraSearch, "Searching dungeon quest 'vyletongue' on Kalimdor auto-expands Maraudon header and shows the quest")
 
 	-- Searching by active quest title ("vessel") while on Kalimdor finds Feralas
-	qSub._fltAll._OnClick(qSub._fltAll, "LeftButton")
 	NavigatorForeverMenuFrame._searchBox:SetText("vessel")
 	if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
 		NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
@@ -4439,6 +4534,743 @@ end)();
 		box._OnClick(box)
 		GetBuildInfo = old.build
 	end
+end)();
+
+-- Continent & World Map per-dungeon / per-raid collapsible headers: multi-dungeon separation,
+-- continent scoping (Kalimdor vs Eastern Kingdoms vs Azeroth), Forever header fallback, Raid icon & caching
+(function()
+	local origMapInfo = C_Map.GetMapInfo
+	local origGetInfo = C_QuestLog.GetInfo
+	local origNumEntries = C_QuestLog.GetNumQuestLogEntries
+	local origIsOnQuest = C_QuestLog.IsOnQuest
+	local origIsComplete = C_QuestLog.IsComplete
+	local origQueryQ = mockQuestieMods.QuestieDB.QueryQuestSingle
+	local origUiByArea = mockQuestieMods.ZoneDB.GetUiMapIdByAreaId
+	local origAreaByUi = mockQuestieMods.ZoneDB.GetAreaIdByUiMapId
+
+	local nsDG = newSession({ lang = "tr" })
+	nsDG.UI.openMenu("quests")
+	local menuDG = NavigatorForeverMenuFrame
+
+	local mockLog = {
+		{ isHeader = true, title = "Maraudon" },
+		{ isHeader = false, questID = 7041, title = "Vyletongue Corruption", level = 48 },
+		{ isHeader = false, questID = 7046, title = "The Scepter of Celebras", level = 49 },
+		-- WoW Forever custom dungeon: Questie resolves zoneOrSort to parent Azshara (16), ONLY header says Blackmaw Hold!
+		{ isHeader = true, title = "Blackmaw Hold" },
+		{ isHeader = false, questID = 89001, title = "Get to the Roots of It", level = 55 },
+		{ isHeader = true, title = "Azshara" },
+		{ isHeader = false, questID = 3504, title = "Betrayed", level = 53 },
+		-- Eastern Kingdoms dungeon + raid (must NOT show on Kalimdor, MUST show on EK & Azeroth!)
+		{ isHeader = true, title = "Blackrock Depths" },
+		{ isHeader = false, questID = 4081, title = "KILL ON SIGHT: Dark Iron Dwarves", level = 52 },
+		{ isHeader = true, title = "Molten Core" },
+		{ isHeader = false, questID = 7487, title = "Attunement to the Core", level = 60 },
+	}
+	local onLogSet = { [7041] = true, [7046] = true, [89001] = true, [3504] = true, [4081] = true, [7487] = true }
+	local completeSet = { [7046] = true } -- Maraudon has 1 ready quest -> floats ahead of Blackmaw Hold!
+
+	C_QuestLog.GetNumQuestLogEntries = function() return #mockLog end
+	C_QuestLog.GetInfo = function(idx) return mockLog[idx] end
+	C_QuestLog.IsOnQuest = function(qid) return onLogSet[qid] == true end
+	C_QuestLog.IsComplete = function(qid) return completeSet[qid] == true end
+
+	C_Map.GetMapInfo = function(mid)
+		local extra = {
+			[947]  = { mapID = 947,  name = "Azeroth", parentMapID = 946 },
+			[1414] = { mapID = 1414, name = "Kalimdor", parentMapID = 947 },
+			[1415] = { mapID = 1415, name = "Eastern Kingdoms", parentMapID = 947 },
+			[1427] = { mapID = 1427, name = "Searing Gorge", parentMapID = 1415 },
+			[1443] = { mapID = 1443, name = "Desolace", parentMapID = 1414 },
+			[1447] = { mapID = 1447, name = "Azshara", parentMapID = 1414 },
+		}
+		if extra[mid] then return extra[mid] end
+		return origMapInfo(mid)
+	end
+	mockQuestieMods.ZoneDB.GetAreaIdByUiMapId = function(self, mid)
+		if mid == 1427 then return 51 end
+		if mid == 1443 then return 405 end
+		if mid == 1447 then return 16 end
+		return origAreaByUi(self, mid)
+	end
+	mockQuestieMods.ZoneDB.GetUiMapIdByAreaId = function(self, aid)
+		if aid == 51 then return 1427 end
+		if aid == 405 then return 1443 end
+		if aid == 16 then return 1447 end
+		return origUiByArea(self, aid)
+	end
+	mockQuestieDungeons[2100] = { "Maraudon", {}, 405, { { 405, 29.1, 62.5 } } }
+	mockQuestieDungeons[1584] = { "Blackrock Depths", {}, 51, { { 51, 34.8, 85.3 } } }
+	mockQuestieMods.QuestieDB.QueryQuestSingle = function(qid, field)
+		local zmap = { [7041] = 2100, [7046] = 2100, [89001] = 16, [3504] = 16, [4081] = 1584, [7487] = 2717 }
+		local nmap = {
+			[7041] = "Vyletongue Corruption", [7046] = "The Scepter of Celebras",
+			[89001] = "Get to the Roots of It", [3504] = "Betrayed",
+			[4081] = "KILL ON SIGHT: Dark Iron Dwarves", [7487] = "Attunement to the Core",
+		}
+		if field == "zoneOrSort" and zmap[qid] then return zmap[qid] end
+		if field == "name" and nmap[qid] then return nmap[qid] end
+		return origQueryQ(qid, field)
+	end
+
+	local function collectDungeonHeaders()
+		local names, rows = {}, {}
+		for _, ch in ipairs(menuDG._listHolder._children) do
+			if ch:IsShown() and ch._item and ch._item.kind == "categoryHeader" and ch._item.isDungeonCat then
+				names[#names + 1] = ch._item.display
+				rows[ch._item.plainName] = ch
+			end
+		end
+		return names, rows
+	end
+
+	nsDG.Core.clearQuestCache(true)
+	WorldMapFrame:SetMapID(1414) -- Kalimdor
+	WorldMapFrame:Show()
+	nsDG.UI.refreshMenu()
+	runTimers(10)
+
+	local kalNames, kalRows = collectDungeonHeaders()
+	expect(#kalNames == 2 and kalNames[1] == "Maraudon (2)" and kalNames[2] == "Blackmaw Hold (1)",
+		"Kalimdor shows separate headers for Maraudon (2, ready-first) and Forever custom Blackmaw Hold (1), hiding EK dungeons (got=" .. table.concat(kalNames, ", ") .. ")")
+	expect(kalRows["Maraudon"]._icon._atlas == "Dungeon" and kalRows["Blackmaw Hold"]._icon._atlas == "Dungeon",
+		"Both Kalimdor dungeon headers render native Dungeon atlas icon")
+
+	-- Azshara outdoor zone row only counts Betrayed (1), NOT Blackmaw Hold's quest!
+	local azRow = nil
+	for _, ch in ipairs(menuDG._listHolder._children) do
+		if ch:IsShown() and ch._item and ch._item.kind == "zone" and ch._item.zoneID == 1447 then azRow = ch; break end
+	end
+	expect(azRow ~= nil and azRow._item.activeCount == 1 and (azRow._item.sub or ""):find("Betrayed", 1, true) ~= nil,
+		"Azshara outdoor zone row keeps only its outdoor quest (Betrayed) without duplicating Blackmaw Hold")
+
+	-- Cache reuse & QUEST_LOG_UPDATE invalidation check (zero-lag guarantee)
+	local cached1 = nsDG.Core.getActiveDungeonGroups(1414)
+	local cached2 = nsDG.Core.getActiveDungeonGroups(1414)
+	expect(cached1 == cached2, "Core.getActiveDungeonGroups(1414) reuses cached table reference across repeated reads")
+
+	-- Eastern Kingdoms (1415): shows Blackrock Depths (Dungeon icon) and Molten Core (Raid icon), hides Kalimdor dungeons
+	WorldMapFrame:SetMapID(1415)
+	runTimers(10)
+	local ekNames, ekRows = collectDungeonHeaders()
+	expect(#ekNames == 2 and ekRows["Blackrock Depths"] ~= nil and ekRows["Molten Core"] ~= nil
+		and ekRows["Blackrock Depths"]._icon._atlas == "Dungeon" and ekRows["Molten Core"]._icon._atlas == "Raid",
+		"Eastern Kingdoms shows separate headers for Blackrock Depths (Dungeon) and Molten Core (Raid), hiding Kalimdor dungeons (got=" .. table.concat(ekNames, ", ") .. ")")
+
+	-- Azeroth World Map (947): surfaces ALL 4 active dungeon/raid headers across both continents!
+	WorldMapFrame:SetMapID(947)
+	runTimers(10)
+	local azAllNames = collectDungeonHeaders()
+	expect(#azAllNames == 4,
+		"Azeroth world map (947) displays all 4 active dungeon/raid headers from both continents (got=" .. table.concat(azAllNames, ", ") .. ")")
+
+	-- Restore mocks cleanly
+	C_Map.GetMapInfo = origMapInfo
+	C_QuestLog.GetInfo = origGetInfo
+	C_QuestLog.GetNumQuestLogEntries = origNumEntries
+	C_QuestLog.IsOnQuest = origIsOnQuest
+	C_QuestLog.IsComplete = origIsComplete
+	mockQuestieMods.QuestieDB.QueryQuestSingle = origQueryQ
+	mockQuestieMods.ZoneDB.GetUiMapIdByAreaId = origUiByArea
+	mockQuestieMods.ZoneDB.GetAreaIdByUiMapId = origAreaByUi
+	mockQuestieDungeons[2100] = nil
+	mockQuestieDungeons[1584] = nil
+	nsDG.Core.clearQuestCache(true)
+	WorldMapFrame:SetMapID(1429)
+	runTimers()
+end)();
+
+-- The world map in combat: an addon may not open it, and on WoW Forever may not switch an open one (its pins call a
+-- protected function). The player is told why nothing happens, and no panel opens under the closed map.
+(function()
+	for _, toc in ipairs({ 16001, 11509 }) do
+		local name = toc == 11509 and "Classic Era" or "WoW Forever"
+		local old = { build = GetBuildInfo, combat = InCombatLockdown, set = WorldMapFrame.SetMapID, toggle = ToggleWorldMap }
+		GetBuildInfo = function() return toc == 11509 and "1.15.9" or "1.60.1", "1", "", toc end
+		WorldMapFrame:Hide()
+		local s = newSession({ lang = "tr" })
+		s.Core.resolveActiveQuestNavTarget = function() return { mapID = 1437, nx = 0.5, ny = 0.5, label = "Hedef" } end
+		WorldMapFrame:SetMapID(1429)
+		s.UI.openMenu("explore")
+		local menu = NavigatorForeverMenuFrame -- before the sessions above open theirs with the map
+		runTimers(10)
+		expect(WorldMapFrame:IsShown() and menu:IsShown(), name .. ": outside combat a click opens the map with the panel")
+		local row
+		for _, ch in ipairs(menu._listHolder._children) do if ch._OnClick then row = ch break end end
+
+		local switches, toggles = 0, 0
+		WorldMapFrame.SetMapID = function(self, id) switches = switches + 1; return old.set(self, id) end
+		ToggleWorldMap = function() toggles = toggles + 1; return old.toggle() end
+		local function told()
+			local n = 0
+			for _, m in ipairs(chatLog) do if m:find("harita açilamaz", 1, true) then n = n + 1 end end
+			return n
+		end
+		local quest = { id = 1003, name = "Gold Dust Exchange", status = "active", targetMapID = 1437 }
+		local ways = {
+			{ "a zone row", function() row._item = { kind = "zone", zoneID = 1437 }; row._OnClick(row, "LeftButton") end },
+			{ "a dungeon group", function()
+				row._item = { kind = "categoryHeader", isDungeonCat = true, entranceMapID = 1437, catKey = "x" }
+				row._OnClick(row, "RightButton")
+			end },
+			{ "a profession trainer", function()
+				row._item = { kind = "profession", mapID = 1437, prof = { 0.5, 0.5, "Usta" } }
+				row._OnClick(row, "LeftButton")
+			end },
+			{ "the focused quest", function() row._item = { kind = "focusedQuest", quest = quest }; row._OnClick(row, "LeftButton") end },
+			{ "the focused quest's target", function() row._item = { kind = "focusedQuest", quest = quest }; row._OnClick(row, "RightButton") end },
+			{ "a quest's target", function() row._item = { kind = "quest", quest = quest, mapID = 1429 }; row._OnClick(row, "RightButton") end },
+			{ "a quest's arrow", function() s.Core.navigateToQuest(1003, nil, true) end },
+			{ "a tracked quest", function()
+				local meta = s.Core.getQuestFocusMeta
+				s.Core.getQuestFocusMeta = function() return { targetMapID = 1437 } end
+				s.Core.openQuestInPanel(1003)
+				s.Core.getQuestFocusMeta = meta
+			end },
+		}
+		InCombatLockdown = function() return true end
+		for _, way in ipairs(ways) do
+			old.set(WorldMapFrame, 1429)
+			runTimers(10)
+			local before, said = switches, told()
+			way[2]()
+			if toc == 16001 then
+				expect(switches == before and activeMapID == 1429 and told() == said + 1,
+					name .. ": in combat " .. way[1] .. " leaves the map as it is and says why")
+			else
+				expect(switches == before + 1 and activeMapID == 1437 and told() == said,
+					name .. ": in combat " .. way[1] .. " still switches the open map")
+			end
+		end
+		old.set(WorldMapFrame, 1437)
+		local said = told()
+		ways[1][2]()
+		expect(told() == said, name .. ": in combat a click on the map already shown says nothing")
+
+		-- The map is closed: the click on the minimap button opens nothing, and the first click after combat opens both
+		WorldMapFrame:Hide()
+		runTimers()
+		said = told()
+		s.UI.openMenu("explore")
+		runTimers()
+		expect(toggles == 0 and not WorldMapFrame:IsShown() and not menu:IsShown() and told() == said + 1,
+			name .. ": in combat a click on the minimap button opens no panel under the closed map and says why")
+		InCombatLockdown = old.combat
+		s.UI.openMenu("explore")
+		runTimers()
+		expect(toggles == 1 and WorldMapFrame:IsShown() and menu:IsShown(), name .. ": after combat the first click opens map and panel")
+
+		s.Core.clearWaypoint(true)
+		WorldMapFrame.SetMapID, ToggleWorldMap, GetBuildInfo = old.set, old.toggle, old.build
+		WorldMapFrame:SetMapID(1429)
+		runTimers()
+	end
+end)();
+
+-- A capital is a discovery on its zone's map, while the player inside it is on the city's own map: the target is cleared,
+-- or the tour goes on. A change of subzone looks at the map once, and only at the player's own while nothing is new.
+(function()
+	for _, toc in ipairs({ 16001, 11509 }) do
+		local name = toc == 11509 and "Classic Era" or "WoW Forever"
+		local old = { build = GetBuildInfo, map = playerMapID, x = playerX, y = playerY, outer = playerOuterPos,
+			explored = exploredState[1412], textures = C_MapExplorationInfo.GetExploredMapTextures, arrow = blizzWaypoint }
+		GetBuildInfo = function() return toc == 11509 and "1.15.9" or "1.60.1", "1", "", toc end
+		WorldMapFrame:Hide()
+		blizzWaypoint = nil
+		exploredState[1412] = {}
+		local s = newSession({ lang = "tr" })
+		local function thunderBluff()
+			for _, p in ipairs(s.Core.getZoneAnalysis(1412).unexplored) do if p.areaID == 1638 then return p end end
+		end
+		local city = thunderBluff()
+		local found = { { textureWidth = city.w, textureHeight = city.h, offsetX = city.x, offsetY = city.y } }
+		local nearest, nearestDist = nil, math.huge
+		for _, p in ipairs(s.Core.getZoneAnalysis(1412).unexplored) do
+			local d = math.sqrt(((p.nx - city.nx) * 1.5) ^ 2 + (p.ny - city.ny) ^ 2)
+			if p ~= city and d < nearestDist then nearest, nearestDist = p, d end
+		end
+		-- enter: what the game tells on the way into the city. outer: the player's place on the zone's map, if it gives one
+		local function walkIn(autoNext, event, outer)
+			exploredState[1412], playerOuterPos = {}, nil
+			playerMapID, playerX, playerY = 1412, 0.5, 0.9
+			fire("ZONE_CHANGED_NEW_AREA")
+			s.db.autoNextWaypoint = autoNext
+			s.Core.setWaypoint(1412, city.nx, city.ny, city.areaName, city.key, true)
+			runTimers()
+			playerMapID, playerX, playerY, playerOuterPos = 1456, 0.5, 0.5, outer
+			exploredState[1412] = found
+			fire(event)
+			runTimers()
+		end
+		walkIn(true, "MAP_EXPLORATION_UPDATED", { [1412] = { city.nx, city.ny } })
+		expect(s.activeTarget and s.activeTarget.overlayKey == nearest.key, name .. ": the tour goes on from a capital reached on foot")
+		walkIn(true, "MAP_EXPLORATION_UPDATED", nil)
+		expect(s.activeTarget and s.activeTarget.overlayKey == nearest.key,
+			name .. ": also when the game gives no place of the player on the zone's map")
+		walkIn(true, "ZONE_CHANGED", nil)
+		expect(s.activeTarget and s.activeTarget.overlayKey == nearest.key, name .. ": a change of subzone inside the city is enough")
+		walkIn(false, "MAP_EXPLORATION_UPDATED", nil)
+		expect(s.activeTarget == nil, name .. ": without the tour a capital reached on foot clears the target")
+		-- The arrow's own check of the last yards comes first
+		walkIn(true, "SKILL_LINES_CHANGED", { [1412] = { city.nx, city.ny } })
+		s.Core.clearExploreCache()
+		s.activeTarget.startedNear = false
+		expect(s.Core.checkWaypointArrival(1456, 0.5, 0.5) and s.activeTarget and s.activeTarget.overlayKey == nearest.key,
+			name .. ": the tour also goes on when the arrow's arrival check sees the discovery first")
+		s.Core.clearWaypoint(true)
+		-- A place already discovered (its green pin) is a plain target: it stays until the player is there
+		exploredState[1412], playerOuterPos = found, nil
+		s.Core.clearExploreCache()
+		for _, at in ipairs({ 1429, 1412 }) do
+			playerMapID, playerX, playerY = at, 0.5, 0.95
+			s.Core.setWaypoint(1412, city.nx, city.ny, city.areaName, city.key, true)
+			fire("ZONE_CHANGED")
+			fire("MAP_EXPLORATION_UPDATED")
+			runTimers()
+			expect(s.activeTarget and s.activeTarget.overlayKey == city.key,
+				name .. ": a place discovered before stays the target, from " .. (at == 1412 and "its own zone" or "another zone"))
+		end
+		s.Core.clearWaypoint(true)
+
+		-- Subzones, with the map closed
+		playerMapID, playerX, playerY, playerOuterPos = 1412, 0.5, 0.5, nil
+		fire("ZONE_CHANGED_NEW_AREA")
+		runTimers()
+		local reads, refreshes = {}, 0
+		local refresh = s.UI.scheduleRefresh
+		s.UI.scheduleRefresh = function(...) refreshes = refreshes + 1; return refresh(...) end
+		s.Core.getWorldSummary()
+		C_MapExplorationInfo.GetExploredMapTextures = function(id) reads[#reads + 1] = id; return old.textures(id) end
+		fire("ZONE_CHANGED")
+		fire("ZONE_CHANGED")
+		runTimers()
+		expect(#reads == 1 and reads[1] == 1412 and refreshes == 1, name .. ": a row of subzone changes reads one map, once (" .. #reads .. ")")
+		s.Core.getWorldSummary()
+		expect(#reads == 1, name .. ": and keeps the counts of every other zone")
+		exploredState[1412] = { found[1], { textureWidth = nearest.w, textureHeight = nearest.h, offsetX = nearest.x, offsetY = nearest.y } }
+		fire("ZONE_CHANGED")
+		runTimers()
+		reads = {}
+		s.Core.getWorldSummary()
+		expect(#reads > 20 and s.Core.getZoneAnalysis(1412).explored == 2, name .. ": a discovery has every zone counted anew")
+
+		s.UI.scheduleRefresh = refresh
+		C_MapExplorationInfo.GetExploredMapTextures = old.textures
+		GetBuildInfo, playerOuterPos, exploredState[1412], blizzWaypoint = old.build, old.outer, old.explored, old.arrow
+		playerMapID, playerX, playerY = old.map, old.x, old.y
+		runTimers()
+	end
+end)();
+
+-- The first way to a target is planned over several frames, the reading of the road network with it; the arrow points
+-- straight meanwhile. A target cleared or changed during that time never gets the old way.
+(function()
+	for _, toc in ipairs({ 16001, 11509 }) do
+		local name = toc == 11509 and "Classic Era" or "WoW Forever"
+		local old = {
+			build = GetBuildInfo, world = C_Map.GetWorldPosFromMapPos, mapPos = C_Map.GetMapPosFromWorldPos, pin = blizzWaypoint,
+			vector = CreateVector2D, taxi = C_TaxiMap, map = playerMapID, x = playerX, y = playerY, byte = string.byte,
+			faction = UnitFactionGroup, guid = UnitGUID, name = UnitName, realm = GetRealmName,
+		}
+		GetBuildInfo = function() return toc == 11509 and "1.15.9" or "1.60.1", "1", "", toc end
+		CreateVector2D = function(x, y) return { x = x, y = y } end
+		UnitFactionGroup = function() return "Horde", "Horde" end
+		UnitGUID = function() return "Player-1-0000000" .. toc end
+		UnitName, GetRealmName = function() return "Tester" end, function() return "Sim" end
+		blizzWaypoint = nil
+		WorldMapFrame:Hide()
+		-- Each map: continent, then its north, west, south and east edge in world yards
+		local maps = {
+			[1414] = { 1, 12799.9, 17066.6, -11733.3, -19733.2 },
+			[1440] = { 1, 4672.9, 1700.0, 829.2, -4066.7 }, [1448] = { 1, 7133.3, 1641.7, 3300.0, -4108.3 },
+		}
+		C_Map.GetWorldPosFromMapPos = function(mapID, pos)
+			local m = maps[mapID]
+			if not m then return nil end
+			return m[1], CreateVector2D(m[2] - pos.y * (m[2] - m[4]), m[3] - pos.x * (m[3] - m[5]))
+		end
+		C_Map.GetMapPosFromWorldPos = function(c, pos, mapID)
+			local m = maps[mapID]
+			if not m or m[1] ~= c then return nil end
+			return mapID, CreateVector2D((m[3] - pos.y) / (m[3] - m[5]), (m[2] - pos.x) / (m[2] - m[4]))
+		end
+		local function spot(mapID, x, y)
+			local m = maps[mapID]
+			return (m[3] - y) / (m[3] - m[5]), (m[2] - x) / (m[2] - m[4])
+		end
+		local function node(id, label, wx, wy)
+			local x, y = spot(1414, wx, wy)
+			return { nodeID = id, name = label, faction = 1, position = { x = x, y = y } }
+		end
+		local nodes = { node(61, "Splintertree Post, Ashenvale", 2305, -2520), node(48, "Bloodvenom Post, Felwood", 5064, -337) }
+		C_TaxiMap = {
+			GetTaxiNodesForMap = function(mapID) return mapID == 1414 and nodes or {} end,
+			GetAllTaxiNodes = function(mapID)
+				return mapID == 1414 and { { nodeID = 61, name = "a", state = 0 }, { nodeID = 48, name = "b", state = 1 } } or {}
+			end,
+		}
+		local read = 0 -- numbers read from the packed network
+		string.byte = function(...) read = read + 1; return old.byte(...) end
+		local s = newSession({ lang = "tr" })
+		string.byte = old.byte
+		fire("TAXIMAP_OPENED")
+		runTimers()
+		local T = s.Travel
+		playerMapID = 1440
+		playerX, playerY = spot(1440, 2350, -2450)
+		local felwood = { spot(1448, 6204, -1951) }
+		local ashenvale = { spot(1440, 3400, 200) }
+		local hud = NavigatorForeverTrackerHUD
+		-- Frames until the way to the active target is there; the most numbers read in one of them
+		local function framesToWay()
+			local n, peak = 0, 0
+			while not T.getLegs(s.activeTarget) and n < 200 do
+				local before = read
+				runTimers(1)
+				peak, n = math.max(peak, read - before), n + 1
+			end
+			return n, peak
+		end
+		local function told(text)
+			local n = 0
+			for _, m in ipairs(chatLog) do if m:find(text, 1, true) then n = n + 1 end end
+			return n
+		end
+
+		read, chatLog = 0, {}
+		s.Core.setWaypoint(1448, felwood[1], felwood[2], "Felwood", nil, true)
+		hud._OnUpdate(hud, 0.1)
+		local first = read
+		expect(T.getLegs(s.activeTarget) == nil and T.roadHeading(s.activeTarget, 0) == nil and hud:IsShown()
+			and (hud._sub._text or ""):find("k?m") ~= nil and told("Yol tarifi") == 0,
+			name .. ": a new target has a straight arrow at once, and its way later")
+		local n, peak = framesToWay()
+		expect(n >= 6 and n < 60 and math.max(first, peak) < read / 3 and told("Yol tarifi") == 1,
+			name .. ": reading the roads and the first plan take several frames (" .. n .. ", at most " .. math.max(first, peak) .. " of " .. read .. " numbers in one)")
+		local advice = T.getAdvice(s.activeTarget)
+		expect(advice and advice.legs == T.getLegs(s.activeTarget) and advice.legs[2].mode == "fly" and #advice.legs[3].path > 2,
+			name .. ": and then the whole way is there, its roads with it")
+		-- With every flight master closed the advice is to walk to the zone, and the line under the yards is written once
+		local rec = s.db.travel[UnitGUID()]
+		local open = rec.taxi
+		rec.taxi = {}
+		playerX, playerY = spot(1440, 1900, -2450)
+		T.invalidate()
+		T.getAdvice(s.activeTarget)
+		runTimers(50)
+		local lines, write = {}, hud._detail.SetText
+		hud._detail.SetText = function(self, text) lines[#lines + 1] = text; write(self, text) end
+		hud._OnUpdate(hud, 0.1)
+		hud._detail.SetText = write
+		expect(#lines == 1 and lines[1]:find("Bölgeye git", 1, true) ~= nil, name .. ": the compass writes the advice's line once (" .. #lines .. ")")
+		rec.taxi = open
+		playerX, playerY = spot(1440, 2350, -2450)
+		T.invalidate()
+		T.getAdvice(s.activeTarget)
+		runTimers(50)
+
+		-- Planned anew every few seconds: the last way stays until the new one is ready
+		local gap, moved = false, false
+		for i = 1, 5 do
+			playerX, playerY = spot(1440, 2350 + 60 * i, -2450)
+			T.invalidate()
+			for _ = 1, 10 do
+				gap = gap or T.getAdvice(s.activeTarget) == nil or T.getLegs(s.activeTarget) == nil
+				runTimers(1)
+			end
+			moved = math.abs(T.getLegs(s.activeTarget)[1].from.x - (2350 + 60 * i)) < 1
+		end
+		expect(not gap and moved, name .. ": while the same target's way is planned anew the last one stays")
+
+		playerX, playerY = spot(1440, 3000, -1000)
+		s.Core.setWaypoint(1440, ashenvale[1], ashenvale[2], "Ashenvale", nil, true)
+		n, peak = framesToWay()
+		expect(n >= 1 and peak < 5000, name .. ": with the roads read, the searches for another target are spread as well (" .. n .. ")")
+		playerX, playerY = spot(1440, 2350, -2450)
+
+		-- Another target while the first is planned: only the second one's way arrives
+		s = newSession({ lang = "tr" })
+		T = s.Travel
+		fire("TAXIMAP_OPENED")
+		runTimers()
+		chatLog = {}
+		s.Core.setWaypoint(1448, felwood[1], felwood[2], "Felwood", nil, true)
+		T.getAdvice(s.activeTarget)
+		runTimers(2)
+		s.Core.setWaypoint(1440, ashenvale[1], ashenvale[2], "Ashenvale", nil, true)
+		expect(T.getLegs(s.activeTarget) == nil, name .. ": a target changed during planning starts with no way")
+		runTimers(100)
+		local legs = T.getLegs(s.activeTarget)
+		expect(legs and math.abs(legs[#legs].to.x - 3400) < 1 and told("Bloodvenom") == 0,
+			name .. ": the way of the target before never arrives")
+
+		-- Cleared while it is planned: nothing arrives, and the same target set again is planned anew
+		s = newSession({ lang = "tr" })
+		T = s.Travel
+		fire("TAXIMAP_OPENED")
+		runTimers()
+		chatLog = {}
+		s.Core.setWaypoint(1448, felwood[1], felwood[2], "Felwood", nil, true)
+		T.getAdvice(s.activeTarget)
+		runTimers(2)
+		s.Core.clearWaypoint(true)
+		runTimers(100)
+		expect(told("Yol tarifi") == 0 and s.activeTarget == nil, name .. ": a target cleared during planning gets no route in chat")
+		s.Core.setWaypoint(1448, felwood[1], felwood[2], "Felwood", nil, true)
+		T.getAdvice(s.activeTarget)
+		runTimers(100)
+		expect(told("Yol tarifi") == 1 and T.getLegs(s.activeTarget) ~= nil, name .. ": set again at once, it is planned from the start")
+
+		s.Core.clearWaypoint(true)
+		runTimers()
+		GetBuildInfo, CreateVector2D, C_TaxiMap, UnitFactionGroup, UnitGUID = old.build, old.vector, old.taxi, old.faction, old.guid
+		C_Map.GetWorldPosFromMapPos, C_Map.GetMapPosFromWorldPos, blizzWaypoint = old.world, old.mapPos, old.pin
+		UnitName, GetRealmName = old.name, old.realm
+		playerMapID, playerX, playerY = old.map, old.x, old.y
+		runTimers()
+	end
+end)();
+
+-- Work that is repeated many times a second is done only when there is something new: the minimap's pins and way, the
+-- compass's texts, the reading of the quest log. The pictures of the arrow styles wait for Settings.
+(function()
+	for _, toc in ipairs({ 16001, 11509 }) do
+		local name = toc == 11509 and "Classic Era" or "WoW Forever"
+		local old = { build = GetBuildInfo, map = playerMapID, x = playerX, y = playerY, pin = blizzWaypoint,
+			explored = exploredState[1429], info = C_QuestLog.GetInfo, number = C_QuestLog.GetNumQuestLogEntries }
+		GetBuildInfo = function() return toc == 11509 and "1.15.9" or "1.60.1", "1", "", toc end
+		blizzWaypoint = nil
+		exploredState[1429] = {}
+		playerMapID, playerX, playerY = 1429, 0.42, 0.65
+		WorldMapFrame:Hide()
+		local s = newSession({ lang = "tr" })
+		local function counted(object, key) -- counts the calls of a method and lets them through
+			local fn, calls = object[key], { n = 0 }
+			object[key] = function(...) calls.n = calls.n + 1; return fn(...) end
+			return calls
+		end
+
+		-- The minimap, with no target: the player's place is read once a tick, and a pin that stays is not styled again
+		local near = {}
+		for _, p in ipairs(s.Core.getZoneAnalysis(1429).unexplored) do near[#near + 1] = p end
+		table.sort(near, function(a, b) return (a.nx - playerX) ^ 2 + (a.ny - playerY) ^ 2 < (b.nx - playerX) ^ 2 + (b.ny - playerY) ^ 2 end)
+		playerX, playerY = near[1].nx + 0.005, near[1].ny
+		local overlay = NavigatorForeverMinimapOverlay
+		local function ticks(n) for _ = 1, n do overlay._OnUpdate(overlay, 0.06) end end
+		ticks(1)
+		local pin
+		for _, ch in ipairs(overlay._children) do if ch:IsShown() and ch._entry and ch._entry.data == near[1] then pin = ch end end
+		expect(pin and not pin._glow:IsShown(), name .. ": the discovery beside the player is on the minimap")
+		local places, styled = counted(s.Core, "getPlayerMapAndPos"), counted(pin._plain, "SetTexture")
+		ticks(20)
+		expect(places.n == 20, name .. ": without a target the minimap reads the player's place once a tick (" .. places.n .. " in 20)")
+		expect(styled.n == 0 and pin:IsShown(), name .. ": a minimap pin is not styled again while nothing changes (" .. styled.n .. " in 20)")
+		s.Core.setWaypoint(1429, near[1].nx, near[1].ny, near[1].areaName, near[1].key, true)
+		ticks(1)
+		expect(pin._glow:IsShown(), name .. ": it lights up at once as the target")
+		s.Core.clearWaypoint(true)
+		ticks(1)
+		expect(not pin._glow:IsShown(), name .. ": and goes dark with it")
+		s.db.discoveryIcon = "spyglass"
+		ticks(1)
+		expect(pin._plain._tex == s.DISCOVERY_ICONS.spyglass.tex, name .. ": another discovery icon shows on it at once")
+
+		-- The compass: the arrow turns at every tick, the texts are written about five times a second
+		local hud = NavigatorForeverTrackerHUD
+		playerX, playerY = 0.42, 0.65
+		s.Core.setWaypoint(1429, 0.80, 0.30, "Uzak", nil, true)
+		hud._OnUpdate(hud, 0.04)
+		local turned, title, sub = counted(hud._arrow, "SetTexCoord"), counted(hud._title, "SetText"), counted(hud._sub, "SetText")
+		local facing = GetPlayerFacing
+		local angles, seen = 0, {}
+		for i = 1, 100 do
+			GetPlayerFacing = function() return i * 0.06 end
+			hud._OnUpdate(hud, 0.04)
+			local at = table.concat(hud._arrow._tc, ",")
+			if not seen[at] then seen[at], angles = true, angles + 1 end
+		end
+		GetPlayerFacing = facing
+		expect(turned.n == 100 and angles > 20, name .. ": the arrow turns at every tick (" .. angles .. " angles)")
+		expect(title.n >= 16 and title.n <= 22 and sub.n == title.n,
+			name .. ": in four seconds the texts are written about 20 times, each once (" .. title.n .. ")")
+		hud._OnUpdate(hud, 0.04)
+		hud._OnUpdate(hud, 0.04)
+		s.Core.setWaypoint(1429, 0.10, 0.10, "Yeni", nil, true)
+		hud._OnUpdate(hud, 0.04)
+		expect(hud._title._text == "Yeni", name .. ": a new target's name is there at the next tick")
+		hud:Hide()
+		hud._title._text = ""
+		hud:Show()
+		hud._OnUpdate(hud, 0.04)
+		expect(hud._title._text == "Yeni", name .. ": and so are all texts when the compass comes back after combat")
+		s.Core.clearWaypoint(true)
+
+		-- The quest log is read once for a burst of events
+		C_QuestLog.GetNumQuestLogEntries = function() return 3, 3 end
+		local log, reads = { 1003, 1008, 1102 }, 0
+		C_QuestLog.GetInfo = function(i)
+			reads = reads + 1
+			return { questID = log[i], title = "Quest " .. i, level = 7, isHeader = false }
+		end
+		fire("QUEST_LOG_UPDATE")
+		runTimers()
+		local once = reads
+		reads = 0
+		for _ = 1, 10 do fire("QUEST_LOG_UPDATE") end
+		runTimers()
+		expect(once >= 3 and reads == once, name .. ": ten quest log events in a frame read the log once (" .. reads .. " lines)")
+		s.Core.getZoneQuestCounts(1429)
+		log[3] = 1010
+		fire("QUEST_LOG_UPDATE")
+		runTimers()
+		local _, kept = s.Core.peekZoneQuestCounts(1429)
+		expect(not kept, name .. ": and a changed log still has the zone's quests counted anew")
+
+		-- The pictures of the arrow styles
+		s.UI.openMenu("explore")
+		local menu = NavigatorForeverMenuFrame
+		local function pictures()
+			local n = 0
+			for _, b in ipairs(menu._settingsHolder._arrowBtns) do
+				local st = s.ARROW_STYLES[b._arrowKey]
+				if st.is3d and b._preview._tex == st.body then n = n + 1 end
+				if st.is3d and b._previewCore._tex == st.core then n = n + 1 end
+			end
+			return n
+		end
+		expect(menu:IsShown() and pictures() == 0, name .. ": opening the panel loads no picture of an arrow style (" .. pictures() .. ")")
+		s.UI.openMenu("settings")
+		expect(menu._settingsHolder:IsShown() and pictures() == 16, name .. ": opening Settings shows all 16")
+
+		C_QuestLog.GetInfo, C_QuestLog.GetNumQuestLogEntries = old.info, old.number
+		WorldMapFrame:Hide()
+		GetBuildInfo, blizzWaypoint, exploredState[1429] = old.build, old.pin, old.explored
+		playerMapID, playerX, playerY = old.map, old.x, old.y
+		runTimers()
+	end
+end)();
+
+-- Dungeon quests on the log: where the arrow leads, and that none is counted twice
+(function()
+	local Q, DB, Z = C_QuestLog, mockQuestieMods.QuestieDB, mockQuestieMods.ZoneDB
+	local old = { build = GetBuildInfo, done = IsQuestComplete, map = C_Map.GetMapInfo, info = Q.GetInfo, num = Q.GetNumQuestLogEntries,
+		on = Q.IsOnQuest, complete = Q.IsComplete, next = Q.GetNextWaypoint, objectives = Q.GetQuestObjectives, query = DB.QueryQuestSingle,
+		area = Z.GetAreaIdByUiMapId, ui = Z.GetUiMapIdByAreaId, zone = mockQuestieMods.QuestieJourney.zoneMap[16] }
+	local names = { [1414] = { "Kalimdor", 947 }, [1427] = { "Searing Gorge", 1415 }, [1428] = { "Burning Steppes", 1415 }, [1447] = { "Azshara", 1414 } }
+	local areas = { [16] = 1447, [46] = 1428, [51] = 1427 }
+	-- Questie names Searing Gorge first for everything inside Blackrock Mountain
+	mockQuestieDungeons[1583] = { "Blackrock Spire", {}, 51, { { 51, 34.8, 85.3 }, { 46, 29.4, 38.3 } } }
+	mockQuestieDungeons[1584] = { "Blackrock Depths", {}, 51, { { 51, 34.8, 85.3 }, { 46, 29.4, 38.3 } } }
+	local log = {
+		{ title = "The Deadmines", id = 2040, name = "Underground Assault", level = 20, zone = 1581, finished = true, to = 823 },
+		{ title = "The Deadmines", id = 373, name = "The Unsent Letter", level = 22, zone = 1581, to = 823 },
+		{ title = "Blackrock Spire", id = 5001, name = "Bijou's Belongings", level = 59, zone = 1583, objective = "Bijou's Belongings: 0/1" },
+		{ title = "Blackrock Depths", id = 4081, name = "KILL ON SIGHT", level = 52, zone = 1584, objective = "Anvilrage Guardsman slain: 0/15" },
+		-- WoW Forever's own dungeon, which Questie files under the zone around it
+		{ title = "Blackmaw Hold", id = 89001, name = "Get to the Roots of It", level = 55, zone = 16, objective = "Root: 0/1" },
+		{ title = "Azshara", id = 3504, name = "Betrayed", level = 53, zone = 16, objective = "Letter: 0/1" },
+	}
+	local quests, entries = {}, {}
+	for _, q in ipairs(log) do
+		quests[q.id] = q
+		entries[#entries + 1] = { isHeader = true, title = q.title }
+		entries[#entries + 1] = { isHeader = false, questID = q.id, title = q.name, level = q.level }
+	end
+	for _, build in ipairs({ { "1.60.1", 16001 }, { "1.15.9", 11509 } }) do
+		GetBuildInfo = function() return build[1], "1", "", build[2] end
+		local s = newSession({ lang = "en" })
+		local era = s.isClassicEra
+		local name = era and "Classic Era" or "WoW Forever"
+		C_Map.GetMapInfo = function(mid)
+			if names[mid] then return { mapID = mid, name = names[mid][1], parentMapID = names[mid][2] } end
+			return old.map(mid)
+		end
+		Z.GetUiMapIdByAreaId = function(self, area) return areas[area] or old.ui(self, area) end
+		Z.GetAreaIdByUiMapId = function(self, mid)
+			for area, ui in pairs(areas) do if ui == mid then return area end end
+			return old.area(self, mid)
+		end
+		DB.QueryQuestSingle = function(id, field)
+			local q = quests[id]
+			if not q then return old.query(id, field) end
+			if field == "zoneOrSort" then return q.zone end
+			if field == "name" then return q.name end
+			if field == "finishedBy" then return q.to and { { q.to } } or nil end
+			return nil
+		end
+		mockQuestieMods.QuestieJourney.zoneMap[16] = { [89001] = true, [3504] = true }
+		DB.QuestPointers[89001], DB.QuestPointers[3504] = 1, 1
+		Q.GetNumQuestLogEntries = function() return #entries end
+		Q.GetInfo = function(i) return entries[i] end
+		Q.IsOnQuest = function(id) return quests[id] ~= nil end
+		Q.GetNextWaypoint = nil
+		Q.GetQuestObjectives = function(id)
+			local text = quests[id] and quests[id].objective
+			return text and { { text = text, finished = false, numFulfilled = 0, numRequired = 1 } } or {}
+		end
+		-- Classic Era has only the old global
+		local function finished(id) return quests[id] ~= nil and quests[id].finished == true end
+		if era then Q.IsComplete, IsQuestComplete = nil, finished else Q.IsComplete, IsQuestComplete = finished, nil end
+		s.Core.clearQuestCache(true)
+
+		local npc = s.Core.resolveQuestFinishLocation(2040)
+		local function target(id)
+			local t = s.Core.resolveActiveQuestNavTarget(id)
+			return t and t.mapID or 0, t and t.nx or 0, t and t.ny or 0
+		end
+		local m, x, y = target(2040)
+		expect(npc and m == npc.mapID and x == npc.nx and y == npc.ny,
+			name .. ": a finished dungeon quest leads to the one who takes it, not to the dungeon")
+		m, x, y = target(373)
+		expect(npc and m == npc.mapID and x == npc.nx and y == npc.ny,
+			name .. ": so does a dungeon quest with nothing to do but to deliver")
+		m, x, y = target(5001)
+		expect(m == 1427 and math.abs(x - 0.348) < 0.001 and math.abs(y - 0.853) < 0.001,
+			name .. ": the entrance of Blackrock Spire is in the right place of its map (" .. m .. " " .. x .. " " .. y .. ")")
+		m, x, y = target(4081)
+		expect(m == 1427 and math.abs(x - 0.348) < 0.001 and math.abs(y - 0.853) < 0.001,
+			name .. ": and so is that of Blackrock Depths")
+
+		-- Classic Era has no Blackmaw Hold: both are the zone's there
+		local counts, summary, groups = s.Core.getZoneQuestCounts(1447), s.Core.getZoneQuestSummary(1447), s.Core.getActiveDungeonGroups(1414)
+		local zones = era and 2 or 1
+		expect(counts and counts.logActive == 2 and counts.zoneLogActive == zones,
+			name .. ": a quest under a dungeon's header is not counted for the zone again")
+		expect(summary and summary.logActive == 2 and summary.zoneLogActive == zones, name .. ": nor in the zone's full list")
+		expect(#groups == 2 - zones and (era or groups[1].name == "Blackmaw Hold" and #groups[1].quests == 1 and groups[1].entranceMapID == 1447),
+			name .. ": it stands under the dungeon's header")
+	end
+	GetBuildInfo, IsQuestComplete, C_Map.GetMapInfo = old.build, old.done, old.map
+	Q.GetInfo, Q.GetNumQuestLogEntries, Q.IsOnQuest, Q.IsComplete = old.info, old.num, old.on, old.complete
+	Q.GetNextWaypoint, Q.GetQuestObjectives = old.next, old.objectives
+	DB.QueryQuestSingle, Z.GetAreaIdByUiMapId, Z.GetUiMapIdByAreaId = old.query, old.area, old.ui
+	mockQuestieMods.QuestieJourney.zoneMap[16] = old.zone
+	DB.QuestPointers[89001], DB.QuestPointers[3504] = nil, nil
+	mockQuestieDungeons[1583], mockQuestieDungeons[1584] = nil, nil
+end)();
+
+-- The tour goes on while the compass is the one that sees the arrival: it stays and shows the next target
+(function()
+	local old = { build = GetBuildInfo, map = playerMapID, x = playerX, y = playerY, explored = exploredState[1412] }
+	WorldMapFrame:Hide()
+	for _, build in ipairs({ { "1.60.1", 16001 }, { "1.15.9", 11509 } }) do
+		GetBuildInfo = function() return build[1], "1", "", build[2] end
+		exploredState[1412] = {}
+		playerMapID, playerX, playerY = 1412, 0.5, 0.9
+		local s = newSession({ lang = "en", showMinimapPins = false, autoNextWaypoint = true })
+		local place = s.Core.getZoneAnalysis(1412).unexplored[1]
+		s.Core.setWaypoint(1412, place.nx, place.ny, place.areaName, place.key, true)
+		runTimers()
+		local hud = NavigatorForeverTrackerHUD
+		playerX, playerY = place.nx, place.ny
+		exploredState[1412] = { { textureWidth = place.w, textureHeight = place.h, offsetX = place.x, offsetY = place.y } }
+		s.Core.clearExploreCache()
+		hud._OnUpdate(hud, 0.1)
+		expect(s.activeTarget and s.activeTarget.overlayKey ~= place.key and hud:IsShown(),
+			(s.isClassicEra and "Classic Era" or "WoW Forever") .. ": the compass stays when the tour goes on to the next place")
+		s.Core.clearWaypoint(true)
+	end
+	GetBuildInfo, playerMapID, playerX, playerY, exploredState[1412] = old.build, old.map, old.x, old.y, old.explored
 end)()
 
 print("SIM DONE")

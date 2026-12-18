@@ -21,6 +21,9 @@ local PerfCache = {
 	worldSummaryForever = nil,
 	questCounts = {},
 	activeByZone = nil,
+	activeDungeons = nil,
+	activeDungeonGroups = {},
+	activeDungeonIds = nil,
 	focusMeta = {},
 	otherFaction = {},
 	entranceDungeons = {},
@@ -563,6 +566,11 @@ function Core.clearQuestCache(resetSpecialIndex, keepCounts)
 		PerfCache.focusMeta[k] = nil
 	end
 	PerfCache.activeByZone = nil
+	PerfCache.activeDungeons = nil
+	PerfCache.activeDungeonIds = nil
+	for k in pairs(PerfCache.activeDungeonGroups) do
+		PerfCache.activeDungeonGroups[k] = nil
+	end
 	if not keepCounts then
 		for k in pairs(PerfCache.questCounts) do
 			PerfCache.questCounts[k] = nil
@@ -726,6 +734,12 @@ end
 
 -- Lightweight zone quest counts ONLY (completed/total/remaining/percent) — skips all name, chain, XP, money,
 -- reputation, and elite/raid DB unpacks so continent maps & zone-bar hovers run ~10-15x faster with zero freeze!
+-- A quest on the log that stands under a dungeon's own header on the continent maps. Questie may file it under the zone.
+local function hasDungeonHeader(qid)
+	if not PerfCache.activeDungeonIds then Core.getActiveQuestsByZone() end
+	return (PerfCache.activeDungeonIds and PerfCache.activeDungeonIds[qid]) == true
+end
+
 function Core.getZoneQuestCounts(mapID)
 	if not mapID then return nil end
 	local cached, hit = Core.peekZoneQuestCounts(mapID)
@@ -742,7 +756,8 @@ function Core.getZoneQuestCounts(mapID)
 
 	local groups = {}
 	local zoneQuests = m.Journey.zoneMap[areaId]
-	if type(zoneQuests) == "table" then groups[1] = zoneQuests end
+	local hasZoneGroup = type(zoneQuests) == "table"
+	if hasZoneGroup then groups[1] = zoneQuests end
 	for _, dg in ipairs(getEntranceDungeons(m, areaId)) do
 		for _, dAreaId in ipairs(dg.areaIds) do
 			local dq = m.Journey.zoneMap[dAreaId]
@@ -762,9 +777,10 @@ function Core.getZoneQuestCounts(mapID)
 	local myFaction = UnitFactionGroup and UnitFactionGroup("player")
 	if ns.isSecret(myFaction) then myFaction = nil end
 
-	local completed, available, active, locked, logActive, logComplete = 0, 0, 0, 0, 0, 0
+	local completed, available, active, locked, logActive, logComplete, zoneLogActive, zoneLogComplete = 0, 0, 0, 0, 0, 0, 0, 0
 	local seen = {}
 	for gi = 1, #groups do
+		local isOutdoorGroup = hasZoneGroup and gi == 1
 		for qid in pairs(groups[gi]) do
 			local qidNum = tonumber(qid)
 			if qidNum and not seen[qidNum] and (not pointers or pointers[qidNum]) then
@@ -783,8 +799,13 @@ function Core.getZoneQuestCounts(mapID)
 					elseif onLog then
 						active = active + 1
 						logActive = logActive + 1
-						if Core.isQuestComplete(qidNum) then
+						local doneNow = Core.isQuestComplete(qidNum)
+						if doneNow then
 							logComplete = logComplete + 1
+						end
+						if isOutdoorGroup and not hasDungeonHeader(qidNum) then
+							zoneLogActive = zoneLogActive + 1
+							if doneNow then zoneLogComplete = zoneLogComplete + 1 end
 						end
 					else
 						local okV, _, _, state = pcall(QDB.IsDoableVerbose, qidNum, false, true, false)
@@ -822,6 +843,8 @@ function Core.getZoneQuestCounts(mapID)
 		active = active,
 		logActive = logActive,
 		logComplete = logComplete,
+		zoneLogActive = zoneLogActive,
+		zoneLogComplete = zoneLogComplete,
 		locked = locked,
 		remaining = available + active + locked,
 		total = total,
@@ -1109,13 +1132,18 @@ function Core.getZoneQuestSummary(mapID)
 		return a.name < b.name
 	end)
 
-	local logActive, logComplete = 0, 0
+	local logActive, logComplete, zoneLogActive, zoneLogComplete = 0, 0, 0, 0
 	for i = 1, #missing do
 		local q = missing[i]
 		if q.status == "active" and isQuestOnLogAPI(q.id) then
 			logActive = logActive + 1
-			if Core.isQuestComplete(q.id) then
+			local doneNow = Core.isQuestComplete(q.id)
+			if doneNow then
 				logComplete = logComplete + 1
+			end
+			if q.crossZone or not (q.dungeon or hasDungeonHeader(q.id)) then
+				zoneLogActive = zoneLogActive + 1
+				if doneNow then zoneLogComplete = zoneLogComplete + 1 end
 			end
 		end
 	end
@@ -1128,6 +1156,8 @@ function Core.getZoneQuestSummary(mapID)
 		active = active,
 		logActive = logActive,
 		logComplete = logComplete,
+		zoneLogActive = zoneLogActive,
+		zoneLogComplete = zoneLogComplete,
 		locked = locked,
 		remaining = available + active + locked,
 		total = total,
@@ -1908,6 +1938,11 @@ function Core.getSpecialQuestGroups(mapID)
 		if cz then
 			contZones = {}
 			for i = 1, #cz do contZones[cz[i][1]] = true end
+			if mapID == 1414 then
+				contZones[1454] = true; contZones[1456] = true; contZones[1457] = true
+			elseif mapID == 1415 then
+				contZones[1453] = true; contZones[1455] = true; contZones[1458] = true
+			end
 		end
 	end
 
@@ -2069,9 +2104,42 @@ function Core.getSpecialQuestGroups(mapID)
 	return groups
 end
 
--- Fast cached index of the player's active Quest Log quests grouped by zone uiMapID (skips Special categories
--- like Crafting/Professions/Class that already have their own collapsible bars). Used by continent maps so zones
--- with active quests surface instantly at the top with counts, completion badges, and hover tooltips.
+local function normDungeonName(s)
+	if type(s) ~= "string" or s == "" or ns.isSecret(s) then return "" end
+	local low = s:lower():gsub("^the%s+", "")
+	return (low:gsub("[^%a%d]", ""))
+end
+
+local CAPITAL_CONTINENT = {
+	[1453] = 1415, [1455] = 1415, [1458] = 1415, -- Stormwind, Ironforge, Undercity -> Eastern Kingdoms
+	[1454] = 1414, [1456] = 1414, [1457] = 1414, -- Orgrimmar, Thunder Bluff, Darnassus -> Kalimdor
+}
+
+local function resolveContinentForMap(mid)
+	if not mid or mid <= 0 then return nil end
+	if CAPITAL_CONTINENT[mid] then return CAPITAL_CONTINENT[mid] end
+	for _, cid in ipairs({ 1414, 1415 }) do
+		local cz = Explore.getContinentZones(cid, ns.isForever)
+		if cz then
+			for i = 1, #cz do
+				if cz[i][1] == mid then return cid end
+			end
+		end
+	end
+	if C_Map and C_Map.GetMapInfo then
+		local okI, minfo = pcall(C_Map.GetMapInfo, mid)
+		if okI and type(minfo) == "table" and type(minfo.parentMapID) == "number" then
+			if minfo.parentMapID == 1414 or minfo.parentMapID == 1415 or minfo.parentMapID == 947 then
+				return minfo.parentMapID
+			end
+		end
+	end
+	return nil
+end
+
+-- Fast cached index of the player's active Quest Log quests grouped by zone uiMapID and by dungeon/raid
+-- (skips Special categories like Crafting/Professions/Class that already have their own collapsible bars).
+-- Used by continent maps so zones and individual dungeon headers surface instantly with zero heavy DB scans.
 function Core.getActiveQuestsByZone()
 	if PerfCache.activeByZone then return PerfCache.activeByZone end
 
@@ -2084,9 +2152,11 @@ function Core.getActiveQuestsByZone()
 		[1453] = true, [1454] = true, [1455] = true, [1456] = true, [1457] = true, [1458] = true,
 	}
 	local nameToZone = nil
+	local dungeonMetaByNorm = nil
 	local function ensureNameLookup()
-		if nameToZone then return nameToZone end
+		if nameToZone then return nameToZone, dungeonMetaByNorm end
 		nameToZone = {}
+		dungeonMetaByNorm = {}
 		local contIds = { 1414, 1415 }
 		for ci = 1, #contIds do
 			local cz = Explore.getContinentZones(contIds[ci], ns.isForever)
@@ -2107,27 +2177,74 @@ function Core.getActiveQuestsByZone()
 				nameToZone[nm:lower()] = { mapID = zid }
 			end
 		end
+		local function regDungeonAlias(alias, info)
+			if type(alias) ~= "string" or alias == "" then return end
+			local low = alias:lower()
+			if not nameToZone[low] then nameToZone[low] = info end
+			local nk = normDungeonName(alias)
+			if nk ~= "" and not dungeonMetaByNorm[nk] then dungeonMetaByNorm[nk] = info end
+		end
 		if type(ns.DUNGEONS) == "table" then
 			for mid, list in pairs(ns.DUNGEONS) do
 				if type(list) == "table" then
 					for di = 1, #list do
 						local e = list[di]
 						local dName = e and e[3]
-						if type(dName) == "string" and dName ~= "" then
-							local low = dName:lower()
-							if not nameToZone[low] then
-								nameToZone[low] = { mapID = mid, dungeon = dName }
-							end
-							local stripped = dName:gsub("%s*%b()", ""):lower()
-							if stripped ~= "" and not nameToZone[stripped] then
-								nameToZone[stripped] = { mapID = mid, dungeon = dName }
+						if type(dName) == "string" and dName ~= "" and (not e[7] or ns.isForever) then
+							local info = {
+								mapID = mid,
+								dungeon = dName,
+								isRaid = e[6] == true,
+								minLvl = e[4],
+								maxLvl = e[5],
+								nx = e[1],
+								ny = e[2],
+							}
+							regDungeonAlias(dName, info)
+							local stripped = dName:gsub("%s*%b()", "")
+							if stripped ~= "" then regDungeonAlias(stripped, info) end
+							for inner in dName:gmatch("%(([^%)]+)%)") do
+								regDungeonAlias(inner, info)
 							end
 						end
 					end
 				end
 			end
 		end
-		return nameToZone
+		-- Standard multi-wing instance aliases (Blackrock Mountain, Ahn'Qiraj, Sunken Temple, Stratholme)
+		local extraDungeons = {
+			{ "Blackrock Depths",        1427, 0.348, 0.853, 52, 60, false },
+			{ "Blackrock Spire",         1428, 0.294, 0.383, 55, 60, false },
+			{ "Lower Blackrock Spire",   1428, 0.294, 0.383, 55, 60, false },
+			{ "Upper Blackrock Spire",   1428, 0.294, 0.383, 58, 60, false },
+			{ "Molten Core",             1427, 0.348, 0.853, 60, 60, true  },
+			{ "Blackwing Lair",          1428, 0.294, 0.383, 60, 60, true  },
+			{ "Sunken Temple",           1435, 0.699, 0.536, 50, 56, false },
+			{ "Temple of Atal'Hakkar",   1435, 0.699, 0.536, 50, 56, false },
+			{ "The Temple of Atal'Hakkar", 1435, 0.699, 0.536, 50, 56, false },
+			{ "Stratholme",              1423, 0.308, 0.144, 58, 60, false },
+			{ "Ruins of Ahn'Qiraj",      1451, 0.286, 0.924, 60, 60, true  },
+			{ "Temple of Ahn'Qiraj",     1451, 0.286, 0.924, 60, 60, true  },
+			{ "Ahn'Qiraj",               1451, 0.286, 0.924, 60, 60, true  },
+			{ "Stormwind Stockade",      1453, 0.423, 0.590, 24, 32, false },
+		}
+		for ei = 1, #extraDungeons do
+			local ed = extraDungeons[ei]
+			local info = {
+				mapID = ed[2],
+				dungeon = ed[1],
+				isRaid = ed[7] == true,
+				minLvl = ed[5],
+				maxLvl = ed[6],
+				nx = ed[3],
+				ny = ed[4],
+			}
+			-- Multi-wing aliases intentionally take precedence over composite labels like "Blackrock Mountain (...)"
+			nameToZone[ed[1]:lower()] = info
+			local nk = normDungeonName(ed[1])
+			if nk ~= "" then dungeonMetaByNorm[nk] = info end
+		end
+		return nameToZone, dungeonMetaByNorm
 	end
 
 	local function rollupZoneMap(mid)
@@ -2153,10 +2270,10 @@ function Core.getActiveQuestsByZone()
 			if okZ and type(zs) == "number" then zoneOrSort = zs end
 		end
 		-- Skip Crafting / Camping / Profession / Class quests (shown in collapsible category bars)
-		if zoneOrSort and Special.CATS[zoneOrSort] then return nil, nil, true end
-		if (not zoneOrSort or zoneOrSort <= 0) and Special.matchHeaderName(curHeader) then return nil, nil, true end
+		if zoneOrSort and Special.CATS[zoneOrSort] then return nil, nil, true, nil end
+		if (not zoneOrSort or zoneOrSort <= 0) and Special.matchHeaderName(curHeader) then return nil, nil, true, nil end
 
-		local targetMapID, dungeonName = nil, nil
+		local targetMapID, dungeonName, dungeonMeta = nil, nil, nil
 		if ZDB and type(zoneOrSort) == "number" and zoneOrSort > 0 then
 			-- 1. Check if this quest belongs to a dungeon whose entrance is in an outdoor zone
 			if type(ZDB.GetDungeonLocation) == "function" then
@@ -2189,6 +2306,23 @@ function Core.getActiveQuestsByZone()
 					if not dungeonName and type(curHeader) == "string" and curHeader ~= "" then
 						dungeonName = curHeader
 					end
+					local _, metaByNorm = ensureNameLookup()
+					local matched = dungeonName and metaByNorm[normDungeonName(dungeonName)] or nil
+					local lx = type(locs[1][2]) == "number" and locs[1][2] > 0 and (locs[1][2] / 100) or nil
+					local ly = type(locs[1][3]) == "number" and locs[1][3] > 0 and (locs[1][3] / 100) or nil
+					-- Our own position of the entrance counts only on our own map: Questie may name another zone first
+					-- (Blackrock Mountain can be entered from two)
+					local entMap = targetMapID or (matched and matched.mapID) or nil
+					local ours = matched and matched.mapID == entMap and matched.nx and matched.ny
+					if not targetMapID then lx, ly = nil, nil end
+					dungeonMeta = {
+						mapID = entMap,
+						isRaid = matched and matched.isRaid == true or false,
+						minLvl = matched and matched.minLvl or nil,
+						maxLvl = matched and matched.maxLvl or nil,
+						nx = ours and matched.nx or lx,
+						ny = ours and matched.ny or ly,
+					}
 				end
 			end
 
@@ -2212,19 +2346,32 @@ function Core.getActiveQuestsByZone()
 			targetMapID = rollupZoneMap(targetMapID)
 		end
 
-		-- 3. Header-name fallback (handles custom Forever zones/dungeons or clients without Questie)
-		if not targetMapID and type(curHeader) == "string" and curHeader ~= "" then
-			local hit = ensureNameLookup()[curHeader:lower()]
+		-- 3. Header-name fallback (handles custom Forever zones/dungeons, clients without Questie, or Forever dungeons
+		-- whose zoneOrSort maps to their parent outdoor zone rather than Questie's dungeon table)
+		if type(curHeader) == "string" and curHeader ~= "" and (not targetMapID or not dungeonName) then
+			local lookup, metaByNorm = ensureNameLookup()
+			local hit = lookup[curHeader:lower()] or metaByNorm[normDungeonName(curHeader)]
 			if hit then
-				targetMapID = hit.mapID
-				dungeonName = dungeonName or hit.dungeon
+				if not targetMapID then targetMapID = hit.mapID end
+				if not dungeonName and hit.dungeon then
+					dungeonName = curHeader
+					dungeonMeta = {
+						mapID = hit.mapID,
+						isRaid = hit.isRaid == true,
+						minLvl = hit.minLvl,
+						maxLvl = hit.maxLvl,
+						nx = hit.nx,
+						ny = hit.ny,
+					}
+				end
 			end
 		end
 
-		return targetMapID, dungeonName, false
+		return targetMapID, dungeonName, false, dungeonMeta
 	end
 
 	local byZone = {}
+	local dungeonsByKey, dungeonList, dungeonIds = {}, {}, {}
 	local seen = {}
 	local seenInZone = {}
 	local function pushToZone(zid, qid, nm, lv, done, dName, fromZone, crossZone)
@@ -2238,12 +2385,13 @@ function Core.getActiveQuestsByZone()
 		zSeen[qid] = true
 		local bucket = byZone[zid]
 		if not bucket then
-			bucket = { count = 0, complete = 0, quests = {} }
+			bucket = {
+				count = 0, complete = 0, quests = {},
+				outdoorCount = 0, outdoorComplete = 0, outdoorQuests = {},
+			}
 			byZone[zid] = bucket
 		end
-		bucket.count = bucket.count + 1
-		if done then bucket.complete = bucket.complete + 1 end
-		bucket.quests[#bucket.quests + 1] = {
+		local rec = {
 			id = qid,
 			name = nm,
 			level = lv,
@@ -2252,12 +2400,20 @@ function Core.getActiveQuestsByZone()
 			fromZone = fromZone,
 			crossZone = crossZone and true or nil,
 		}
+		bucket.count = bucket.count + 1
+		if done then bucket.complete = bucket.complete + 1 end
+		bucket.quests[#bucket.quests + 1] = rec
+		if not (dName and not crossZone) then
+			bucket.outdoorCount = bucket.outdoorCount + 1
+			if done then bucket.outdoorComplete = bucket.outdoorComplete + 1 end
+			bucket.outdoorQuests[#bucket.outdoorQuests + 1] = rec
+		end
 	end
 
 	local function addQuest(qid, title, level, isComplete, curHeader)
 		if type(qid) ~= "number" or qid <= 0 or seen[qid] then return end
 		seen[qid] = true
-		local homeMapID, dName, isSpecial = resolveZoneForQuest(qid, curHeader)
+		local homeMapID, dName, isSpecial, dMeta = resolveZoneForQuest(qid, curHeader)
 		if isSpecial then return end
 		local nm = (type(title) == "string" and title ~= "" and not ns.isSecret(title)) and title or nil
 		local lv = (type(level) == "number" and not ns.isSecret(level) and level > 0) and level or 0
@@ -2285,6 +2441,52 @@ function Core.getActiveQuestsByZone()
 					local origin = (homeName and wName and homeName:lower() ~= wName:lower()) and homeName or nil
 					pushToZone(wMap, qid, nm, lv, done, nil, origin, true)
 				end
+			end
+		end
+		if dName and dName ~= "" then
+			dungeonIds[qid] = true
+			local dKey = normDungeonName(dName)
+			if dKey == "" then dKey = dName:lower() end
+			local isRaidQ = (dMeta and dMeta.isRaid == true) or false
+			if not isRaidQ and QDB and QDB.IsRaidQuest then
+				local okR, r = pcall(QDB.IsRaidQuest, qid)
+				if okR and r == true then isRaidQ = true end
+			end
+			local dg = dungeonsByKey[dKey]
+			if not dg then
+				dg = {
+					catKey = "dungeon:" .. dKey,
+					name = dName,
+					isRaid = isRaidQ,
+					entranceMapID = (dMeta and dMeta.mapID) or homeMapID,
+					entranceNx = dMeta and dMeta.nx or nil,
+					entranceNy = dMeta and dMeta.ny or nil,
+					minLvl = dMeta and dMeta.minLvl or nil,
+					maxLvl = dMeta and dMeta.maxLvl or nil,
+					quests = {},
+					seenIds = {},
+				}
+				dungeonsByKey[dKey] = dg
+				dungeonList[#dungeonList + 1] = dg
+			else
+				if isRaidQ then dg.isRaid = true end
+				if not dg.entranceMapID and homeMapID then dg.entranceMapID = homeMapID end
+				if not dg.entranceNx and dMeta and dMeta.nx then
+					dg.entranceMapID = dMeta.mapID or dg.entranceMapID
+					dg.entranceNx, dg.entranceNy = dMeta.nx, dMeta.ny
+				end
+				if not dg.minLvl and dMeta and dMeta.minLvl then dg.minLvl = dMeta.minLvl; dg.maxLvl = dMeta.maxLvl end
+			end
+			if not dg.seenIds[qid] then
+				dg.seenIds[qid] = true
+				dg.quests[#dg.quests + 1] = {
+					id = qid,
+					name = nm,
+					level = lv,
+					complete = done,
+					isRaid = isRaidQ,
+					workMaps = workMaps,
+				}
 			end
 		end
 	end
@@ -2324,27 +2526,109 @@ function Core.getActiveQuestsByZone()
 		end
 	end
 
+	local function sortActiveList(a, b)
+		if a.complete ~= b.complete then return a.complete end
+		if a.level ~= b.level then return a.level < b.level end
+		return a.name < b.name
+	end
 	for _, bucket in pairs(byZone) do
-		table.sort(bucket.quests, function(a, b)
-			if a.complete ~= b.complete then return a.complete end
-			if a.level ~= b.level then return a.level < b.level end
-			return a.name < b.name
-		end)
+		table.sort(bucket.quests, sortActiveList)
+		table.sort(bucket.outdoorQuests, sortActiveList)
+	end
+	for i = 1, #dungeonList do
+		table.sort(dungeonList[i].quests, sortActiveList)
 	end
 
 	PerfCache.activeByZone = byZone
+	PerfCache.activeDungeons = dungeonList
+	PerfCache.activeDungeonIds = dungeonIds
 	return byZone
+end
+
+-- Returns per-dungeon collapsible active quest groups for continent / world maps (Kalimdor, Eastern Kingdoms, Azeroth).
+-- Built from the cached single-pass Quest Log scan (zero heavy zone-summary scans).
+function Core.getActiveDungeonGroups(mapID)
+	if not mapID or not (ns.CONTINENT_MAPS and ns.CONTINENT_MAPS[mapID]) then return {} end
+	local cacheKey = (ns.lang or "en") .. ":" .. tostring(mapID)
+	local cached = PerfCache.activeDungeonGroups[cacheKey]
+	if cached ~= nil then return cached end
+
+	Core.getActiveQuestsByZone()
+	local rawList = PerfCache.activeDungeons or {}
+	local m = getQuestieModules()
+	local groups = {}
+
+	for i = 1, #rawList do
+		local dg = rawList[i]
+		local entCont = dg.entranceMapID and resolveContinentForMap(dg.entranceMapID) or nil
+		local include = (mapID == 947) or (entCont == mapID)
+		if not include and not entCont then
+			-- Unknown entrance continent: show if any quest has live work on this continent, or if no continent resolved at all
+			local hasOtherCont = false
+			for qi = 1, #dg.quests do
+				local wm = dg.quests[qi].workMaps
+				if wm then
+					for wi = 1, #wm do
+						local wc = resolveContinentForMap(wm[wi])
+						if wc == mapID then include = true; break
+						elseif wc then hasOtherCont = true end
+					end
+				end
+				if include then break end
+			end
+			if not include and not hasOtherCont then include = true end
+		end
+		if include and #dg.quests > 0 then
+			local entName = dg.entranceMapID and Core.getMapName(dg.entranceMapID) or nil
+			local recs, compCount = {}, 0
+			for qi = 1, #dg.quests do
+				local aq = dg.quests[qi]
+				if aq.complete then compCount = compCount + 1 end
+				local rec = buildMissingQuestRecord(m, aq.id, "active", 2, dg.name, aq.name, aq.level, dg.isRaid or aq.isRaid)
+				rec.contDungeon = true
+				rec.entranceMapID = dg.entranceMapID
+				rec.entranceNx = dg.entranceNx
+				rec.entranceNy = dg.entranceNy
+				local wm = aq.workMaps
+				if aq.complete and wm and #wm > 0 then
+					rec.targetMapID = wm[1]
+					rec.targetZonesText = Special.formatZoneNames(wm, nil)
+				else
+					rec.targetMapID = dg.entranceMapID or (wm and wm[1]) or nil
+					rec.targetZonesText = entName or (wm and Special.formatZoneNames(wm, nil)) or nil
+				end
+				recs[#recs + 1] = rec
+			end
+			groups[#groups + 1] = {
+				catKey = dg.catKey,
+				name = dg.name,
+				isRaid = dg.isRaid == true,
+				entranceMapID = dg.entranceMapID,
+				entranceZoneName = entName,
+				entranceNx = dg.entranceNx,
+				entranceNy = dg.entranceNy,
+				minLvl = dg.minLvl,
+				maxLvl = dg.maxLvl,
+				completeCount = compCount,
+				quests = recs,
+			}
+		end
+	end
+
+	table.sort(groups, function(a, b)
+		local aComp = (a.completeCount or 0) > 0
+		local bComp = (b.completeCount or 0) > 0
+		if aComp ~= bComp then return aComp end
+		return (a.name or "") < (b.name or "")
+	end)
+
+	PerfCache.activeDungeonGroups[cacheKey] = groups
+	return groups
 end
 
 -- ---------------------------------------------------------------------------------------------
 -- Active dungeon / raid quest summary while the player is inside an instance
 -- (Classic Era & WoW Forever dungeons have no UiMap, so WorldMapFrame opens on Azeroth 947.)
-
-local function normDungeonName(s)
-	if type(s) ~= "string" or s == "" or ns.isSecret(s) then return "" end
-	local low = s:lower():gsub("^the%s+", "")
-	return (low:gsub("[^%a%d]", ""))
-end
 
 local function findDungeonMetaFromData(nameAliases, entranceMapID, isRaid)
 	if not ns.DUNGEONS then return nil, nil, isRaid, entranceMapID end
@@ -3203,11 +3487,7 @@ function Core.resolveActiveQuestNavTarget(questId, preferredMapID)
 	local pMap, px, py = Core.getPlayerMapAndPos()
 	local prefMap = preferredMapID or pMap
 
-	local isComplete = false
-	if C_QuestLog and C_QuestLog.IsComplete then
-		local okC, comp = pcall(C_QuestLog.IsComplete, questId)
-		if okC and not ns.isSecret(comp) and comp then isComplete = true end
-	end
+	local isComplete = Core.isQuestComplete(questId) -- knows Classic Era's own function too
 
 	-- Helper to pick best live Questie world-map pin (preferring explicit preferredMapID, then player's map)
 	local function findLiveQuestiePin(requireMap)
@@ -3301,7 +3581,29 @@ function Core.resolveActiveQuestNavTarget(questId, preferredMapID)
 		end
 	end
 
-	-- 5. Fallback: Turn-in NPC first (active deliveries / Craftsman's Writs), then Quest Giver
+	-- 5. Incomplete dungeon quest with objectives inside the instance -> route to the dungeon entrance. One with nothing
+	-- to do but to deliver goes to the one who takes it (step 6), when that place is known.
+	local objectives = not isComplete and Core.getQuestObjectives(questId) or nil
+	local deliverOnly = objectives and #objectives == 0 and Core.resolveQuestFinishLocation(questId, prefMap) ~= nil
+	if not isComplete and not deliverOnly then
+		if not PerfCache.activeDungeons then Core.getActiveQuestsByZone() end
+		local dgs = PerfCache.activeDungeons
+		if dgs then
+			for i = 1, #dgs do
+				local dg = dgs[i]
+				if dg.seenIds and dg.seenIds[questId] and dg.entranceMapID and dg.entranceNx and dg.entranceNy then
+					return {
+						mapID = dg.entranceMapID,
+						nx = dg.entranceNx,
+						ny = dg.entranceNy,
+						label = title .. " (" .. dg.name .. ")",
+					}
+				end
+			end
+		end
+	end
+
+	-- 6. Fallback: Turn-in NPC first (active deliveries / Craftsman's Writs), then Quest Giver
 	local loc = Core.resolveQuestFinishLocation(questId, prefMap) or Core.resolveQuestStartLocation(questId, prefMap)
 	if loc then
 		local lbl = title .. (loc.giverName and (" (" .. loc.giverName .. ")") or "")
@@ -3616,6 +3918,26 @@ function Core.resolveObjectiveLocation(spawnList, preferredMapID)
 	return fallback
 end
 
+-- In combat an addon cannot open the world map, and on WoW Forever it cannot switch an open one either: the pins of the
+-- new map call a protected function, and the game blames the addon. Tells the player and returns true when the map stays
+-- as it is. opening: the map is closed and has to be opened.
+function Core.mapLocked(opening)
+	if not (InCombatLockdown and InCombatLockdown()) then return false end
+	if ns.isClassicEra and not opening then return false end
+	Core.print(L("Savaş sırasında harita açılamaz.", "Can't open World Map while in combat."))
+	return true
+end
+
+-- Switches the world map to mapID: every switch goes through here. True when the map shows it afterwards.
+function Core.showMap(mapID)
+	local wm = WorldMapFrame
+	if not mapID or not wm or not wm.SetMapID then return false end
+	if wm.GetMapID and wm:GetMapID() == mapID then return true end
+	if Core.mapLocked(false) then return false end
+	wm:SetMapID(mapID)
+	return true
+end
+
 function Core.navigateToQuest(questId, preferredMapID, switchMap)
 	local qid = tonumber(questId)
 	if not qid or qid <= 0 then return false end
@@ -3637,9 +3959,8 @@ function Core.navigateToQuest(questId, preferredMapID, switchMap)
 		return false
 	end
 	Core.setWaypoint(res.mapID, res.nx, res.ny, res.label, nil)
-	if switchMap and WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()
-		and WorldMapFrame.GetMapID and WorldMapFrame.SetMapID and res.mapID ~= WorldMapFrame:GetMapID() then
-		WorldMapFrame:SetMapID(res.mapID)
+	if switchMap and WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() then
+		Core.showMap(res.mapID)
 	end
 	return true
 end
@@ -3656,9 +3977,8 @@ function Core.navigateToQuestObjective(questId, objective, preferredMapID, switc
 			local desc = (type(objective.Description) == "string" and objective.Description ~= "") and objective.Description or nil
 			local label = loc.name or desc or (qid and Core.getQuestTitle(qid)) or L("Görev Hedefi", "Quest Objective")
 			Core.setWaypoint(loc.mapID, loc.nx, loc.ny, label, nil)
-			if switchMap and WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()
-				and WorldMapFrame.GetMapID and WorldMapFrame.SetMapID and loc.mapID ~= WorldMapFrame:GetMapID() then
-				WorldMapFrame:SetMapID(loc.mapID)
+			if switchMap and WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() then
+				Core.showMap(loc.mapID)
 			end
 			return true
 		end
@@ -3746,21 +4066,15 @@ function Core.openQuestInPanel(questId, preferredMapID)
 
 	local mapShown = WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()
 	if not mapShown then
-		if InCombatLockdown and InCombatLockdown() then
-			Core.print(L("Savaş sırasında harita açılamaz.", "Can't open World Map while in combat."))
-			return false
-		end
+		if Core.mapLocked(true) then return false end
 		if targetMapID and C_Map and C_Map.OpenWorldMap then
 			pcall(C_Map.OpenWorldMap, targetMapID)
 		elseif _G.ToggleWorldMap then
 			pcall(_G.ToggleWorldMap)
-			if targetMapID and WorldMapFrame and WorldMapFrame.SetMapID then
-				pcall(WorldMapFrame.SetMapID, WorldMapFrame, targetMapID)
-			end
+			pcall(Core.showMap, targetMapID)
 		end
-	elseif targetMapID and WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame.SetMapID
-		and WorldMapFrame:GetMapID() ~= targetMapID then
-		pcall(WorldMapFrame.SetMapID, WorldMapFrame, targetMapID)
+	else
+		pcall(Core.showMap, targetMapID)
 	end
 
 	if ns.UI and ns.UI.openMenu then
@@ -4427,6 +4741,23 @@ local function isStartedNear(mapID, nx, ny)
 	return (d0 ~= nil and d0 <= 25)
 end
 
+local function isDiscovered(mapID, overlayKey)
+	local analysis = Core.getZoneAnalysis(mapID)
+	for i = 1, analysis and #analysis.exploredList or 0 do
+		if analysis.exploredList[i].key == overlayKey then return true end
+	end
+	return false
+end
+
+-- The target was discovered: on to the next discovery of its map with the Auto-Next Explorer Tour. False without it, or
+-- when there is none left. The way on is searched from the target itself when the game does not say where the player
+-- stands on that map.
+local function goOnTour(target, analysis)
+	if not (ns.db and ns.db.autoNextWaypoint and analysis.remaining > 0) then return false end
+	Core.guideNearest(target.mapID, true, target.nx, target.ny)
+	return true
+end
+
 function Core.checkWaypointArrival(pMap, px, py)
 	local target = ns.activeTarget
 	if not target or target.isCorpse then return false end
@@ -4459,6 +4790,7 @@ function Core.checkWaypointArrival(pMap, px, py)
 					return false
 				end
 			end
+			if not target.known and goOnTour(target, analysis) then return true end
 		end
 	end
 
@@ -4510,6 +4842,7 @@ function Core.setWaypoint(mapID, nx, ny, label, overlayKey, silent)
 		ny = ny,
 		label = cleanLabel,
 		overlayKey = overlayKey,
+		known = overlayKey ~= nil and isDiscovered(mapID, overlayKey), -- already discovered: a plain target
 		startedNear = isStartedNear(mapID, nx, ny),
 	}
 	ns.setBlizzWaypoint = false
@@ -4525,7 +4858,8 @@ function Core.setWaypoint(mapID, nx, ny, label, overlayKey, silent)
 	return true
 end
 
-function Core.guideNearest(mapID, silentEmpty)
+-- fromX, fromY: where to search from when the game gives no position of the player on that map
+function Core.guideNearest(mapID, silentEmpty, fromX, fromY)
 	local targetMap = mapID
 	if not targetMap and WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() and WorldMapFrame.GetMapID then
 		local wmID = WorldMapFrame:GetMapID()
@@ -4562,6 +4896,7 @@ function Core.guideNearest(mapID, silentEmpty)
 	end
 
 	local px, py = Core.getPlayerPosOnMap(targetMap)
+	if not px then px, py = fromX, fromY end
 	local nearest = Explore.findNearest(analysis.unexplored, px, py)
 	if not nearest then return false end
 	return Core.setWaypoint(targetMap, nearest.nx, nearest.ny, nearest.areaName, nearest.key)
@@ -4666,64 +5001,76 @@ local function syncFromBlizzUserWaypoint()
 	if ns.UI and ns.UI.scheduleRefresh then ns.UI.scheduleRefresh() end
 end
 
-local function onExplorationUpdated()
-	local mapID = select(1, Core.getPlayerMapAndPos())
-	if mapID then
-		-- Every map: the player can stand on a city or cave map while the discovery is counted on its zone's map
-		Core.clearExploreCache()
-		local analysis = Core.getZoneAnalysis(mapID)
-		if analysis then
-			local prev = lastExploredByMap[mapID]
-			local newKeys = {}
-			local newlyFound = {}
-			for i = 1, #analysis.exploredList do
-				local pt = analysis.exploredList[i]
-				newKeys[pt.key] = true
-				if prev and not prev.keys[pt.key] then
-					newlyFound[#newlyFound + 1] = pt
-				end
-			end
-			lastExploredByMap[mapID] = { count = analysis.explored, keys = newKeys }
+-- Compares a map's discoveries with the last look at it: tells the new ones and moves on from a target among them.
+-- True when the count changed (or was not known), nil when the map has no discoveries (a city, a cave).
+local function readExploration(mapID)
+	local analysis = Core.getZoneAnalysis(mapID)
+	if not analysis then return nil end
+	local prev = lastExploredByMap[mapID]
+	local newKeys = {}
+	local newlyFound = {}
+	for i = 1, #analysis.exploredList do
+		local pt = analysis.exploredList[i]
+		newKeys[pt.key] = true
+		if prev and not prev.keys[pt.key] then
+			newlyFound[#newlyFound + 1] = pt
+		end
+	end
+	lastExploredByMap[mapID] = { count = analysis.explored, keys = newKeys }
 
-			if #newlyFound > 0 and ns.db and ns.db.announceDiscovery then
-				local names = {}
-				for i = 1, #newlyFound do names[#names + 1] = newlyFound[i].areaName end
-				if analysis.remaining == 0 then
-					Core.print(string.format(
-						L("%s açıldı! %s artık %%100 keşfedildi!", "Discovered %s! %s is now 100%% explored!"),
-						table.concat(names, ", "), Core.getMapName(mapID)
-					))
-				else
-					Core.print(string.format(
-						L("Keşfedildi: %s (%d/%d - %%%d)", "Discovered: %s (%d/%d - %d%%)"),
-						table.concat(names, ", "), analysis.explored, analysis.total, analysis.percent
-					))
-				end
-			end
+	if #newlyFound > 0 and ns.db and ns.db.announceDiscovery then
+		local names = {}
+		for i = 1, #newlyFound do names[#names + 1] = newlyFound[i].areaName end
+		if analysis.remaining == 0 then
+			Core.print(string.format(
+				L("%s açıldı! %s artık %%100 keşfedildi!", "Discovered %s! %s is now 100%% explored!"),
+				table.concat(names, ", "), Core.getMapName(mapID)
+			))
+		else
+			Core.print(string.format(
+				L("Keşfedildi: %s (%d/%d - %%%d)", "Discovered: %s (%d/%d - %d%%)"),
+				table.concat(names, ", "), analysis.explored, analysis.total, analysis.percent
+			))
+		end
+	end
 
-			if ns.activeTarget and ns.activeTarget.mapID == mapID then
-				local targetDiscovered = false
-				if ns.activeTarget.overlayKey and newKeys[ns.activeTarget.overlayKey] then
+	if ns.activeTarget and ns.activeTarget.mapID == mapID then
+		local targetDiscovered = false
+		if ns.activeTarget.overlayKey and newKeys[ns.activeTarget.overlayKey] then
+			targetDiscovered = not ns.activeTarget.known
+		elseif #newlyFound > 0 then
+			for i = 1, #newlyFound do
+				local nf = newlyFound[i]
+				if math.abs(nf.nx - (ns.activeTarget.nx or -9)) < 0.015
+					and math.abs(nf.ny - (ns.activeTarget.ny or -9)) < 0.015 then
 					targetDiscovered = true
-				elseif #newlyFound > 0 then
-					for i = 1, #newlyFound do
-						local nf = newlyFound[i]
-						if math.abs(nf.nx - (ns.activeTarget.nx or -9)) < 0.015
-							and math.abs(nf.ny - (ns.activeTarget.ny or -9)) < 0.015 then
-							targetDiscovered = true
-							break
-						end
-					end
-				end
-				if targetDiscovered then
-					if ns.db and ns.db.autoNextWaypoint and analysis.remaining > 0 then
-						Core.guideNearest(mapID, true)
-					else
-						Core.clearWaypoint(true)
-					end
+					break
 				end
 			end
 		end
+		if targetDiscovered and not goOnTour(ns.activeTarget, analysis) then Core.clearWaypoint(true) end
+	end
+	return not prev or prev.count ~= analysis.explored
+end
+
+-- everyMap: the game says something was discovered. The player can stand on a city or cave map while the discovery is
+-- counted on its zone's map, so every map is read anew. After a mere change of subzone the other maps' counts are kept,
+-- unless this one's changed or there is none to tell by.
+local function updateExploration(everyMap)
+	local mapID = select(1, Core.getPlayerMapAndPos())
+	if mapID then
+		-- A capital is a discovery on its zone's map, and inside it the player is on the city's own map
+		local target = ns.activeTarget
+		local targetMap = target and target.overlayKey and not target.known and target.mapID ~= mapID and target.mapID or nil
+		if everyMap then
+			Core.clearExploreCache()
+		else
+			Core.clearExploreCache(mapID)
+			if targetMap then Core.clearExploreCache(targetMap) end
+		end
+		local changed = readExploration(mapID)
+		if targetMap then changed = readExploration(targetMap) or changed end
+		if changed ~= false and not everyMap then Core.clearExploreCache() end
 	end
 
 	Core.refreshFog()
@@ -5056,12 +5403,16 @@ on("CORPSE_OUT_OF_RANGE", function()
 	Core.updateCorpseWaypoint(true)
 end)
 
-on("MAP_EXPLORATION_UPDATED", onExplorationUpdated)
+on("MAP_EXPLORATION_UPDATED", function() updateExploration(true) end)
+-- A look at the map after a change of subzone, a moment later and once for a quick row of them
+local zoneChanges = 0
 on("ZONE_CHANGED", function()
-	onExplorationUpdated()
-	if C_Timer and C_Timer.After then
-		C_Timer.After(0.25, function() pcall(onExplorationUpdated) end)
-	end
+	if not (C_Timer and C_Timer.After) then return updateExploration(false) end
+	zoneChanges = zoneChanges + 1
+	local this = zoneChanges
+	C_Timer.After(0.25, function()
+		if this == zoneChanges then pcall(updateExploration, false) end
+	end)
 end)
 
 on("ZONE_CHANGED_NEW_AREA", function()
@@ -5157,7 +5508,17 @@ end
 on("QUEST_TURNED_IN", onQuestChanged)
 on("QUEST_ACCEPTED", onQuestChanged)
 on("QUEST_REMOVED", onQuestChanged)
-on("QUEST_LOG_UPDATE", onQuestLogUpdate)
+-- The whole log is read for it, and the game sends bursts of it: one look per frame is enough
+local logUpdatePending = false
+on("QUEST_LOG_UPDATE", function()
+	if not (C_Timer and C_Timer.After) then return onQuestLogUpdate() end
+	if logUpdatePending then return end
+	logUpdatePending = true
+	C_Timer.After(0, function()
+		logUpdatePending = false
+		onQuestLogUpdate()
+	end)
+end)
 on("PLAYER_LEVEL_UP", onQuestChanged)
 
 on("SUPER_TRACKING_CHANGED", function()

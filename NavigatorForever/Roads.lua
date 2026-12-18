@@ -16,8 +16,16 @@ local JOIN = 450          -- yards from each end of a way in which it may be joi
 local STRAIGHTEN = 9      -- yards: smaller bends of a way are left out
 local SPUR = 22           -- yards: a way that comes back this near to itself is cut short
 local KEEP_TREES = 8      -- searches kept
+local PORTION = 1500      -- landmarks or ways between them read in one piece of work
 
 local nets = {}
+
+-- Called before every piece of heavy work (a search, a portion of a network to be read): some 5 ms each, too much for
+-- several in one frame. The planner (Travel.lua) sets Roads.pause while it works in a coroutine, and goes on in the next
+-- frame. Nobody else's call is ever paused.
+local function pause()
+	if Roads.pause then Roads.pause() end
+end
 
 -- The networks' numbers are written in base 91 with printable letters: code 35 up, the backslash left out
 local byte = string.byte
@@ -32,20 +40,26 @@ local function load(c)
 	local net = nets[c]
 	if net ~= nil then return net or nil end
 	local src = ns.ROADS and ns.ROADS[c]
-	nets[c] = false
-	if not src then return nil end
+	if not src then
+		nets[c] = false
+		return nil
+	end
+	pause()
 	net = { top = src.top, left = src.left, cols = src.cols, rows = src.rows, gates = src.gates or {}, x = {}, y = {}, adj = {}, areas = {}, trees = {}, pairs = {} }
 	local n = 0
 	for i = 1, #src.nodes, 4 do
 		n = n + 1
+		if n % PORTION == 0 then pause() end
 		net.y[n] = src.left - (number2(src.nodes, i) + 0.5) * CELL
 		net.x[n] = src.top - (number2(src.nodes, i + 2) + 0.5) * CELL
 		net.adj[n] = {}
 	end
 	-- Each neighbour takes three places: the landmark, the cost, and where the way is in src.edges, below 0 when it is
 	-- read backwards
-	local s, i, len = src.edges, 1, #src.edges
+	local s, i, len, read = src.edges, 1, #src.edges, 0
 	while i <= len do
+		read = read + 1
+		if read % PORTION == 0 then pause() end
 		local a, b, cost = number2(s, i), number2(s, i + 2), number2(s, i + 4)
 		local la, lb = net.adj[a], net.adj[b]
 		local ka, kb = #la, #lb
@@ -55,6 +69,7 @@ local function load(c)
 	end
 	for row in src.areas:gmatch("%S+") do net.areas[#net.areas + 1] = row end
 	net.edges, net.count = s, n
+	if nets[c] then return nets[c] end -- read by someone else during a pause
 	nets[c] = net
 	ns.ROADS[c] = nil -- read for good
 	return net
@@ -126,6 +141,7 @@ local function treeOf(net, start, keptOnly)
 		end
 	end
 	if keptOnly then return nil end
+	pause()
 	local t = searchFrom(net, start)
 	table.insert(trees, 1, t)
 	trees[KEEP_TREES + 1] = nil

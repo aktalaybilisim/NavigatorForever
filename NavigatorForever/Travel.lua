@@ -61,7 +61,7 @@ for _, id in ipairs({ 1, 3, 9, 15, 24, 34, 35, 36, 46, 47, 50, 51, 54, 57, 62, 6
 	NOT_A_FLIGHT[id] = true
 end
 
-local state = { target = nil, sig = nil, advice = nil, time = 0, printed = nil, topSpeed = nil }
+local state = { sig = nil, advice = nil, time = 0, printed = nil, topSpeed = nil }
 local nodeCache = {}
 
 local function now() return (GetTime and GetTime()) or 0 end
@@ -571,30 +571,54 @@ local function plainWay(target)
 	return { leg }
 end
 
--- The advice for the active target, planned at most every few seconds; a new route is told once in chat. The legs to go
--- are kept with it, each walk with its road (leg.path).
-function Travel.getAdvice(target)
-	if not ns.db or ns.db.travelAdvice == false or not target then return nil end
-	local sig = tostring(target.mapID) .. ":" .. tostring(target.nx) .. ":" .. tostring(target.ny)
-	if state.sig ~= sig then
-		state.sig, state.target, state.time, state.printed, state.legs = sig, target, 0, nil, nil
-	end
-	local t = now()
-	if state.time > 0 and t - state.time < REFRESH then return state.advice end
-	state.time = t
-	local ok, advice = pcall(Travel.plan, target)
-	if not ok then advice = nil end
-	local changed = (advice and advice.sig) ~= (state.advice and state.advice.sig)
-	state.advice = advice
-	state.legs = nil
-	local okWay, legs = pcall(function()
-		if not advice then return plainWay(target) end
-		for _, leg in ipairs(advice.legs) do
+local function sigOf(target)
+	return tostring(target.mapID) .. ":" .. tostring(target.nx) .. ":" .. tostring(target.ny)
+end
+
+-- Planning takes several searches of the road network, the first time also reading it: too much for one frame. It is a
+-- job in two parts, each a coroutine that stops at every further piece of heavy work (Roads.pause) and goes on in the
+-- next frame. A plan that needs no more than one piece is ready at once.
+local JOB = {
+	function(j) j.advice = Travel.plan(j.target) end,
+	function(j)
+		if not j.advice then
+			j.legs = plainWay(j.target)
+			return
+		end
+		for _, leg in ipairs(j.advice.legs) do
 			if leg.mode == "walk" then leg.path = Roads.way(leg.from, leg.to) end
 		end
-		return advice.legs
-	end)
-	if okWay then state.legs = legs end
+		j.legs = j.advice.legs
+	end,
+}
+local job = nil -- the one at work: { target, sig, active, part, co, advice, legs }
+local worked    -- this frame has had its piece of heavy work
+
+local function pause()
+	if worked then coroutine.yield() end
+	worked = true
+end
+
+-- One frame's work on a job. True when it is done; a part that fails leaves its result nil (the arrow then points
+-- straight).
+local function work(j)
+	worked = false
+	while JOB[j.part] do
+		j.co = j.co or coroutine.create(JOB[j.part])
+		Roads.pause = C_Timer and C_Timer.After and pause or nil
+		local ok = coroutine.resume(j.co, j)
+		Roads.pause = nil
+		if ok and coroutine.status(j.co) == "suspended" then return false end
+		j.part, j.co = j.part + 1, nil
+	end
+	return true
+end
+
+-- A job is done: its way is the way now
+local function takeOver(j)
+	local sig, advice = j.sig, j.advice
+	local changed = (advice and advice.sig) ~= (state.advice and state.advice.sig)
+	state.advice, state.legs = advice, j.legs
 	if advice and advice.sig ~= state.printed then
 		state.printed = advice.sig
 		Core.print(advice.route)
@@ -612,7 +636,41 @@ function Travel.getAdvice(target)
 	elseif state.legs and ns.UI and ns.UI.onWayMoved then
 		ns.UI.onWayMoved()
 	end
-	return advice
+end
+
+local function goOn(j)
+	if job ~= j then return end
+	-- The target was cleared or changed meanwhile, or the advice turned off: its way must not come back
+	if (j.active and not (ns.activeTarget and sigOf(ns.activeTarget) == j.sig)) or ns.db.travelAdvice == false then
+		job, state.sig = nil, nil
+		return
+	end
+	if work(j) then
+		job = nil
+		takeOver(j)
+	else
+		C_Timer.After(0, function() goOn(j) end)
+	end
+end
+
+-- The advice for the active target, planned at most every few seconds; a new route is told once in chat. The legs to go
+-- are kept with it, each walk with its road (leg.path). While a new target's way is being planned there is neither
+-- advice nor a way (the arrow points straight); while the way is planned anew, the last one stays.
+function Travel.getAdvice(target)
+	if not ns.db or ns.db.travelAdvice == false or not target then return nil end
+	local sig = sigOf(target)
+	if state.sig ~= sig then
+		state.sig, state.time, state.printed, state.advice, state.legs = sig, 0, nil, nil, nil
+		job = nil
+	end
+	local t = now()
+	if job or (state.time > 0 and t - state.time < REFRESH) then return state.advice end
+	state.time = t
+	local j = { target = target, sig = sig, part = 1, active = ns.activeTarget ~= nil and sigOf(ns.activeTarget) == sig }
+	job = j
+	goOn(j)
+	if job == j then return state.advice end
+	return j.advice
 end
 
 -- The legs of the way to a target for the map: the advice's, or the road when it is walked all the way; nil when there
@@ -633,7 +691,7 @@ function Travel.roadHeading(target, facing)
 	local c, x, y = Core.getWorldPos(pMap, px, py)
 	if not c or c ~= path.c then return nil end
 	local ax, ay, left, off = Roads.follow(path, x, y, AHEAD)
-	if off > OFF_WAY and now() - state.time >= 1 then Travel.invalidate() end
+	if off > OFF_WAY and not job and now() - state.time >= 1 then Travel.invalidate() end
 	return Explore.worldAngle(ax - x, ay - y, facing), math.floor(left + 0.5)
 end
 

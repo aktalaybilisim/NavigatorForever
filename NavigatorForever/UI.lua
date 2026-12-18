@@ -2235,6 +2235,8 @@ local function formatQuestSubtitle(q)
 		elseif q.onMap and q.status == "active" then
 			parts[#parts + 1] = "|cff5ce68a" .. T(L("Bu bölgede", "Here")) .. "|r"
 		end
+	elseif q.contDungeon and q.targetZonesText and q.targetZonesText ~= "" then
+		parts[#parts + 1] = "|cff66c8ff" .. T(q.targetZonesText) .. "|r"
 	elseif q.fromZone and q.fromZone ~= "" then
 		parts[#parts + 1] = "|cff66c8ff" .. T(q.fromZone) .. "|r"
 	end
@@ -2381,6 +2383,13 @@ function H.tickQuestTimers(_, elapsed)
 		end
 	end
 	if expired then UI.scheduleRefresh() end
+end
+
+-- Switches the map to a quest's map, where the list then scrolls to the quest. Refused in combat: no scrolling either.
+function H.showMapAtQuest(mapID, questId)
+	local before = S.pendingScrollQuestId
+	S.pendingScrollQuestId = questId
+	if not Core.showMap(mapID) then S.pendingScrollQuestId = before end
 end
 
 local function acquireListRow(idx, parent)
@@ -2551,21 +2560,75 @@ local function acquireListRow(idx, parent)
 				GameTooltip:ClearAllPoints()
 				GameTooltip:SetPoint("TOPRIGHT", self, "TOPLEFT", -4, 0)
 				GameTooltip:ClearLines()
-				GameTooltip:AddLine(T(it.plainName), C_TITLE[1], C_TITLE[2], C_TITLE[3])
-				local parts = {}
-				if (it.hereCount or 0) > 0 then
-					parts[#parts + 1] = string.format(L("%d görev bu bölgede", "%d in this zone"), it.hereCount)
+				if it.isDungeonCat then
+					local hdr = T(it.plainName)
+					if it.minLvl and it.maxLvl then
+						local lv = (it.minLvl == it.maxLvl) and tostring(it.minLvl) or (tostring(it.minLvl) .. "-" .. tostring(it.maxLvl))
+						hdr = hdr .. " (Lv " .. lv .. ")"
+					end
+					GameTooltip:AddLine(hdr, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+					if it.entranceZoneName and it.entranceZoneName ~= "" then
+						GameTooltip:AddLine(
+							T((it.isRaid and L("Baskın Girişi: ", "Raid Entrance: ") or L("Giriş: ", "Entrance: ")) .. it.entranceZoneName),
+							0.90, 0.85, 0.72
+						)
+					end
+					if it.quests and #it.quests > 0 then
+						GameTooltip:AddLine(" ")
+						local actHdr = (it.completeCount and it.completeCount > 0)
+							and string.format(L("Aktif Görevler (%d | %d teslime hazır):", "Active Quests (%d | %d ready):"), #it.quests, it.completeCount)
+							or string.format(L("Aktif Görevler (%d):", "Active Quests (%d):"), #it.quests)
+						GameTooltip:AddLine(T(actHdr), 0.46, 0.85, 1.0)
+						local shownMax = math.min(#it.quests, 10)
+						for qi = 1, shownMax do
+							local dq = it.quests[qi]
+							local lvlStr = (dq.level and dq.level > 0) and ("[" .. tostring(dq.level) .. (dq.elite and "+" or "") .. "] ") or ""
+							local tagD = dq.raid and "R " or "D "
+							local doneNow = Core.isQuestComplete(dq.id)
+							local line = "  " .. lvlStr .. tagD .. T(dq.name)
+							if doneNow then
+								line = line .. " - " .. T(L("Tamamlandı", "Complete"))
+								GameTooltip:AddLine(line, 0.40, 0.95, 0.40)
+							else
+								local qr, qg, qb = H.getQuestDifficultyColor(dq.level)
+								GameTooltip:AddLine(line, qr, qg, qb)
+							end
+						end
+						if #it.quests > shownMax then
+							GameTooltip:AddLine(
+								T(string.format(L("  ... (+%d görev daha)", "  ... (+%d more)"), #it.quests - shownMax)),
+								0.72, 0.68, 0.60
+							)
+						end
+					end
+					GameTooltip:AddLine(" ")
+					GameTooltip:AddLine(
+						T(it.expanded and L("<Sol tık: Daralt>", "<Left-click: Collapse>") or L("<Sol tık: Genişlet>", "<Left-click: Expand>")),
+						0.10, 1.00, 0.10
+					)
+					if it.entranceMapID and it.entranceZoneName and it.entranceZoneName ~= "" then
+						GameTooltip:AddLine(
+							T(string.format(L("<Sağ tık: %s haritasını aç>", "<Right-click: Open %s map>"), it.entranceZoneName)),
+							0.10, 1.00, 0.10
+						)
+					end
+				else
+					GameTooltip:AddLine(T(it.plainName), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+					local parts = {}
+					if (it.hereCount or 0) > 0 then
+						parts[#parts + 1] = string.format(L("%d görev bu bölgede", "%d in this zone"), it.hereCount)
+					end
+					if (it.otherCount or 0) > 0 then
+						parts[#parts + 1] = string.format(L("%d başka bölgede", "%d in other zones"), it.otherCount)
+					end
+					if #parts > 0 then
+						GameTooltip:AddLine(T(table.concat(parts, " | ")), 0.85, 0.85, 0.85)
+					end
+					GameTooltip:AddLine(
+						T(it.expanded and L("<Sol tık: Daralt>", "<Left-click: Collapse>") or L("<Sol tık: Genişlet>", "<Left-click: Expand>")),
+						0.10, 1.00, 0.10
+					)
 				end
-				if (it.otherCount or 0) > 0 then
-					parts[#parts + 1] = string.format(L("%d başka bölgede", "%d in other zones"), it.otherCount)
-				end
-				if #parts > 0 then
-					GameTooltip:AddLine(T(table.concat(parts, " | ")), 0.85, 0.85, 0.85)
-				end
-				GameTooltip:AddLine(
-					T(it.expanded and L("<Sol tık: Daralt>", "<Left-click: Collapse>") or L("<Sol tık: Genişlet>", "<Left-click: Expand>")),
-					0.10, 1.00, 0.10
-				)
 				GameTooltip:Show()
 				H.placeRowTip(self)
 			end
@@ -2860,15 +2923,15 @@ local function acquireListRow(idx, parent)
 			if btn == "LeftButton" and it.catKey then
 				S.catExpanded[it.catKey] = not it.expanded
 				updateMenuContent()
+			elseif btn == "RightButton" and it.isDungeonCat then
+				Core.showMap(it.entranceMapID)
 			end
 			return
 		elseif it.kind == "point" then
 			Core.setWaypoint(it.mapID, it.point.nx, it.point.ny, it.point.areaName, it.point.key)
 		elseif it.kind == "profession" and it.prof then
 			Core.setWaypoint(it.mapID, it.prof[1], it.prof[2], it.prof[3], nil)
-			if WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame.SetMapID and it.mapID ~= WorldMapFrame:GetMapID() then
-				WorldMapFrame:SetMapID(it.mapID)
-			end
+			Core.showMap(it.mapID)
 		elseif it.kind == "focusedQuest" then
 			if btn == "RightButton" and IsControlKeyDown and IsControlKeyDown() and H.openQuestContextMenu then
 				H.openQuestContextMenu(self, it)
@@ -2878,9 +2941,7 @@ local function acquireListRow(idx, parent)
 				local nav = Core.resolveActiveQuestNavTarget(it.quest.id, it.quest.targetMapID)
 				if nav then
 					Core.setWaypoint(nav.mapID, nav.nx, nav.ny, nav.label or it.quest.name, nil)
-					if WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame.SetMapID and nav.mapID ~= WorldMapFrame:GetMapID() then
-						WorldMapFrame:SetMapID(nav.mapID)
-					end
+					Core.showMap(nav.mapID)
 				else
 					Core.print(L("Bu görev için harita koordinatı bulunamadı.", "No map coordinates found for this quest."))
 				end
@@ -2888,8 +2949,7 @@ local function acquireListRow(idx, parent)
 				if Core.clearQuestFocus then Core.clearQuestFocus() end
 			elseif it.quest.targetMapID and WorldMapFrame and WorldMapFrame.SetMapID
 				and it.quest.targetMapID ~= (WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()) then
-				S.pendingScrollQuestId = it.quest.id
-				WorldMapFrame:SetMapID(it.quest.targetMapID)
+				H.showMapAtQuest(it.quest.targetMapID, it.quest.id)
 			else
 				local prevTab = S.activeTab or "quests"
 				local prevScroll = (W.menu and W.menu._scroll and W.menu._scroll.GetVerticalScroll)
@@ -2931,10 +2991,7 @@ local function acquireListRow(idx, parent)
 				end
 				if loc then
 					Core.setWaypoint(loc.mapID, loc.nx, loc.ny, label, nil)
-					local curWm = WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID() or it.mapID
-					if loc.mapID ~= curWm and WorldMapFrame and WorldMapFrame.SetMapID then
-						WorldMapFrame:SetMapID(loc.mapID)
-					end
+					Core.showMap(loc.mapID)
 				else
 					Core.print(L("Bu görevin haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "This quest has no static map start location (may start from an item/drop)."))
 				end
@@ -2958,8 +3015,8 @@ local function acquireListRow(idx, parent)
 					openInPanelQuestDetail(it.quest.id, it.mapID, it.quest.status, false, prevScroll)
 				end
 			end
-		elseif it.kind == "zone" and WorldMapFrame and WorldMapFrame.SetMapID then
-			WorldMapFrame:SetMapID(it.zoneID)
+		elseif it.kind == "zone" then
+			Core.showMap(it.zoneID)
 		end
 	end)
 
@@ -3216,6 +3273,8 @@ local function refreshQuestsList(mapID, qSum)
 	local pLvl = Core.getPlayerLevel()
 	local greenRange = H.getQuestGreenRange()
 	local specialGroups = Core.getSpecialQuestGroups and Core.getSpecialQuestGroups(mapID) or {}
+	local isContView = (not qSum) and mapID and ns.CONTINENT_MAPS and ns.CONTINENT_MAPS[mapID]
+	local contDungeonGroups = (isContView and Core.getActiveDungeonGroups) and Core.getActiveDungeonGroups(mapID) or {}
 	local focusedId = Core.getFocusedQuestID and Core.getFocusedQuestID() or nil
 	local scrollTargetId = S.pendingScrollQuestId
 
@@ -3223,10 +3282,7 @@ local function refreshQuestsList(mapID, qSum)
 	-- auto-expand its category, ensure active filter reveals it, and clear any blocking search filter.
 	local focusedOnThisMap = false
 	if focusedId or scrollTargetId then
-		local function scanMatch(q, sg)
-			if focusedId and q.id == focusedId then
-				focusedOnThisMap = true
-			end
+		local function scanMatch(q, sg, checkContFilter)
 			if scrollTargetId and q.id == scrollTargetId then
 				if sg and sg.catKey then
 					S.catExpanded[sg.catKey] = true
@@ -3243,18 +3299,27 @@ local function refreshQuestsList(mapID, qSum)
 					end
 				end
 			end
+			if focusedId and q.id == focusedId then
+				local curFlt = S.questFilter or "all"
+				if (not checkContFilter) or (curFlt ~= "available" and curFlt ~= "locked") then
+					focusedOnThisMap = true
+				end
+			end
 		end
 		local list = qSum and qSum.missing or {}
-		for i = 1, #list do scanMatch(list[i], nil) end
+		for i = 1, #list do scanMatch(list[i], nil, false) end
 		for gi = 1, #specialGroups do
 			local sg = specialGroups[gi]
-			for qi = 1, #sg.quests do scanMatch(sg.quests[qi], sg) end
+			for qi = 1, #sg.quests do scanMatch(sg.quests[qi], sg, false) end
+		end
+		for gi = 1, #contDungeonGroups do
+			local dg = contDungeonGroups[gi]
+			for qi = 1, #dg.quests do scanMatch(dg.quests[qi], dg, true) end
 		end
 	end
 
 	-- Until the player picks a filter, show the quests they are on here; with none, the ones they can pick up.
 	-- On continent maps, default to All so every zone stays visible with active-quest zones highlighted at the top.
-	local isContView = (not qSum) and mapID and ns.CONTINENT_MAPS and ns.CONTINENT_MAPS[mapID]
 	local flt = S.questFilter
 	if not flt then
 		flt = "all"
@@ -3352,16 +3417,16 @@ local function refreshQuestsList(mapID, qSum)
 				[1454] = 1414, [1456] = 1414, [1457] = 1414, -- Orgrimmar, Thunder Bluff, Darnassus -> Kalimdor
 			}
 			local zoneList, inZoneList = {}, {}
-			-- Compute zones with active quests FIRST so they appear complete on Frame 1
+			-- Compute zones with outdoor active quests FIRST so they appear complete on Frame 1
 			for i = 1, #cz do
 				local zid = cz[i][1]
-				if activeByZone[zid] and activeByZone[zid].count > 0 then
+				if activeByZone[zid] and (activeByZone[zid].outdoorCount or 0) > 0 then
 					zoneList[#zoneList + 1] = zid
 					inZoneList[zid] = true
 				end
 			end
 			for zid, ab in pairs(activeByZone) do
-				if ab and ab.count > 0 and not inZoneList[zid] then
+				if ab and (ab.outdoorCount or 0) > 0 and not inZoneList[zid] then
 					local pMap = capParent[zid]
 					if not pMap and C_Map and C_Map.GetMapInfo then
 						local okI, minfo = pcall(C_Map.GetMapInfo, zid)
@@ -3404,13 +3469,14 @@ local function refreshQuestsList(mapID, qSum)
 					end
 				end
 
-				local activeCount = az and az.count or 0
-				if hit and zq and (zq.logActive or 0) > activeCount then
-					activeCount = zq.logActive
+				local activeCount = az and (az.outdoorCount or 0) or 0
+				local zLogAct = (hit and zq) and (zq.zoneLogActive ~= nil and zq.zoneLogActive or zq.logActive or 0) or 0
+				if zLogAct > activeCount then
+					activeCount = zLogAct
 				end
-				local completeCount = (az and az.count > 0) and (az.complete or 0)
-					or ((hit and zq and (zq.logComplete or 0)) or 0)
-				local activeQuests = az and az.quests or nil
+				local zLogComp = (hit and zq) and (zq.zoneLogComplete ~= nil and zq.zoneLogComplete or zq.logComplete or 0) or 0
+				local completeCount = (az and (az.outdoorCount or 0) > 0) and (az.outdoorComplete or 0) or zLogComp
+				local activeQuests = az and az.outdoorQuests or nil
 
 				visActive = visActive + activeCount
 				if hit and zq then
@@ -3577,9 +3643,73 @@ local function refreshQuestsList(mapID, qSum)
 			end
 		end
 	end
+	-- Collapsible per-dungeon / per-raid sections on continent & world maps (Kalimdor, Eastern Kingdoms, Azeroth)
+	if isContView and #contDungeonGroups > 0 then
+		for gi = 1, #contDungeonGroups do
+			local dg = contDungeonGroups[gi]
+			local dgItems = {}
+			local dgLow = (dg.name and dg.name:lower()) or ""
+			local entLow = (dg.entranceZoneName and dg.entranceZoneName:lower()) or ""
+			local dgCatMatch = (query ~= "") and (
+				dgLow:find(query, 1, true)
+				or (entLow ~= "" and entLow:find(query, 1, true))
+				or query == "dungeon" or query == "zindan"
+				or (dg.isRaid and (query == "raid" or query == "baskin" or query == "baskın"))
+			)
+			for qi = 1, #dg.quests do
+				local q = dg.quests[qi]
+				visActive = visActive + 1
+				if flt == "all" or flt == "active" then
+					local matchQ = (query == "")
+						or dgCatMatch
+						or (q.name and q.name:lower():find(query, 1, true))
+						or (q.preHintName and q.preHintName:lower():find(query, 1, true))
+						or (q.targetZonesText and q.targetZonesText:lower():find(query, 1, true))
+						or (q.level and tostring(q.level):find(query, 1, true))
+					if matchQ then
+						dgItems[#dgItems + 1] = H.buildQuestListItem(q, q.targetMapID or dg.entranceMapID or mapID)
+					end
+				end
+			end
+			if #dgItems > 0 then
+				local expanded
+				if query ~= "" then
+					expanded = true
+				elseif S.catExpanded[dg.catKey] ~= nil then
+					expanded = S.catExpanded[dg.catKey]
+				else
+					expanded = false
+				end
+				specialRows[#specialRows + 1] = {
+					kind = "categoryHeader",
+					isDungeonCat = true,
+					isRaid = dg.isRaid == true,
+					catKey = dg.catKey,
+					hasHere = true,
+					expanded = expanded,
+					entranceMapID = dg.entranceMapID,
+					entranceZoneName = dg.entranceZoneName,
+					minLvl = dg.minLvl,
+					maxLvl = dg.maxLvl,
+					completeCount = dg.completeCount or 0,
+					quests = dg.quests,
+					count = #dgItems,
+					display = T(dg.name) .. " (" .. tostring(#dgItems) .. ")",
+					plainName = dg.name,
+					right = "",
+				}
+				if expanded then
+					for si = 1, #dgItems do
+						specialRows[#specialRows + 1] = dgItems[si]
+					end
+				end
+			end
+		end
+	end
+
 	if #specialRows > 0 then
 		if isContView then
-			-- On continent maps, show collapsible Crafting/Profession/Class bars right at the top
+			-- On continent maps, show collapsible Crafting/Profession/Class & Dungeon bars right at the top
 			for i = 1, #items do specialRows[#specialRows + 1] = items[i] end
 			items = specialRows
 		else
@@ -3624,7 +3754,7 @@ local function refreshQuestsList(mapID, qSum)
 		end
 	end
 
-	if qSum or #specialGroups > 0 or (isContView and (visAvail + visActive + visLocked) > 0) then
+	if qSum or #specialGroups > 0 or #contDungeonGroups > 0 or (isContView and (visAvail + visActive + visLocked) > 0) then
 		setCamelotButtonText(sub._fltAll, L("Tümü", "All"))
 		setCamelotButtonText(sub._fltAvail, string.format(L("Alınabilir (%d)", "Avail (%d)"), visAvail))
 		setCamelotButtonText(sub._fltActive, string.format(L("Aktif (%d)", "Active (%d)"), visActive))
@@ -3765,7 +3895,10 @@ local function refreshQuestsList(mapID, qSum)
 				row._right:SetTextColor(0.55, 0.51, 0.46)
 			end
 		elseif it.kind == "categoryHeader" then
-			if it.classToken and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[it.classToken] then
+			if it.isDungeonCat then
+				setTextureOrAtlas(row._icon, it.isRaid and "Raid" or "Dungeon",
+					it.isRaid and "Interface\\Minimap\\Raid_Icon" or "Interface\\Minimap\\Dungeon_Icon")
+			elseif it.classToken and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[it.classToken] then
 				local tc = CLASS_ICON_TCOORDS[it.classToken]
 				row._icon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES")
 				if row._icon.SetTexCoord then
@@ -4515,10 +4648,7 @@ local function buildQuestDetailHolder(parent)
 	local finBtn = makeCamelotButton(d, 132, 20, L("Teslime Git", "Guide to Turn-in"), function()
 		if d._finishLoc then
 			Core.setWaypoint(d._finishLoc.mapID, d._finishLoc.nx, d._finishLoc.ny, d._finishLabel, nil)
-			if WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame.SetMapID
-				and d._finishLoc.mapID ~= WorldMapFrame:GetMapID() then
-				WorldMapFrame:SetMapID(d._finishLoc.mapID)
-			end
+			Core.showMap(d._finishLoc.mapID)
 		end
 	end)
 	finBtn:Hide()
@@ -5101,6 +5231,12 @@ local function buildSettingsHolder(parent)
 		arrLbl:SetText(T(L("Navigasyon Oku Stili:", "Navigation Arrow Style:")))
 		y = y - 16
 
+		-- Each 3D style's two sheets are 2 MB: the pictures are set when Settings is first opened, not with the panel
+		local pictures = {}
+		s:SetScript("OnShow", function(self)
+			self:SetScript("OnShow", nil)
+			for tex, file in pairs(pictures) do tex:SetTexture(file) end
+		end)
 		local spec = ns.ARROW3D_SPEC
 		local uR = spec and (spec.cellW / spec.texW) or (64 / 512)
 		local vB = spec and (spec.cellH / spec.texH) or (46 / 512)
@@ -5123,12 +5259,12 @@ local function buildSettingsHolder(parent)
 			if st.is3d then
 				ico:SetSize(20, 15)
 				ico:SetPoint("LEFT", 4, 0)
-				ico:SetTexture(st.body)
+				pictures[ico] = st.body
 				if ico.SetTexCoord then ico:SetTexCoord(0, uR, 0, vB) end
 				local icoCore = ab:CreateTexture(nil, "OVERLAY", nil, 1)
 				icoCore:SetSize(20, 15)
 				icoCore:SetPoint("CENTER", ico, "CENTER", 0, 0)
-				icoCore:SetTexture(st.core)
+				pictures[icoCore] = st.core
 				if icoCore.SetTexCoord then icoCore:SetTexCoord(0, uR, 0, vB) end
 				icoCore:SetVertexColor(0.20, 0.94, 0.44, 1)
 				ab._previewCore = icoCore
@@ -5543,10 +5679,7 @@ local function buildMenu()
 		local dh = m._detailHolder
 		if dh and dh._navLoc then
 			Core.setWaypoint(dh._navLoc.mapID, dh._navLoc.nx, dh._navLoc.ny, dh._navLabel, nil)
-			if WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame.SetMapID
-				and dh._navLoc.mapID ~= WorldMapFrame:GetMapID() then
-				WorldMapFrame:SetMapID(dh._navLoc.mapID)
-			end
+			Core.showMap(dh._navLoc.mapID)
 		else
 			Core.print(L("Bu görevin haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "This quest has no static map start location (may start from an item/drop)."))
 		end
@@ -5638,6 +5771,8 @@ local function positionMenu()
 end
 
 function UI.openMenu(initialTab)
+	-- The map stays closed in combat: no panel then either, it would open under the hidden map
+	if WorldMapFrame and WorldMapFrame.IsShown and not WorldMapFrame:IsShown() and Core.mapLocked(true) then return end
 	S.returnToMenu = nil
 	S.reopenWithQuestLog = nil
 	if WorldMapFrame and WorldMapFrame.IsShown and not WorldMapFrame:IsShown() and ToggleWorldMap then
@@ -5844,8 +5979,7 @@ function H.openQuestContextMenu(anchorRow, item)
 				text = L("Bölgeye Git: ", "Show on Map: ") .. Core.getMapName(destMap),
 				r = C_PARCH[1], g = C_PARCH[2], b = C_PARCH[3],
 				func = function()
-					S.pendingScrollQuestId = qid
-					WorldMapFrame:SetMapID(destMap)
+					H.showMapAtQuest(destMap, qid)
 				end,
 			}
 		end
@@ -5904,9 +6038,7 @@ function H.openQuestContextMenu(anchorRow, item)
 				end
 				if loc then
 					Core.setWaypoint(loc.mapID, loc.nx, loc.ny, label, nil)
-					if loc.mapID ~= curMapID and WorldMapFrame and WorldMapFrame.SetMapID then
-						WorldMapFrame:SetMapID(loc.mapID)
-					end
+					Core.showMap(loc.mapID)
 				else
 					Core.print(L("Bu görevin haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "This quest has no static map start location (may start from an item/drop)."))
 				end
@@ -6083,6 +6215,151 @@ local function isPlayerInCombat()
 	return false
 end
 
+-- Turns the compass arrow to an angle (as Explore.relativeAngle) and colours it by it, or in the colour given
+function H.pointArrow(hud, rel, isCorpse, overrideR, overrideG, overrideB)
+	local st = H.getArrowStyle()
+	if hud._appliedStyle ~= st then
+		H.applyHudArrowStyle(hud, st)
+	end
+	local arrow, gem = hud._arrow, hud._gem
+	local r, g, b = Explore.headingColor(rel)
+	if overrideR then r, g, b = overrideR, overrideG, overrideB end
+	if st.is3d and ns.ARROW3D_SPEC then
+		local spec = ns.ARROW3D_SPEC
+		local twoPi = 2 * math.pi
+		local norm = (rel or 0) % twoPi
+		local idx = math.floor((norm / twoPi) * spec.count + 0.5) % spec.count
+		local col = idx % spec.cols
+		local row = math.floor(idx / spec.cols)
+		local l = (col * spec.cellW) / spec.texW
+		local rr = ((col + 1) * spec.cellW) / spec.texW
+		local tt = (row * spec.cellH) / spec.texH
+		local bb = ((row + 1) * spec.cellH) / spec.texH
+		if arrow.SetRotation then arrow:SetRotation(0) end
+		if gem and gem.SetRotation then gem:SetRotation(0) end
+		if arrow.SetTexCoord then arrow:SetTexCoord(l, rr, tt, bb) end
+		if gem and gem.SetTexCoord then gem:SetTexCoord(l, rr, tt, bb) end
+		if isCorpse then
+			arrow:SetVertexColor(1.0, 0.88, 0.84, 1.0)
+			if gem then gem:SetVertexColor(1.0, 0.22, 0.22, 1.0) end
+		else
+			arrow:SetVertexColor(1.0, 1.0, 1.0, 1.0)
+			if gem then gem:SetVertexColor(r, g, b, 1.0) end
+		end
+	else
+		if arrow.SetTexCoord then arrow:SetTexCoord(0, 1, 0, 1) end
+		if gem and gem.SetTexCoord then gem:SetTexCoord(0, 1, 0, 1) end
+		if arrow.SetRotation then arrow:SetRotation(rel) end
+		if gem and gem.SetRotation then gem:SetRotation(rel) end
+		if isCorpse then
+			arrow:SetVertexColor(1.0, 0.86, 0.82, 1.0)
+			if gem then gem:SetVertexColor(1.0, 0.24, 0.28, 1.0) end
+		else
+			arrow:SetVertexColor(0.90 + 0.10 * r, 0.90 + 0.10 * g, 0.90 + 0.10 * b, 1.0)
+			if gem then gem:SetVertexColor(r, g, b, 1.0) end
+		end
+	end
+end
+
+-- Where the compass points and how far that is: kind, angle (as Explore.relativeAngle), yards. Where there is a road to
+-- walk, both are those along it. kind: "stop", the first stop of the travel advice (a flight master or a dock); "here", a
+-- target on the player's map; "far", one on another map of the same continent; "corpse", a corpse on another map, seen on
+-- the continent's map; nil when the game cannot place one of the two.
+function H.compassHeading(target, advice, pMap, px, py, facing)
+	local roadRel, roadYd = nil, nil
+	if not target.isCorpse and ns.Travel then roadRel, roadYd = ns.Travel.roadHeading(target, facing) end
+	if advice and advice.stop then
+		if roadRel then return "stop", roadRel, roadYd end
+		local rel, yd = ns.Travel.headingTo(advice.stop, facing)
+		if rel then return "stop", rel, yd end
+	end
+	if pMap == target.mapID and px and py then
+		local ww, wh = Core.getMapWorldSize(target.mapID)
+		return "here", roadRel or Explore.relativeAngle(px, py, target.nx, target.ny, facing, ww, wh),
+			roadYd or Explore.estimateYards(px, py, target.nx, target.ny, ww, wh)
+	end
+	if target.isCorpse and pMap then
+		local parentA = Core.getParentMapID(pMap)
+		local parentB = Core.getParentMapID(target.mapID)
+		if parentA and parentA == parentB then
+			local cpx, cpy = Core.getPlayerPosOnMap(parentA)
+			local ccx, ccy = Core.getCorpsePosOnMap(parentA)
+			if cpx and cpy and ccx and ccy then
+				local ww, wh = Core.getMapWorldSize(parentA)
+				return "corpse", Explore.relativeAngle(cpx, cpy, ccx, ccy, facing, ww, wh),
+					Explore.estimateYards(cpx, cpy, ccx, ccy, ww, wh)
+			end
+		end
+	end
+	if pMap and px and py then
+		local rel, yd = Core.getCrossMapHeading(pMap, px, py, target.mapID, target.nx, target.ny, facing)
+		if rel then return "far", roadRel or rel, roadYd or yd end
+	end
+	return nil
+end
+
+-- The compass's texts: the target's name, the yards with the time they take, a line below them and the steps of the way
+function H.writeCompass(hud, target, advice, pMap, kind, yd, speed)
+	local isTr = ns.isTr()
+	-- Title styling: coral-red for Corpse, bright gold for normal waypoints
+	if target.isCorpse then
+		hud._title:SetTextColor(1.0, 0.48, 0.42)
+		local tName = (pMap and pMap ~= target.mapID)
+			and (L("Cesedin", "Your Corpse") .. " (" .. Core.getMapName(target.mapID) .. ")")
+			or L("Cesedin", "Your Corpse")
+		hud._title:SetText(T(tName))
+	else
+		hud._title:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		hud._title:SetText(T(target.label or ""))
+	end
+
+	local spot = kind ~= "here" and kind ~= "stop"
+		and Core.getMapName(target.mapID) .. " (" .. Explore.formatCoords(target.nx, target.ny) .. ")" or nil
+	local dist = yd and Explore.formatDistance(yd, isTr)
+	if not kind then
+		hud._sub:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
+		hud._sub:SetText(T(spot))
+	elseif kind == "here" and yd and yd <= 40 then
+		hud._sub:SetTextColor(GREEN_RGB[1], GREEN_RGB[2], GREEN_RGB[3])
+		local closeLabel = target.isCorpse
+			and L("Canlanabilirsin!", "In rez range!")
+			or (target.overlayKey and L("Bölge çevresi (içine gir)", "Near area (step inside)"))
+			or L("Çok yakın!", "Almost there!")
+		hud._sub:SetText(T(dist .. "  (" .. closeLabel .. ")"))
+	else
+		if kind == "corpse" then hud._sub:SetTextColor(1.0, 0.86, 0.65) else hud._sub:SetTextColor(0.96, 0.97, 1.0) end
+		if not dist then
+			dist = kind == "here" and Explore.formatCoords(target.nx, target.ny) or kind == "corpse" and Core.getMapName(target.mapID) or ""
+		end
+		local eta = yd and Explore.formatETA(yd, speed, isTr)
+		hud._sub:SetText(T(eta and (dist .. "  (" .. eta .. ")") or dist))
+	end
+
+	local detail = nil
+	if advice and advice.text then
+		hud._detail:SetTextColor(0.55, 0.85, 1.0)
+		detail = H.travelIconText(advice.iconPt) .. T(advice.text)
+	else
+		hud._detail:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
+		if kind == "here" and not target.isCorpse and target.overlayKey then
+			local analysis = Core.getZoneAnalysis(target.mapID)
+			if analysis and analysis.remaining > 0 then
+				detail = T(string.format(L("%d keşif noktası kaldı", "%d discovery points left"), analysis.remaining))
+			end
+		elseif kind == "far" or kind == "corpse" then
+			detail = T(spot)
+		end
+	end
+	if detail then
+		hud._detail:SetText(detail)
+		hud._detail:Show()
+	else
+		hud._detail:Hide()
+	end
+	H.showDetailPicture(hud, advice and advice.text and advice.iconPt or nil)
+	H.showSteps(hud, not target.isCorpse and ns.Travel and ns.Travel.getSteps(target) or nil)
+end
+
 local function buildTrackerHUD()
 	if W.hud then return W.hud end
 	local hud = CreateFrame("Button", "NavigatorForeverTrackerHUD", UIParent)
@@ -6162,13 +6439,12 @@ local function buildTrackerHUD()
 			if WorldMapFrame.IsShown and not WorldMapFrame:IsShown() and ToggleWorldMap then
 				pcall(ToggleWorldMap)
 			end
-			if WorldMapFrame.SetMapID then
-				WorldMapFrame:SetMapID(ns.activeTarget.mapID)
-			end
+			Core.showMap(ns.activeTarget.mapID)
 		end
 	end)
 
-	local tick = 0
+	local tick, textAge = 0, 1
+	local textFor, textAdvice, textKind = nil, nil, nil -- what the texts were written for
 	local lastSpeed = 7.0
 	local lastFacing = 0
 	local function updateCompassTick(self)
@@ -6188,12 +6464,11 @@ local function buildTrackerHUD()
 			end
 			if ns.Travel then ns.Travel.noteSpeed(spd) end
 		end
-		local effSpeed = target.isCorpse and math.max(lastSpeed, 8.75) or lastSpeed
 
-		local isTr = ns.isTr()
 		local pMap, px, py = Core.getPlayerMapAndPos()
 		if Core.checkWaypointArrival(pMap, px, py) then
-			self:Hide()
+			-- The explorer tour may have set the next target: the compass stays, a hidden one would not tick again
+			if not ns.activeTarget then self:Hide() end
 			return
 		end
 		if GetPlayerFacing then
@@ -6201,177 +6476,26 @@ local function buildTrackerHUD()
 			local fn = okF and num(f) or nil
 			if fn then lastFacing = fn end
 		end
-		local facing = lastFacing
 
-		-- Title styling: coral-red for Corpse, bright gold for normal waypoints
-		if target.isCorpse then
-			self._title:SetTextColor(1.0, 0.48, 0.42)
-			local tName = (pMap and pMap ~= target.mapID)
-				and (L("Cesedin", "Your Corpse") .. " (" .. Core.getMapName(target.mapID) .. ")")
-				or L("Cesedin", "Your Corpse")
-			self._title:SetText(T(tName))
-		else
-			self._title:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
-			self._title:SetText(T(target.label or ""))
-		end
-
-		local function applyArrowOrientation(rel, isCorpse, overrideR, overrideG, overrideB)
-			local st = H.getArrowStyle()
-			if self._appliedStyle ~= st then
-				H.applyHudArrowStyle(self, st)
-			end
-			local r, g, b = Explore.headingColor(rel)
-			if overrideR then r, g, b = overrideR, overrideG, overrideB end
-			if st.is3d and ns.ARROW3D_SPEC then
-				local spec = ns.ARROW3D_SPEC
-				local twoPi = 2 * math.pi
-				local norm = (rel or 0) % twoPi
-				local idx = math.floor((norm / twoPi) * spec.count + 0.5) % spec.count
-				local col = idx % spec.cols
-				local row = math.floor(idx / spec.cols)
-				local l = (col * spec.cellW) / spec.texW
-				local rr = ((col + 1) * spec.cellW) / spec.texW
-				local tt = (row * spec.cellH) / spec.texH
-				local bb = ((row + 1) * spec.cellH) / spec.texH
-				if self._arrow.SetRotation then self._arrow:SetRotation(0) end
-				if self._gem and self._gem.SetRotation then self._gem:SetRotation(0) end
-				if self._arrow.SetTexCoord then self._arrow:SetTexCoord(l, rr, tt, bb) end
-				if self._gem and self._gem.SetTexCoord then self._gem:SetTexCoord(l, rr, tt, bb) end
-				if isCorpse then
-					self._arrow:SetVertexColor(1.0, 0.88, 0.84, 1.0)
-					if self._gem then self._gem:SetVertexColor(1.0, 0.22, 0.22, 1.0) end
-				else
-					self._arrow:SetVertexColor(1.0, 1.0, 1.0, 1.0)
-					if self._gem then self._gem:SetVertexColor(r, g, b, 1.0) end
-				end
-			else
-				if self._arrow.SetTexCoord then self._arrow:SetTexCoord(0, 1, 0, 1) end
-				if self._gem and self._gem.SetTexCoord then self._gem:SetTexCoord(0, 1, 0, 1) end
-				if self._arrow.SetRotation then self._arrow:SetRotation(rel) end
-				if self._gem and self._gem.SetRotation then self._gem:SetRotation(rel) end
-				if isCorpse then
-					self._arrow:SetVertexColor(1.0, 0.86, 0.82, 1.0)
-					if self._gem then self._gem:SetVertexColor(1.0, 0.24, 0.28, 1.0) end
-				else
-					self._arrow:SetVertexColor(0.90 + 0.10 * r, 0.90 + 0.10 * g, 0.90 + 0.10 * b, 1.0)
-					if self._gem then self._gem:SetVertexColor(r, g, b, 1.0) end
-				end
-			end
-		end
-
-		-- Travel advice for a far target: head for its first stop (a flight master or a dock) first. Where there is a
-		-- road to walk, the arrow follows it and the distance is the one along it.
 		local advice = (not target.isCorpse) and ns.Travel and ns.Travel.getAdvice(target) or nil
-		local roadRel, roadYd = nil, nil
-		if not target.isCorpse and ns.Travel then roadRel, roadYd = ns.Travel.roadHeading(target, facing) end
-		local stopRel, stopYd = nil, nil
-		if advice and advice.stop then
-			stopRel, stopYd = roadRel, roadYd
-			if not stopRel then stopRel, stopYd = ns.Travel.headingTo(advice.stop, facing) end
-		end
-		if stopRel then
-			applyArrowOrientation(stopRel, false)
-			local distStr = Explore.formatDistance(stopYd, isTr) or ""
-			local etaStr = Explore.formatETA(stopYd, effSpeed, isTr)
-			self._sub:SetTextColor(0.96, 0.97, 1.0)
-			self._sub:SetText(T(etaStr and (distStr .. "  (" .. etaStr .. ")") or distStr))
-			self._detail:Hide()
-		elseif pMap == target.mapID and px and py then
-			local ww, wh = Core.getMapWorldSize(target.mapID)
-			local rel = roadRel or Explore.relativeAngle(px, py, target.nx, target.ny, facing, ww, wh)
-			applyArrowOrientation(rel, target.isCorpse)
-
-			local yd = roadYd or Explore.estimateYards(px, py, target.nx, target.ny, ww, wh)
-			local distStr = yd and Explore.formatDistance(yd, isTr) or Explore.formatCoords(target.nx, target.ny)
-			local etaStr = yd and Explore.formatETA(yd, effSpeed, isTr) or nil
-
-			if yd and yd <= 40 then
-				self._sub:SetTextColor(GREEN_RGB[1], GREEN_RGB[2], GREEN_RGB[3])
-				local closeLabel = target.isCorpse
-					and L("Canlanabilirsin!", "In rez range!")
-					or (target.overlayKey and L("Bölge çevresi (içine gir)", "Near area (step inside)"))
-					or L("Çok yakın!", "Almost there!")
-				self._sub:SetText(T(distStr .. "  (" .. closeLabel .. ")"))
-			else
-				self._sub:SetTextColor(0.96, 0.97, 1.0)
-				local line2 = etaStr and (distStr .. "  (" .. etaStr .. ")") or distStr
-				self._sub:SetText(T(line2))
-			end
-
-			if not target.isCorpse and target.overlayKey then
-				local analysis = Core.getZoneAnalysis(target.mapID)
-				if analysis and analysis.remaining > 0 then
-					self._detail:SetText(T(string.format(
-						L("%d keşif noktası kaldı", "%d discovery points left"),
-						analysis.remaining
-					)))
-					self._detail:Show()
-				else
-					self._detail:Hide()
-				end
-			else
-				self._detail:Hide()
-			end
+		local kind, rel, yd = H.compassHeading(target, advice, pMap, px, py, lastFacing)
+		if kind then
+			H.pointArrow(self, rel, target.isCorpse)
 		else
-			-- Cross-zone corpse fallback: use shared parent continent so the 3D arrow STILL points to your corpse!
-			local routedCrossZone = false
-			if target.isCorpse and pMap then
-				local parentA = Core.getParentMapID(pMap)
-				local parentB = Core.getParentMapID(target.mapID)
-				if parentA and parentA == parentB then
-					local cpx, cpy = Core.getPlayerPosOnMap(parentA)
-					local ccx, ccy = Core.getCorpsePosOnMap(parentA)
-					if cpx and cpy and ccx and ccy then
-						local ww, wh = Core.getMapWorldSize(parentA)
-						local rel = Explore.relativeAngle(cpx, cpy, ccx, ccy, facing, ww, wh)
-						applyArrowOrientation(rel, true)
-						local yd = Explore.estimateYards(cpx, cpy, ccx, ccy, ww, wh)
-						local distStr = yd and Explore.formatDistance(yd, isTr) or Core.getMapName(target.mapID)
-						local etaStr = yd and Explore.formatETA(yd, effSpeed, isTr) or nil
-						self._sub:SetTextColor(1.0, 0.86, 0.65)
-						self._sub:SetText(T(etaStr and (distStr .. "  (" .. etaStr .. ")") or distStr))
-						self._detail:SetText(T(Core.getMapName(target.mapID) .. " (" .. Explore.formatCoords(target.nx, target.ny) .. ")"))
-						self._detail:Show()
-						routedCrossZone = true
-					end
-				end
-			end
-			-- Any other target on another map of the same continent: the way through the world positions
-			if not routedCrossZone and pMap and px and py then
-				local rel, yd = Core.getCrossMapHeading(pMap, px, py, target.mapID, target.nx, target.ny, facing)
-				if rel then
-					rel, yd = roadRel or rel, roadYd or yd
-					applyArrowOrientation(rel, target.isCorpse)
-					local distStr = Explore.formatDistance(yd, isTr)
-					local etaStr = Explore.formatETA(yd, effSpeed, isTr)
-					self._sub:SetTextColor(0.96, 0.97, 1.0)
-					self._sub:SetText(T(etaStr and (distStr .. "  (" .. etaStr .. ")") or distStr))
-					self._detail:SetText(T(Core.getMapName(target.mapID) .. " (" .. Explore.formatCoords(target.nx, target.ny) .. ")"))
-					self._detail:Show()
-					routedCrossZone = true
-				end
-			end
-			if not routedCrossZone then
-				applyArrowOrientation(0, target.isCorpse, 1.0, 0.82, 0.32)
-				self._sub:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
-				self._sub:SetText(T(Core.getMapName(target.mapID) .. " (" .. Explore.formatCoords(target.nx, target.ny) .. ")"))
-				self._detail:Hide()
-			end
+			H.pointArrow(self, 0, target.isCorpse, 1.0, 0.82, 0.32)
 		end
-		if advice and advice.text then
-			self._detail:SetTextColor(0.55, 0.85, 1.0)
-			self._detail:SetText(H.travelIconText(advice.iconPt) .. T(advice.text))
-			self._detail:Show()
-			H.showDetailPicture(self, advice.iconPt)
-		else
-			self._detail:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
-			H.showDetailPicture(self, nil)
+		-- The arrow turns at every tick; the texts keep up with a few times a second, and with every new target or advice
+		if textAge >= 0.2 or textFor ~= target or textAdvice ~= advice or textKind ~= kind then
+			textAge, textFor, textAdvice, textKind = 0, target, advice, kind
+			local speed = target.isCorpse and math.max(lastSpeed, 8.75) or lastSpeed
+			H.writeCompass(self, target, advice, pMap, kind, yd, speed)
 		end
-		H.showSteps(self, not target.isCorpse and ns.Travel and ns.Travel.getSteps(target) or nil)
 	end
+	hud:SetScript("OnShow", function() textAge = 1 end)
 	hud:SetScript("OnUpdate", function(self, elapsed)
 		tick = tick + (elapsed or 0)
 		if tick < 0.03 then return end
+		textAge = textAge + tick
 		tick = 0
 		pcall(updateCompassTick, self)
 	end)
@@ -7303,13 +7427,22 @@ function H.dotMinimapWay(n, pts, left, view, x, y)
 	return n
 end
 
+function H.hideMinimapDots(from)
+	for i = from, S.miniDotsShown or 0 do Pools.miniDots[i]:Hide() end
+	S.miniDotsShown = from - 1
+end
+
 function H.updateMinimapWay()
 	if not W.miniOverlay or not Minimap or (Minimap.IsShown and not Minimap:IsShown()) then return end
-	local n = 0
 	local legs = ns.Travel and ns.Travel.getLegs(ns.activeTarget)
+	if not legs then
+		H.hideMinimapDots(1)
+		return
+	end
+	local n = 0
 	local pMap, px, py = Core.getPlayerMapAndPos()
 	local c, x, y
-	if legs and pMap and px then c, x, y = Core.getWorldPos(pMap, px, py) end
+	if pMap and px then c, x, y = Core.getWorldPos(pMap, px, py) end
 	local view = c and H.readMinimapView()
 	for i = 1, view and #legs or 0 do
 		local leg = legs[i]
@@ -7325,7 +7458,8 @@ function H.updateMinimapWay()
 			n = H.dotMinimapWay(n, pts, left, view, x, y)
 		end
 	end
-	for i = n + 1, #Pools.miniDots do Pools.miniDots[i]:Hide() end
+	S.miniDotsShown = math.max(n, S.miniDotsShown or 0)
+	H.hideMinimapDots(n + 1)
 end
 
 function H.updateMinimapPins(forceRebuild)
@@ -7375,6 +7509,7 @@ function H.updateMinimapPins(forceRebuild)
 	local view = H.readMinimapView()
 	if not view then return end
 
+	local icon = H.getDiscoveryIcon()
 	local shownCount = 0
 	for i = 1, #entries do
 		local e = entries[i]
@@ -7382,7 +7517,11 @@ function H.updateMinimapPins(forceRebuild)
 		if ox then
 			shownCount = shownCount + 1
 			local pin = H.acquireMinimapPin(shownCount)
-			H.styleMinimapPin(pin, e, view.level)
+			-- Its looks depend on these alone
+			if pin._entry ~= e or pin._target ~= ns.activeTarget or pin._icon ~= icon or pin._base ~= view.level then
+				H.styleMinimapPin(pin, e, view.level)
+				pin._target, pin._icon, pin._base = ns.activeTarget, icon, view.level
+			end
 			if not pin:IsShown()
 				or math.abs(ox - (pin._lastOx or -9999)) > 0.25
 				or math.abs(oy - (pin._lastOy or -9999)) > 0.25 then
@@ -8069,9 +8208,7 @@ function H.buildQuestPageButtons()
 			local res = Core.resolveActiveQuestNavTarget(qid, wmID)
 			if res then
 				Core.setWaypoint(res.mapID, res.nx, res.ny, res.label, nil)
-				if WorldMapFrame and WorldMapFrame.SetMapID and res.mapID ~= wmID then
-					WorldMapFrame:SetMapID(res.mapID)
-				end
+				Core.showMap(res.mapID)
 			else
 				Core.print(L("Bu görev için harita koordinatı bulunamadı.", "No map coordinates found for this quest."))
 			end
