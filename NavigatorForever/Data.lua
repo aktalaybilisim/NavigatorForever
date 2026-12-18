@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.3.12"
+ns.VERSION = "0.4.0"
 ns.LOGO = "Interface\\AddOns\\NavigatorForever\\Media\\Logo"
 ns.ARROW_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\Arrow"
 ns.ARROW_GEM_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\ArrowGem"
@@ -125,6 +125,7 @@ ns.DEFAULTS = {
 	arrowStyle = "crest3d",
 	hideHudInCombat = true,
 	autoClearOnArrival = true,
+	travelAdvice = true,
 	rightClickQuestNav = true,
 	trackCorpse = true,
 	showQuestTimers = true,

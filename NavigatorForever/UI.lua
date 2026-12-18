@@ -1187,10 +1187,269 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Refresh map canvas pins
 
+-- The travel advice's route on the world map: a row of dots per leg (gold on foot, blue in flight, green by zeppelin
+-- or boat), drawn with the game's own party dot, and an icon at each stop (the flight master, the zeppelin tower or
+-- pier, the Hearthstone's inn, the teleport's city). Only what lies on the continent of the map shown: a point of
+-- another continent has no place on it.
+local routeDots, routeIcons = {}, { plain = {}, round = {}, shadows = {}, tiles = {} }
+local ROUTE_RGB = { walk = { 1.0, 0.82, 0.2 }, fly = { 0.4, 0.75, 1.0 }, zeppelin = { 0.35, 0.95, 0.65 }, boat = { 0.35, 0.95, 0.65 } }
+local ROUTE_DOT = "WhiteCircle-RaidBlips" -- a white dot with a dark rim; tinted per leg
+local ROUND_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+-- On screen, at every zoom of the map
+local ROUTE_ICON_SIZE, ROUTE_DOT_SIZE, ROUTE_DOT_GAP, ROUTE_DOT_MAX = 24, 9, 15, 600
+-- The zeppelin picture is wider than tall, and as pale as the map: a dark copy under it sets it off
+local ROUTE_PICTURE_HEIGHT, ROUTE_SHADOW = 36, 1.5
+
+function H.hideRoute()
+	for i = 1, #routeDots do routeDots[i]:Hide() end
+	for _, pool in pairs(routeIcons) do
+		for i = 1, #pool do pool[i]:Hide() end
+	end
+end
+
+local function routeDot(n)
+	local dot = routeDots[n]
+	if not dot then
+		dot = W.overlay:CreateTexture(nil, "OVERLAY", nil, 5)
+		if not dot then return nil end
+		if not (atlasExists(ROUTE_DOT) and setAtlas(dot, ROUTE_DOT, false)) then
+			dot:SetColorTexture(1, 1, 1, 1)
+			if dot.SetMask then pcall(dot.SetMask, dot, ROUND_MASK) end
+		end
+		routeDots[n] = dot
+	end
+	return dot
+end
+
+local function routeIcon(round, n)
+	local pool = round and routeIcons.round or routeIcons.plain
+	local tex = pool[n]
+	if not tex then
+		tex = W.overlay:CreateTexture(nil, "OVERLAY", nil, 6)
+		if round and tex.SetMask then pcall(tex.SetMask, tex, ROUND_MASK) end
+		pool[n] = tex
+	end
+	return tex
+end
+
+-- Lays a picture made of tiles (Travel.ZEPPELIN) on textures texs[first..], its box centred on (cx, cy) from parent's
+-- point relPoint and height tall; a tile outside the box is hidden, the rest cut to it
+function H.layPicture(texs, first, parent, relPoint, cx, cy, pic, height)
+	local x0, y0, x1, y1 = pic.box[1], pic.box[2], pic.box[3], pic.box[4]
+	local k, size = height / (y1 - y0), pic.tile
+	local left, top = cx - (x1 - x0) * k / 2, cy + height / 2
+	for i = 1, #pic.files do
+		local tex = texs[first + i - 1]
+		if tex then
+			local tx, ty = ((i - 1) % pic.cols) * size, math.floor((i - 1) / pic.cols) * size
+			local ix0, iy0 = math.max(x0, tx), math.max(y0, ty)
+			local ix1, iy1 = math.min(x1, tx + size), math.min(y1, ty + size)
+			if ix1 > ix0 and iy1 > iy0 then
+				tex:SetTexture(pic.files[i])
+				if tex.SetTexCoord then
+					tex:SetTexCoord((ix0 - tx) / size, (ix1 - tx) / size, (iy0 - ty) / size, (iy1 - ty) / size)
+				end
+				tex:SetSize((ix1 - ix0) * k, (iy1 - iy0) * k)
+				tex:ClearAllPoints()
+				tex:SetPoint("TOPLEFT", parent, relPoint, left + (ix0 - x0) * k, top - (iy0 - y0) * k)
+				tex:Show()
+			else
+				tex:Hide()
+			end
+		end
+	end
+end
+
+-- The n-th picture on the route, centred on (cx, cy) of the map, with its shadow
+local function routePicture(n, pic, cx, cy, scale)
+	local shadows, tiles, first = routeIcons.shadows, routeIcons.tiles, (n - 1) * #pic.files + 1
+	for i = first, first + #pic.files - 1 do
+		if not tiles[i] then
+			shadows[i] = W.overlay:CreateTexture(nil, "OVERLAY", nil, 6)
+			shadows[i]:SetVertexColor(0, 0, 0, 0.75)
+			tiles[i] = W.overlay:CreateTexture(nil, "OVERLAY", nil, 7)
+		end
+	end
+	local height, off = ROUTE_PICTURE_HEIGHT / scale, ROUTE_SHADOW / scale
+	H.layPicture(shadows, first, W.overlay, "TOPLEFT", cx + off, cy - off, pic, height)
+	H.layPicture(tiles, first, W.overlay, "TOPLEFT", cx, cy, pic, height)
+end
+
+-- Dots evenly along a leg, ROUTE_DOT_GAP apart on screen, none at its ends (where the stop icons stand) and none off
+-- the map; returns how many dots are now shown
+local function dotLeg(n, ax, ay, bx, by, rgb, cw, ch, scale)
+	local len = math.sqrt(((bx - ax) * cw) ^ 2 + ((by - ay) * ch) ^ 2) * scale
+	local count = math.floor(len / ROUTE_DOT_GAP)
+	local size = ROUTE_DOT_SIZE / scale
+	for k = 0, count - 1 do
+		if n >= ROUTE_DOT_MAX then break end
+		local t = (k + 0.5) / count
+		local x, y = ax + (bx - ax) * t, ay + (by - ay) * t
+		if x >= 0 and x <= 1 and y >= 0 and y <= 1 then
+			local dot = routeDot(n + 1)
+			if not dot then break end
+			n = n + 1
+			dot:SetVertexColor(rgb[1], rgb[2], rgb[3], 1)
+			dot:SetSize(size, size)
+			dot:ClearAllPoints()
+			dot:SetPoint("CENTER", W.overlay, "TOPLEFT", x * cw, -y * ch)
+			dot:Show()
+		end
+	end
+	return n
+end
+
+function H.drawRoute(mapID, cw, ch)
+	H.hideRoute()
+	local Travel, target = ns.Travel, ns.activeTarget
+	if not Travel or not target or not W.overlay then return end
+	local advice = Travel.getAdvice(target)
+	if not advice or not advice.legs then return end
+	local mapCont = Core.getWorldPos(mapID, 0.5, 0.5)
+	if not mapCont then return end
+	local scale = getCanvasScale()
+	local n = 0
+	local stops, seen = {}, {}
+	local function addStop(pt)
+		if pt and not seen[pt] and pt.c == mapCont then
+			seen[pt] = true
+			stops[#stops + 1] = pt
+		end
+	end
+	for i = 1, #advice.legs do
+		local leg = advice.legs[i]
+		local rgb = ROUTE_RGB[leg.mode]
+		if rgb and leg.from.c == mapCont and leg.to.c == mapCont then
+			local ax, ay = Travel.mapPos(leg.from, mapID)
+			local bx, by = Travel.mapPos(leg.to, mapID)
+			if ax and bx then n = dotLeg(n, ax, ay, bx, by, rgb, cw, ch, scale) end
+		end
+		if leg.mode ~= "walk" then
+			if leg.mode == "fly" or leg.mode == "zeppelin" or leg.mode == "boat" then addStop(leg.from) end
+			addStop(leg.to)
+		end
+	end
+	local count = { plain = 0, round = 0, pictures = 0 }
+	for i = 1, #stops do
+		local pt = stops[i]
+		local x, y = Travel.mapPos(pt, mapID)
+		local icon = Travel.iconFor(pt)
+		if x and icon and icon.picture then
+			count.pictures = count.pictures + 1
+			routePicture(count.pictures, icon.picture, x * cw, -y * ch, scale)
+		elseif x and icon and (icon.atlas or icon.file) then
+			local useAtlas = icon.atlas and atlasExists(icon.atlas)
+			local shape = (icon.round and not useAtlas) and "round" or "plain"
+			count[shape] = count[shape] + 1
+			local tex = routeIcon(shape == "round", count[shape])
+			setTextureOrAtlas(tex, useAtlas and icon.atlas or nil, icon.file)
+			local size = ROUTE_ICON_SIZE * (useAtlas and icon.size or 1) / scale
+			tex:SetSize(size, size)
+			tex:ClearAllPoints()
+			tex:SetPoint("CENTER", W.overlay, "TOPLEFT", x * cw, -y * ch)
+			tex:Show()
+		end
+	end
+end
+
+-- The icon of a travel step for a line of text (the compass), or "" (also for a picture, which a line of text cannot
+-- hold: H.showDetailPicture draws it beside the line)
+function H.travelIconText(pt)
+	if not pt or not ns.Travel then return "" end
+	local icon = ns.Travel.iconFor(pt)
+	if not icon or icon.picture then return "" end
+	if icon.atlas and atlasExists(icon.atlas) then
+		local px = (icon.size or 1) > 1 and 20 or 16
+		return "|A:" .. icon.atlas .. ":" .. px .. ":" .. px .. "|a "
+	end
+	if not icon.file then return "" end
+	if icon.round then return "|T" .. icon.file .. ":16:16:0:0:64:64:5:59:5:59|t " end
+	return "|T" .. icon.file .. ":16:16|t "
+end
+
+-- The compass's travel line with a picture (the zeppelin) just left of its text, or the picture hidden
+local DETAIL_PICTURE_HEIGHT = 15
+function H.showDetailPicture(hud, pt)
+	local icon = pt and ns.Travel and ns.Travel.iconFor(pt)
+	local pic = icon and icon.picture
+	hud._detailPic = hud._detailPic or {}
+	local texs = hud._detailPic
+	if not pic then
+		for i = 1, #texs do texs[i]:Hide() end
+		return false
+	end
+	for i = 1, #pic.files do
+		if not texs[i] then texs[i] = hud:CreateTexture(nil, "OVERLAY") end
+	end
+	local d = hud._detail
+	local textW = math.min((d.GetStringWidth and d:GetStringWidth()) or 0, d.GetWidth and d:GetWidth() or 240)
+	local picW = (pic.box[3] - pic.box[1]) * DETAIL_PICTURE_HEIGHT / (pic.box[4] - pic.box[2])
+	H.layPicture(texs, 1, d, "CENTER", -textW / 2 - 3 - picW / 2, 0, pic, DETAIL_PICTURE_HEIGHT)
+	return true
+end
+
+-- The steps of the way in a row under the compass ("Flight > Boat > Flight"), each with its icon: the current one
+-- bright, the later ones dim. One step alone needs no row: the line above already names it.
+local STEP_PICTURE_HEIGHT = 20
+function H.showSteps(hud, steps)
+	if not steps or #steps < 2 then steps = {} end
+	local keys = {}
+	for i = 1, #steps do keys[i] = steps[i].name .. ":" .. tostring(steps[i].pt.faction or "") end
+	local key = table.concat(keys, ">")
+	if hud._stepsKey == key then return end
+	hud._stepsKey = key
+	hud._steps = hud._steps or {}
+	local row = hud._steps
+	for i = 1, #row do
+		row[i].text:Hide()
+		for k = 1, #row[i].texs do row[i].texs[k]:Hide() end
+	end
+	local width, GAP = 0, 3
+	for i = 1, #steps do
+		local item = row[i]
+		if not item then
+			item = { text = makeText(hud, 11, FONT, 1, 1, 1, "OUTLINE"), texs = {} }
+			row[i] = item
+		end
+		local icon = ns.Travel.iconFor(steps[i].pt)
+		item.pic = icon and icon.picture or nil
+		item.picW = item.pic and (item.pic.box[3] - item.pic.box[1]) * STEP_PICTURE_HEIGHT / (item.pic.box[4] - item.pic.box[2]) or 0
+		if i == 1 then
+			item.text:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		else
+			item.text:SetTextColor(0.72, 0.74, 0.78)
+		end
+		item.text:SetText(H.travelIconText(steps[i].pt) .. T(steps[i].name) .. (i < #steps and "  >" or ""))
+		item.w = (item.pic and item.picW + GAP or 0) + (num(item.text:GetStringWidth()) or 0)
+		width = width + item.w + (i > 1 and 2 * GAP or 0)
+	end
+	local x = -width / 2
+	for i = 1, #steps do
+		local item = row[i]
+		if item.pic then
+			for k = 1, #item.pic.files do
+				if not item.texs[k] then item.texs[k] = hud:CreateTexture(nil, "OVERLAY") end
+			end
+			H.layPicture(item.texs, 1, hud._detail, "BOTTOM", x + item.picW / 2, -12, item.pic, STEP_PICTURE_HEIGHT)
+		end
+		item.text:ClearAllPoints()
+		item.text:SetPoint("LEFT", hud._detail, "BOTTOM", x + (item.pic and item.picW + GAP or 0), -12)
+		item.text:Show()
+		x = x + item.w + 2 * GAP
+	end
+end
+
+function UI.onTravelAdviceChanged()
+	if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() and H.schedulePinsRefresh then
+		H.schedulePinsRefresh()
+	end
+end
+
 local function refreshCanvasPins()
 	if not W.overlay or not WorldMapFrame or not WorldMapFrame.IsShown or not WorldMapFrame:IsShown() then
 		return
 	end
+	H.hideRoute()
 	hidePool(Pools.discovery)
 	hidePool(Pools.flights)
 	hidePool(Pools.dungeons)
@@ -1354,6 +1613,9 @@ local function refreshCanvasPins()
 			end
 		end
 	end
+
+	-- 5. The travel advice's route
+	pcall(H.drawRoute, mapID, cw, ch)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -4968,6 +5230,7 @@ local function buildSettingsHolder(parent)
 	end
 	addCheck("hideHudInCombat",             L("Savaşta Navigasyon Okunu Gizle", "Hide Navigation Arrow in Combat"))
 	addCheck("autoClearOnArrival",          L("Hedefe Gelince 3D Oku Otomatik Kaldır", "Auto-Clear 3D Arrow on Arrival"))
+	addCheck("travelAdvice",                L("Uzak Hedefe Yol Tarifi (Kuşçu, Hearthstone, Zeplin)", "Travel Advice for Far Targets (Flights, Hearthstone, Boats)"))
 	addCheck("rightClickQuestNav",          L("Haritada Görev/Pin Sağ Tık & Shift+Tık Navigasyon", "Right-Click / Shift-Click Map Quests to Navigate"))
 	addCheck("trackCorpse",                 L("Ölünce Cesedi Göster", "Track Corpse on Death"))
 	addCheck("showQuestTimers",             L("Görev Sürelerini Ekranda Göster", "Show Quest Timers on Screen"))
@@ -5990,6 +6253,7 @@ local function buildTrackerHUD()
 			if spd and spd >= 1.5 then
 				lastSpeed = spd
 			end
+			if ns.Travel then ns.Travel.noteSpeed(spd) end
 		end
 		local effSpeed = target.isCorpse and math.max(lastSpeed, 8.75) or lastSpeed
 
@@ -6062,7 +6326,18 @@ local function buildTrackerHUD()
 			end
 		end
 
-		if pMap == target.mapID and px and py then
+		-- Travel advice for a far target: head for its first stop (a flight master or a dock) first
+		local advice = (not target.isCorpse) and ns.Travel and ns.Travel.getAdvice(target) or nil
+		local stopRel, stopYd = nil, nil
+		if advice and advice.stop then stopRel, stopYd = ns.Travel.headingTo(advice.stop, facing) end
+		if stopRel then
+			applyArrowOrientation(stopRel, false)
+			local distStr = Explore.formatDistance(stopYd, isTr) or ""
+			local etaStr = Explore.formatETA(stopYd, effSpeed, isTr)
+			self._sub:SetTextColor(0.96, 0.97, 1.0)
+			self._sub:SetText(T(etaStr and (distStr .. "  (" .. etaStr .. ")") or distStr))
+			self._detail:Hide()
+		elseif pMap == target.mapID and px and py then
 			local ww, wh = Core.getMapWorldSize(target.mapID)
 			local rel = Explore.relativeAngle(px, py, target.nx, target.ny, facing, ww, wh)
 			applyArrowOrientation(rel, target.isCorpse)
@@ -6122,6 +6397,20 @@ local function buildTrackerHUD()
 					end
 				end
 			end
+			-- Any other target on another map of the same continent: the way through the world positions
+			if not routedCrossZone and pMap and px and py then
+				local rel, yd = Core.getCrossMapHeading(pMap, px, py, target.mapID, target.nx, target.ny, facing)
+				if rel then
+					applyArrowOrientation(rel, target.isCorpse)
+					local distStr = Explore.formatDistance(yd, isTr)
+					local etaStr = Explore.formatETA(yd, effSpeed, isTr)
+					self._sub:SetTextColor(0.96, 0.97, 1.0)
+					self._sub:SetText(T(etaStr and (distStr .. "  (" .. etaStr .. ")") or distStr))
+					self._detail:SetText(T(Core.getMapName(target.mapID) .. " (" .. Explore.formatCoords(target.nx, target.ny) .. ")"))
+					self._detail:Show()
+					routedCrossZone = true
+				end
+			end
 			if not routedCrossZone then
 				applyArrowOrientation(0, target.isCorpse, 1.0, 0.82, 0.32)
 				self._sub:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
@@ -6129,6 +6418,16 @@ local function buildTrackerHUD()
 				self._detail:Hide()
 			end
 		end
+		if advice and advice.text then
+			self._detail:SetTextColor(0.55, 0.85, 1.0)
+			self._detail:SetText(H.travelIconText(advice.iconPt) .. T(advice.text))
+			self._detail:Show()
+			H.showDetailPicture(self, advice.iconPt)
+		else
+			self._detail:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
+			H.showDetailPicture(self, nil)
+		end
+		H.showSteps(self, not target.isCorpse and ns.Travel and ns.Travel.getSteps(target) or nil)
 	end
 	hud:SetScript("OnUpdate", function(self, elapsed)
 		tick = tick + (elapsed or 0)

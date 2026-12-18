@@ -75,6 +75,21 @@ in, and they are listed there, with the zone they came from. So you finish them 
 
 **Nine looks:** eight 3D arrows and a bronze compass. Pick one in Settings, and move it with Alt + drag.
 
+## Far away? It finds the quickest way
+
+![Far away? It finds the quickest way](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/12_travel.jpg)
+
+- **It weighs every way there:** riding, flights, zeppelins and boats, your Hearthstone when it is ready, and your teleports
+  if you are a Mage with the rune for it.
+- **The steps stand below the arrow,** such as `Teleport > Zeppelin > Flight`. The arrow takes you to the flight master or the
+  zeppelin tower first, and a step drops out once it is done.
+- **Open a flight master once,** and it counts only the flight points this character knows.
+
+![The whole way, drawn on your map](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/13_route.jpg)
+
+The World Map shows the same way as a row of dots: gold on foot, blue in flight, green by zeppelin or boat. If you would
+rather find your own way, turn off **Travel Advice for Far Targets** in Settings.
+
 ## No corner left undiscovered
 
 ![No corner left undiscovered](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/08_explore.jpg)
@@ -220,6 +235,17 @@ bölgenin haritasını açın, geldikleri bölgenin adıyla orada listelenirler.
 - **Ayağınıza dolanmaz.** Savaşta gizlenir, vardığınızda kaybolur.
 - **Öldüğünüzde** cesedinizi gösterir. Dirilince gittiğiniz yere geri döner.
 - **Dokuz görünüm:** sekiz 3D ok ve bronz bir pusula. Ayarlar'dan seçin, Alt + sürükle ile taşıyın.
+
+### Uzakta mı? En çabuk yolu bulur
+
+- **Bütün yolları tartar:** binekle gitmeyi, uçuşları, zeplin ve gemileri, hazırsa Hearthstone'unuzu, Mage'seniz ve runeniz
+  varsa teleportlarınızı.
+- **Adımlar okun altında durur,** örneğin `Portal > Zeplin > Kuşçu`. Ok sizi önce kuşçuya ya da zeplin kulesine götürür, biten
+  adım listeden düşer.
+- **Bir kuşçuyu bir kez açın,** artık yalnız bu karakterin bildiği uçuş noktalarını hesaba katar.
+- **Dünya Haritası aynı yolu noktalarla çizer:** yaya altın, uçuşta mavi, zeplin ya da gemide yeşil.
+
+Yolunuzu kendiniz bulmak isterseniz Ayarlar'dan **Uzak Hedefe Yol Tarifi**'ni kapatın.
 
 ### Keşfedilmedik köşe kalmasın
 

@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Version 0.3.12 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
+Version 0.4.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
 
 Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that name, so from 0.3.0 the folder is `NavigatorForever` and the command is `/nf`.
 
@@ -90,6 +90,7 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 - **Auto-Clear on Arrival (`autoClearOnArrival = true`):** Reaching within ~18 yards of a normal destination automatically clears the 3D Navigation Arrow (includes a near-start guard so clicking a nearby NPC never insta-clears, while preserving discovery & corpse behavior).
 - **Combat Auto-Hide & Secret-Value Safety (`hideHudInCombat = true`):** Hides the 3D Navigation HUD cleanly during combat and restores it immediately afterward without clearing your target; all `OnUpdate` and unit/map reads guard WoW Forever 12.x engine secret values (`issecretvalue`).
 - **Automatic Corpse Tracking (`trackCorpse = true`):** Automatically points a crimson arrow to your corpse on death (with cross-zone continent bearing fallback) and restores your previous waypoint upon resurrection.
+- **Travel advice for far targets (`travelAdvice = true`):** for a target far away or on the other continent the compass points to the first step of the quickest way (a flight master of your side, the zeppelin tower or boat dock, or your Hearthstone or a Mage teleport) and names it (`Flight: Orgrimmar > Gadgetzan`); the steps still ahead stand in a row below (`Flight > Boat > Flight`). The route is told once in chat and drawn on the World Map as a row of dots, with the game's own art at its stops: the flight master, the goblin zeppelin of the game's credits, the ship of your side (an Alliance galleon or a Horde dreadnaught) and the Hearthstone. Opening a flight master teaches it which flight points this character knows.
 - **TomTom:** when TomTom is loaded, Navigator Forever asks once whether its own 3D compass or TomTom's arrow should show the way. With TomTom, every target (quests, discovery points, professions, dungeons, flights, map Shift-click, `/nf way`, corpse) becomes one TomTom waypoint and the compass stays hidden. Change it in Settings (`Use TomTom Arrow Instead of Compass`) or with `/nf arrow`.
 
 <p align="center"><img src="media/shot_corpse_3d.png" alt="Live in-game true-3D navigation arrow pointing to your corpse with distance and ETA"> <img src="media/arrows_3d_showcase.png" width="440" alt="All 8 true-3D perspective navigation arrow styles across 5 angles"></p>
@@ -107,7 +108,7 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 ### 9. Settings Tab: Turn Every Feature On or Off
 Everything above can be switched on or off in the **Settings** tab (gear button or `/nf settings`), which has its own search box:
 - **Exploration & Fog of War:** discovery pins, 4 discovery icon styles (`Compass`, `Spyglass`, `Cyan`, `Gold`), also show explored points, highlight area on hover, Auto-Next Explorer Tour, reveal unexplored fog, tint unexplored areas (`Blue`, `Sepia`, `Dark`, `Gold`, `None`).
-- **Map & Compass:** open the panel with the World Map, hide low-level quests, Zone Info Plaque, profession NPCs, only my learned professions, opposite-faction profession NPCs, Minimap pins, dungeon & raid entrances, 3D Navigation HUD + 9 selectable arrow styles (8 true-3D + Compass), use TomTom arrow instead of compass (when TomTom is loaded), hide it in combat, auto-clear on arrival, Right-click / Shift-click map navigation, corpse tracking.
+- **Map & Compass:** open the panel with the World Map, hide low-level quests, Zone Info Plaque, profession NPCs, only my learned professions, opposite-faction profession NPCs, Minimap pins, dungeon & raid entrances, 3D Navigation HUD + 9 selectable arrow styles (8 true-3D + Compass), use TomTom arrow instead of compass (when TomTom is loaded), hide it in combat, auto-clear on arrival, travel advice for far targets, Right-click / Shift-click map navigation, corpse tracking.
 - **Appearance & Tools:** map scale and Zone Info Plaque size (`70%–140%`) with reset, language (`EN / TR`), real Turkish letters or ASCII, and a status report in chat.
 
 <p align="center"><img src="media/shot_settings.png" width="74%" alt="Settings tab"> <img src="media/shot_settings_2.png" width="22%" alt="Settings tab, compass and appearance options"></p>
@@ -160,7 +161,7 @@ Everything above can be switched on or off in the **Settings** tab (gear button 
 
 ## Installation
 
-1. Download the latest `NavigatorForever-0.3.12.zip` release (or install via CurseForge).
+1. Download the latest `NavigatorForever-0.4.0.zip` release (or install via CurseForge).
 2. Extract the `NavigatorForever` folder into your client's `Interface\AddOns\` directory:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`
@@ -183,7 +184,7 @@ npm install   # first time only
 npm test
 npm run globals
 
-# Package CurseForge / GitHub release zip (.release/NavigatorForever-0.3.12.zip)
+# Package CurseForge / GitHub release zip (.release/NavigatorForever-0.4.0.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 

@@ -32,6 +32,7 @@ local VALID_EVENTS = {
 	PLAYER_REGEN_DISABLED = true, PLAYER_REGEN_ENABLED = true,
 	USER_WAYPOINT_UPDATED = true,
 	SUPER_TRACKING_CHANGED = true,
+	TAXIMAP_OPENED = true, HEARTHSTONE_BOUND = true,
 }
 		if k == "RegisterEvent" then return function(self, ev)
 			if not VALID_EVENTS[ev] then error("Attempt to register unknown event: " .. tostring(ev), 2) end
@@ -594,7 +595,12 @@ C_Map = {
 	GetAreaInfo = function(aid) return nil end, -- lets fallback ns.AREA_NAMES test too
 	CanSetUserWaypointOnMap = function() return true end,
 	SetUserWaypoint = function(pt) blizzWaypoint = pt end,
-	GetUserWaypoint = function() return blizzWaypoint end,
+	-- As WoW Forever returns it: a new table whose position is a plain { x, y }, without Vector2D's GetXY
+	GetUserWaypoint = function()
+		if not blizzWaypoint then return nil end
+		local x, y = blizzWaypoint.position.GetXY(blizzWaypoint.position)
+		return { uiMapID = blizzWaypoint.uiMapID, position = { x = x, y = y } }
+	end,
 	HasUserWaypoint = function() return blizzWaypoint ~= nil end,
 	ClearUserWaypoint = function() blizzWaypoint = nil end,
 }
@@ -3495,6 +3501,58 @@ end)();
 	expect(mageRegularCount == 0,
 		"Special category quest (Mage 1951) from GetQuestsOnMap is not duplicated outside its collapsible Mage category")
 
+	-- Maps of neighbouring zones overlap (the Noxious Lair of Tanaris falls in the corner of Un'Goro Crater's map), so the
+	-- game also counts a quest on the map next door. Here Feralas's map overlaps the right end of The Hinterlands' map:
+	-- Northspring Feathers (9101, Feralas) is drawn at 0.9 and is not work here; Far Samples (9102) is drawn at 0.4, off
+	-- the only place Questie knows for it, so the game's word counts.
+	do
+		local oldLog, oldQuestsOnMap, oldQ = mockLog, C_QuestLog.GetQuestsOnMap, mockQuestieMods.QuestieDB.QueryQuestSingle
+		local oldToWorld, oldFromWorld, oldVector = C_Map.GetWorldPosFromMapPos, C_Map.GetMapPosFromWorldPos, CreateVector2D
+		mockLog = { { isHeader = true, title = "Feralas" },
+			{ isHeader = false, questID = 9101, title = "Northspring Feathers", level = 47 },
+			{ isHeader = false, questID = 9102, title = "Far Samples", level = 47 } }
+		onLogSet[9101], onLogSet[9102] = true, true
+		mockQuestieMods.QuestieDB.QueryQuestSingle = function(qid, field)
+			if qid == 9101 or qid == 9102 then
+				if field == "zoneOrSort" then return 357 end
+				if field == "objectives" then return { { { 7764, "Feralas target" } } } end
+				if field == "name" then return qid == 9101 and "Northspring Feathers" or "Far Samples" end
+				if field == "questLevel" then return 47 end
+				return nil
+			end
+			return oldQ(qid, field)
+		end
+		C_QuestLog.GetQuestsOnMap = function(mid)
+			if mid == 1425 then return { { questID = 9101, x = 0.9, y = 0.5 }, { questID = 9102, x = 0.4, y = 0.5 } } end
+			return {}
+		end
+		CreateVector2D = function(x, y) return { x = x, y = y } end
+		C_Map.GetWorldPosFromMapPos = function(mid, pos) return 0, { x = pos.x, y = pos.y } end
+		C_Map.GetMapPosFromWorldPos = function(continent, world, mid)
+			if mid == 1444 then return mid, { x = world.x - 0.8, y = world.y } end
+			return mid, { x = world.x, y = world.y }
+		end
+
+		local function listed()
+			nsX.Core.clearQuestCache(true)
+			local found = {}
+			local s = nsX.Core.getZoneQuestSummary(1425)
+			for _, q in ipairs(s and s.missing or {}) do found[q.id] = true end
+			return found
+		end
+		local found = listed()
+		expect(not found[9101], "A quest whose spot is in the neighbouring zone is not listed on the map that overlaps it")
+		expect(found[9102], "A quest the game places on this map, away from the zones Questie knows, stays listed")
+		C_Map.GetWorldPosFromMapPos = nil
+		expect(not listed()[9101], "Without world positions, Questie's zones decide")
+
+		mockLog, C_QuestLog.GetQuestsOnMap, mockQuestieMods.QuestieDB.QueryQuestSingle = oldLog, oldQuestsOnMap, oldQ
+		C_Map.GetWorldPosFromMapPos, C_Map.GetMapPosFromWorldPos, CreateVector2D = oldToWorld, oldFromWorld, oldVector
+		onLogSet[9101], onLogSet[9102] = nil, nil
+		nsX.Core.clearQuestCache(true)
+		nsX.Core.getZoneQuestSummary(1425) -- the continent list below reads this zone's cached summary
+	end
+
 	-- On Eastern Kingdoms continent map (1415), The Hinterlands (1425) includes cross-zone Testing the Vessel (3123)!
 	WorldMapFrame:SetMapID(1415)
 	runTimers(10)
@@ -3545,6 +3603,343 @@ end)();
 	end
 	nsX.Core.clearQuestCache(true)
 	WorldMapFrame:SetMapID(1429)
+	runTimers()
+end)()
+
+-- A target on another map of the same continent: the compass points to it through world positions, with the distance
+;(function()
+	local s = newSession({ lang = "tr" })
+	local oldWorld, oldVector = C_Map.GetWorldPosFromMapPos, CreateVector2D
+	local oldMap, oldX, oldY = playerMapID, playerX, playerY
+	CreateVector2D = function(x, y) return { x = x, y = y } end
+	-- Map 1444 lies 3000 yd north of map 1454, both 1000 yd wide. World x grows north and y west; map x east and map y south
+	local origin = { [1454] = { 0, 0 }, [1444] = { 3000, 0 } }
+	local otherContinent = nil
+	C_Map.GetWorldPosFromMapPos = function(mapID, pos)
+		local o = origin[mapID]
+		if not o then return nil end
+		return mapID == otherContinent and 2 or 1, CreateVector2D(o[1] - pos.y * 1000, o[2] - pos.x * 1000)
+	end
+	playerMapID, playerX, playerY = 1454, 0.5, 0.5
+
+	local rel, yd = s.Core.getCrossMapHeading(1454, 0.5, 0.5, 1444, 0.5, 0.5, 0)
+	expect(rel and math.abs(rel) < 0.01 and yd == 3000, "A spot 3000 yd north on the next map is straight ahead, 3000 yd away")
+	rel = s.Core.getCrossMapHeading(1454, 0.5, 0.5, 1444, 0.5, 0.5, math.pi / 2)
+	expect(rel and math.abs(rel + math.pi / 2) < 0.01, "Facing west, that spot is on the right")
+	rel = s.Core.getCrossMapHeading(1454, 0.5, 0.5, 1444, 0.8, 3.5, 0)
+	expect(rel and math.abs(rel + math.pi / 2) < 0.01, "A spot due east is on the right when facing north")
+	rel = s.Core.getCrossMapHeading(1454, 0.5, 0.5, 1444, 0.2, 3.5, 0)
+	expect(rel and math.abs(rel - math.pi / 2) < 0.01, "A spot due west is on the left when facing north")
+
+	s.Core.setWaypoint(1444, 0.5, 0.5, "Kuzeydeki", nil, true)
+	runTimers()
+	local hud = NavigatorForeverTrackerHUD
+	hud._OnUpdate(hud, 0.1)
+	expect(hud:IsShown() and (hud._sub._text or ""):find("2.7 km", 1, true) ~= nil
+		and hud._detail:IsShown() and (hud._detail._text or ""):find("Zone 1444 (50.0, 50.0)", 1, true) ~= nil,
+		"The compass gives the distance to a target in another zone and names that zone")
+
+	otherContinent = 1444
+	hud._OnUpdate(hud, 0.1)
+	expect(hud:IsShown() and (hud._sub._text or ""):find("Zone 1444", 1, true) ~= nil and not hud._detail:IsShown(),
+		"On another continent the compass names the target's zone instead of pointing")
+
+	s.Core.clearWaypoint(true)
+	C_Map.GetWorldPosFromMapPos, CreateVector2D = oldWorld, oldVector
+	playerMapID, playerX, playerY = oldMap, oldX, oldY
+	runTimers()
+end)()
+
+-- The game's map pin and a loading screen: the pin comes back at login, but never replaces a target chosen since
+;(function()
+	local s = newSession({ lang = "tr" })
+	local oldPin = blizzWaypoint
+	blizzWaypoint = UiMapPoint.CreateFromCoordinates(1444, 0.5, 0.5)
+	fire("PLAYER_ENTERING_WORLD", false, true)
+	expect(s.activeTarget and s.activeTarget.mapID == 1444, "The game's map pin is followed again after a /reload")
+	s.Core.setWaypoint(1425, 0.3, 0.3, "Gorev", nil, true)
+	fire("PLAYER_ENTERING_WORLD", false, false)
+	runTimers()
+	expect(s.activeTarget and s.activeTarget.mapID == 1425, "An old map pin does not replace the target at a loading screen")
+	blizzWaypoint = oldPin
+	s.Core.clearWaypoint(true)
+	runTimers()
+end)()
+
+-- Travel advice for a far target: flight masters of the player's side, the Hearthstone, the flight points a character
+-- knows, a zeppelin to the other continent, the compass and chat
+;(function()
+	local old = {
+		world = C_Map.GetWorldPosFromMapPos, mapPos = C_Map.GetMapPosFromWorldPos, vector = CreateVector2D,
+		taxi = C_TaxiMap, item = C_Item, container = C_Container, bind = GetBindLocation, faction = UnitFactionGroup,
+		level = UnitLevel, name = UnitName, realm = GetRealmName, map = playerMapID, x = playerX, y = playerY,
+	}
+	CreateVector2D = function(x, y) return { x = x, y = y } end
+	-- Each map: continent, the world spot of its top left corner and its size in yards (world x grows north, y west)
+	local maps = {
+		[1414] = { 1, 10000, 10000, 20000 }, [1454] = { 1, 3000, 2000, 1000 }, [1444] = { 1, -5000, 6000, 1000 },
+		[1411] = { 1, 2700, 1400, 1000 }, [1434] = { 2, 0, 0, 1000 },
+	}
+	C_Map.GetWorldPosFromMapPos = function(mapID, pos)
+		local m = maps[mapID]
+		if not m then return nil end
+		return m[1], CreateVector2D(m[2] - pos.y * m[4], m[3] - pos.x * m[4])
+	end
+	C_Map.GetMapPosFromWorldPos = function(c, pos, mapID)
+		local m = maps[mapID]
+		if not m or m[1] ~= c then return nil end
+		return mapID, CreateVector2D((m[3] - pos.y) / m[4], (m[2] - pos.x) / m[4])
+	end
+	-- Flight points on the Kalimdor map: plain { x, y } positions, as WoW Forever returns them
+	local function node(id, name, faction, wx, wy)
+		return { nodeID = id, name = name, faction = faction, position = { x = (10000 - wy) / 20000, y = (10000 - wx) / 20000 } }
+	end
+	local kalimdor = {
+		node(23, "Orgrimmar, Durotar", 1, 2400, 1500),
+		node(42, "Camp Mojache, Feralas", 1, -5400, 5500),
+		node(41, "Feathermoon, Feralas", 2, -5490, 5500),
+		node(25, "Crossroads, The Barrens", 1, -1000, 3000),
+		node(35, "Moyen de transport, Orgrimmar", 0, 2499, 1500),
+	}
+	local nodeState = nil
+	C_TaxiMap = {
+		GetTaxiNodesForMap = function(mapID) return mapID == 1414 and kalimdor or {} end,
+		GetAllTaxiNodes = function(mapID)
+			if mapID ~= 1414 then return {} end
+			local out = {}
+			for i = 1, #kalimdor do
+				out[i] = { nodeID = kalimdor[i].nodeID, name = kalimdor[i].name, state = nodeState[kalimdor[i].nodeID] or 2 }
+			end
+			return out
+		end,
+	}
+	local stones, hearthWait, bind = 0, 0, nil
+	local runes, class = 0, "WARRIOR"
+	local oldClass, oldBook = UnitClass, C_SpellBook
+	UnitClass = function() return class, class end
+	C_SpellBook = setmetatable({ IsSpellKnown = function(id) return id == 3566 end }, { __index = oldBook })
+	C_Item = { GetItemCount = function(id) return id == 6948 and stones or id == 17031 and runes or 0 end }
+	C_Container = { GetItemCooldown = function(id)
+		if hearthWait > 0 then return clock - 10, hearthWait + 10, 1 end
+		return 0, 0, 1
+	end }
+	GetBindLocation = function() return bind end
+	UnitFactionGroup = function() return "Horde" end
+	UnitLevel = function() return 30 end
+	UnitName = function() return "Tester" end
+	GetRealmName = function() return "Sim" end
+
+	local s = newSession({ lang = "tr" })
+	local T = s.Travel
+	playerMapID, playerX, playerY = 1454, 0.5, 0.5 -- world (2500, 1500), 100 yd south of the Orgrimmar flight master
+
+	local function plan(mapID, nx, ny)
+		T.invalidate()
+		return T.getAdvice({ mapID = mapID, nx = nx, ny = ny, label = "Hedef" })
+	end
+	local function chatCount(text)
+		local n = 0
+		for _, m in ipairs(chatLog) do if m:find(text, 1, true) then n = n + 1 end end
+		return n
+	end
+
+	-- 8900 yd away in Feralas: fly from Orgrimmar to Camp Mojache, not to the Alliance's Feathermoon
+	local a = plan(1444, 0.5, 0.5)
+	expect(a and a.stop and a.stop.label == "Orgrimmar" and a.text:find("Orgrimmar > Camp Mojache", 1, true) ~= nil,
+		"A far target on the same continent: fly from the nearest flight master of the player's side")
+	expect(a and a.total < a.direct * 0.5 and a.route:find("Camp Mojache", 1, true) ~= nil and not a.route:find("Feathermoon", 1, true),
+		"The flight is much quicker than walking and the opposite side's flight point is left out")
+	expect(a and not a.route:find("Moyen", 1, true), "The zeppelin towers the game lists among flight points are no flight, in any language")
+	expect(chatCount("Yol tarifi") == 1, "The route is told once in chat")
+	plan(1444, 0.5, 0.5)
+	expect(chatCount("Yol tarifi") == 1, "The same route is not told again")
+
+	-- The compass heads for the flight master first and names the flight
+	s.Core.setWaypoint(1444, 0.5, 0.5, "Hedef", nil, true)
+	runTimers()
+	T.invalidate()
+	local hud = NavigatorForeverTrackerHUD
+	hud._OnUpdate(hud, 0.1)
+	expect(hud:IsShown() and (hud._sub._text or ""):find("91 m", 1, true) ~= nil
+		and hud._detail:IsShown() and (hud._detail._text or ""):find("Orgrimmar > Camp Mojache", 1, true) ~= nil,
+		"The compass gives the distance to the flight master and the flight to take")
+	expect((hud._detail._text or ""):sub(1, 2) == "|T" and (hud._detail._text or ""):find("UI-Taxi-Icon-Red", 1, true) ~= nil,
+		"The flight's line starts with the Horde flight master icon")
+	local fIcon = T.iconFor(a.stop)
+	expect(fIcon.atlas == "TaxiNode_Horde" and fIcon.file:find("UI-Taxi-Icon-Red", 1, true),
+		"A Horde flight master's map icon is the game's Horde flight icon")
+
+	-- A near target needs no advice
+	expect(plan(1454, 0.5, 0.1) == nil, "A target 400 yd away gets no advice")
+
+	-- The Hearthstone bound at Camp Mojache beats the flight; on a long cooldown it is left out
+	stones, bind = 1, "Camp Mojache"
+	a = plan(1444, 0.5, 0.5)
+	expect(a and not a.stop and a.legs[1].mode == "hearth" and a.text:find("Hearthstone: Camp Mojache", 1, true) ~= nil,
+		"A Hearthstone bound near the target is the first step")
+	hearthWait = 60
+	a = plan(1444, 0.5, 0.5)
+	expect(a and a.legs[2] and a.legs[2].mode == "fly", "A Hearthstone on cooldown is not advised, even for a minute")
+	local oldCooldown = C_Container.GetItemCooldown
+	C_Container.GetItemCooldown = nil
+	a = plan(1444, 0.5, 0.5)
+	expect(a and a.legs[2] and a.legs[2].mode == "fly", "A Hearthstone whose cooldown cannot be read stays on the last one read")
+	C_Container.GetItemCooldown = oldCooldown
+	hearthWait, bind = 0, "The Crossroads"
+	a = plan(1414, 0.35, 0.55)
+	expect(a and a.legs[1].mode == "hearth", "An inn at The Crossroads is found by the flight master of Crossroads")
+	stones, bind = 0, nil
+
+	-- Teleports are for Mages only
+	local function hasTeleport(adv)
+		for i = 1, #(adv and adv.legs or {}) do
+			if adv.legs[i].mode == "teleport" then return true end
+		end
+		return false
+	end
+	local oldMapPos = C_Map.GetWorldPosFromMapPos
+	C_Map.GetWorldPosFromMapPos = function(mapID, v)
+		if mapID == 1456 then return oldMapPos(1444, v) end
+		return oldMapPos(mapID, v)
+	end
+	runes = 1
+	expect(not hasTeleport(plan(1444, 0.5, 0.5)), "A character who is not a Mage is never told to teleport")
+	class = "MAGE"
+	a = plan(1444, 0.5, 0.5)
+	expect(hasTeleport(a), "A Mage with a rune is told to teleport")
+	runes = 0
+	expect(not hasTeleport(plan(1444, 0.5, 0.5)), "A Mage without a rune is not told to teleport")
+	C_Map.GetWorldPosFromMapPos = oldMapPos
+
+	-- The flight master window tells which flight points this character knows: Camp Mojache is not one of them
+	nodeState = { [23] = 0 }
+	UnitGUID = function() return "Player-1-00000001" end
+	fire("TAXIMAP_OPENED")
+	expect(s.db.travel["Player-1-00000001"].taxiMaps[1414] and plan(1444, 0.5, 0.5) == nil,
+		"A character who knows only this flight master is sent on no flight; the record is kept under the character's GUID")
+	UnitGUID = nil
+	nodeState = { [23] = 0, [25] = 1 }
+	fire("TAXIMAP_OPENED")
+	expect(s.db.travel["Tester-Sim"] and s.db.travel["Tester-Sim"].taxi[25] and not s.db.travel["Tester-Sim"].taxi[42],
+		"The flight points a character knows are saved when the flight master window opens")
+	a = plan(1444, 0.5, 0.5)
+	expect(a and a.text:find("Orgrimmar > Crossroads", 1, true) ~= nil, "Only known flight points are used once they are known")
+
+	-- Zeppelins within a continent: Undercity to Grom'gol. Inside an instance nothing is advised
+	maps[1420] = { 2, 20000, 0, 1000 }
+	playerMapID, playerX, playerY = 1420, 0.6, 0.6
+	a = plan(1434, 0.3, 0.35)
+	expect(a and a.text:find("Undercity > Grom'gol", 1, true) ~= nil, "The Undercity zeppelin is advised within the Eastern Kingdoms")
+	local oldInstance = IsInInstance
+	IsInInstance = function() return true, "pvp" end
+	expect(plan(1434, 0.3, 0.35) == nil, "No travel advice inside a battleground")
+	IsInInstance = oldInstance
+	maps[1420] = nil
+	playerMapID, playerX, playerY = 1454, 0.5, 0.5
+
+	-- Another continent: walk to the zeppelin tower, ride to Grom'gol
+	a = plan(1434, 0.3, 0.35)
+	expect(a and a.stop and a.stop.kind == "dock" and a.text:find("Orgrimmar > Grom'gol", 1, true) ~= nil,
+		"A target on the other continent: take the zeppelin from the nearest tower")
+	s.Core.setWaypoint(1434, 0.3, 0.35, "Uzak", nil, true)
+	runTimers()
+	T.invalidate()
+	hud._OnUpdate(hud, 0.1)
+	expect(hud:IsShown() and (hud._sub._text or ""):find("559 m", 1, true) ~= nil
+		and (hud._detail._text or ""):find("Zeplin", 1, true) ~= nil,
+		"On another continent the compass points to the zeppelin tower")
+	-- The zeppelin is the goblin zeppelin of the game's credits: six tiles, shown just left of the compass line
+	local oldTexture = C_Texture
+	local known = { ["Vehicle-Air-Horde"] = true, ["FlightMasterFerry"] = true,
+		["Ships_Dreadnaught-Map"] = true, ["Ships_GalleonA-Map"] = true }
+	C_Texture = { GetAtlasInfo = function(name) return known[name] and { width = 32 } or nil end }
+	T.invalidate()
+	hud._OnUpdate(hud, 0.1)
+	local pic = hud._detailPic or {}
+	local tilesShown = #pic == 6
+	for i = 1, #pic do
+		tilesShown = tilesShown and pic[i]:IsShown() and pic[i]._tex == 131794 + i
+	end
+	expect((hud._detail._text or ""):sub(1, 6) == "Zeplin" and tilesShown,
+		"The zeppelin's line shows the game's zeppelin picture beside it, not in the text")
+	expect(pic[3] and pic[3]._tc and math.abs(pic[3]._tc[2] - 182 / 256) < 0.001,
+		"The zeppelin picture's tiles are cut to the zeppelin")
+	local zIcon = T.iconFor(a.stop)
+	expect(zIcon.picture == T.ZEPPELIN and zIcon.atlas == "Vehicle-Air-Horde",
+		"Zeppelin towers get the credits' zeppelin, with the airship when it cannot be drawn")
+
+	-- Ships: the shipyard's ship of the player's side, else the flight map's ferry, else the flight master icon
+	local hShip = T.iconFor({ kind = "dock", ride = "boat" })
+	UnitFactionGroup = function() return "Alliance", "Alliance" end
+	local aShip = T.iconFor({ kind = "dock", ride = "boat" })
+	UnitFactionGroup = function() return "Horde", "Horde" end
+	expect(hShip.atlas == "Ships_Dreadnaught-Map" and hShip.size > 1 and aShip.atlas == "Ships_GalleonA-Map",
+		"A Horde player's ships are the dreadnaught, an Alliance player's the Alliance galleon")
+	known["Ships_Dreadnaught-Map"] = nil
+	local ferry = T.iconFor({ kind = "dock", ride = "boat" })
+	C_Texture = nil
+	local bare = T.iconFor({ kind = "dock", ride = "boat" })
+	C_Texture = oldTexture
+	expect(ferry.atlas == "FlightMasterFerry" and not ferry.size and bare.atlas == nil
+		and bare.file:find("Tracking\\FlightMaster", 1, true) ~= nil,
+		"Without the ship a pier gets the flight map's ferry, without that the flight master tracking icon")
+	local hIcon = T.iconFor({ kind = "hearth" })
+	expect(hIcon.file:find("INV_Misc_Rune_01", 1, true) and hIcon.round == true, "The Hearthstone's inn gets a round Hearthstone icon")
+	T.invalidate()
+	hud._OnUpdate(hud, 0.1)
+	s.Core.setWaypoint(1454, 0.5, 0.1, "Yakin", nil, true)
+	runTimers()
+	T.invalidate()
+	hud._OnUpdate(hud, 0.1)
+	expect(not (hud._detailPic[1]):IsShown(), "The zeppelin picture goes away with the zeppelin advice")
+
+	-- The steps in a row under the compass: from the Crossroads a flight to Orgrimmar, then the zeppelin
+	local function stepRow()
+		local out = {}
+		for i = 1, #(hud._steps or {}) do
+			local item = hud._steps[i]
+			if item.text:IsShown() then out[#out + 1] = item.text._text end
+		end
+		return table.concat(out, " ")
+	end
+	expect(stepRow() == "", "A single step gets no row of its own")
+	playerMapID, playerX, playerY = 1414, 0.35, 0.55
+	s.Core.setWaypoint(1434, 0.3, 0.35, "Uzak", nil, true)
+	runTimers()
+	T.invalidate()
+	hud._OnUpdate(hud, 0.1)
+	local row = stepRow()
+	expect(row:find("UI-Taxi-Icon-Red", 1, true) ~= nil and row:find("u  > Zeplin$") ~= nil,
+		"The steps stand in a row under the compass: flight, then zeppelin")
+	expect(hud._steps[2].texs[1]:IsShown() and not (hud._steps[1].texs[1] and hud._steps[1].texs[1]:IsShown()),
+		"The zeppelin's step has the zeppelin picture")
+	expect(hud._steps[1].text._textColor[1] > hud._steps[2].text._textColor[1], "The current step is brighter than the next")
+	local oldTaxi = UnitOnTaxi
+	UnitOnTaxi = function() return true end
+	T.invalidate()
+	hud._OnUpdate(hud, 0.1)
+	expect(stepRow() == row, "The steps stay during the flight")
+	UnitOnTaxi = oldTaxi
+	playerMapID, playerX, playerY = 1454, 0.5, 0.5
+	T.invalidate()
+	hud._OnUpdate(hud, 0.1)
+	expect(stepRow() == "" and not hud._steps[2].texs[1]:IsShown(), "After the flight only the zeppelin is left, without a row")
+
+	-- The world map draws the route: its points are placed back on a map
+	local mx, my = T.mapPos(a.legs[1].from, 1454)
+	expect(mx and math.abs(mx - 0.5) < 0.001 and math.abs(my - 0.5) < 0.001, "A route point is placed back on the map")
+
+	-- The setting turns it off
+	s.db.travelAdvice = false
+	expect(plan(1444, 0.5, 0.5) == nil, "No advice when the setting is off")
+	s.db.travelAdvice = true
+
+	s.Core.clearWaypoint(true)
+	C_Map.GetWorldPosFromMapPos, C_Map.GetMapPosFromWorldPos, CreateVector2D = old.world, old.mapPos, old.vector
+	C_TaxiMap, C_Item, C_Container, GetBindLocation = old.taxi, old.item, old.container, old.bind
+	UnitClass, C_SpellBook = oldClass, oldBook
+	UnitFactionGroup, UnitLevel, UnitName, GetRealmName = old.faction, old.level, old.name, old.realm
+	playerMapID, playerX, playerY = old.map, old.x, old.y
 	runTimers()
 end)()
 

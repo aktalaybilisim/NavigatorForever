@@ -89,6 +89,44 @@ function Core.getPlayerPosOnMap(mapID)
 	return nx, ny
 end
 
+-- x and y of a map position, or nil. A position the game returns by itself has GetXY; one inside a table it returns
+-- does not on WoW Forever: the `position` of C_Map.GetUserWaypoint() is a plain { x = , y = } (seen in the game).
+function Core.readXY(pos)
+	if type(pos) ~= "table" then return nil, nil end
+	local x, y
+	if pos.GetXY then
+		local ok, a, b = pcall(pos.GetXY, pos)
+		if not ok then return nil, nil end
+		x, y = a, b
+	else
+		x, y = pos.x, pos.y
+	end
+	if ns.isSecret(x) or ns.isSecret(y) or type(x) ~= "number" or type(y) ~= "number" then return nil, nil end
+	return x, y
+end
+
+-- Where a spot of a map lies in the world: the continent's id and x, y in yards, or nil.
+function Core.getWorldPos(mapID, nx, ny)
+	if not (mapID and nx and ny and C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return nil end
+	local ok, continent, world = pcall(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(nx, ny))
+	if not ok or ns.isSecret(continent) or type(continent) ~= "number" then return nil end
+	local wx, wy = Core.readXY(world)
+	if not wx then return nil end
+	return continent, wx, wy
+end
+
+-- The way from the player to a spot on another map of the same continent: the arrow's angle (as Explore.relativeAngle)
+-- and the distance in yards. nil when the game cannot place both, or they are on different continents. The game gives
+-- no position of the player on a map they are not on, not even on a neighbouring zone: hence the world positions.
+function Core.getCrossMapHeading(pMap, px, py, mapID, nx, ny, facing)
+	local c1, x1, y1 = Core.getWorldPos(pMap, px, py)
+	if not c1 then return nil end
+	local c2, x2, y2 = Core.getWorldPos(mapID, nx, ny)
+	if not c2 or c1 ~= c2 then return nil end
+	local north, west = x2 - x1, y2 - y1
+	return Explore.worldAngle(north, west, facing), math.floor(math.sqrt(north * north + west * west) + 0.5)
+end
+
 function Core.getMapWorldSize(mapID)
 	if not mapID or not C_Map or not C_Map.GetMapWorldSize then return nil, nil end
 	local ok, w, h = pcall(C_Map.GetMapWorldSize, mapID)
@@ -1028,7 +1066,8 @@ function Core.getZoneQuestSummary(mapID)
 			for i = 1, #qlist do
 				local entry = qlist[i]
 				local qid = type(entry) == "table" and tonumber(entry.questID) or nil
-				if qid and qid > 0 and not added[qid] and isQuestOnLogAPI(qid) then
+				if qid and qid > 0 and not added[qid] and isQuestOnLogAPI(qid)
+					and not Special.isNeighbourSpot(m, qid, Core.isQuestComplete(qid), mapID, entry) then
 					local zs = nil
 					if QDB and QDB.QueryQuestSingle then
 						local okZ, v = pcall(QDB.QueryQuestSingle, qid, "zoneOrSort")
@@ -1292,7 +1331,8 @@ function Special.collectActiveWorkMaps(m, qid, isComplete, blizzMapQuestSet, cur
 	end
 
 	-- 1. Blizzard live map pin on the viewed map (WoW Forever 1.60+)
-	if blizzMapQuestSet and blizzMapQuestSet[qid] and curMapID then
+	if blizzMapQuestSet and blizzMapQuestSet[qid] and curMapID
+		and not Special.isNeighbourSpot(m, qid, isComplete, curMapID, blizzMapQuestSet[qid]) then
 		addMap(curMapID)
 	end
 
@@ -1411,6 +1451,7 @@ end
 
 -- Resolve current live work uiMapIDs for a regular active quest (objectives when incomplete, turn-in when complete)
 -- without dragging unrelated future turn-in zones onto incomplete quests or old objective zones onto completed ones.
+-- Returns the list and how many of its first maps come from Questie (the game's waypoint, if any, follows them).
 function Special.collectCrossZoneWorkMaps(m, qid, isComplete)
 	local mapSet, mapList = {}, {}
 	local function addMap(uMap)
@@ -1464,17 +1505,7 @@ function Special.collectCrossZoneWorkMaps(m, qid, isComplete)
 		end
 	end
 
-	-- 2. Blizzard native next waypoint
-	if C_QuestLog and C_QuestLog.GetNextWaypoint then
-		local okW, wMap, wx, wy = pcall(C_QuestLog.GetNextWaypoint, qid)
-		if okW and not ns.isSecret(wMap) and not ns.isSecret(wx) and not ns.isSecret(wy)
-			and type(wMap) == "number" and wMap > 0
-			and type(wx) == "number" and type(wy) == "number" and wx > 0 and wy > 0 then
-			addMap(wMap)
-		end
-	end
-
-	-- 3. Static Questie DB fallback when no live non-hidden Questie pins exist (e.g. focused-only mode or Classic)
+	-- 2. Static Questie DB fallback when no live non-hidden Questie pins exist (e.g. focused-only mode or Classic)
 	if not hasLivePins and m and m.DB and m.DB.QueryQuestSingle then
 		local QDB = m.DB
 		if isComplete then
@@ -1533,7 +1564,41 @@ function Special.collectCrossZoneWorkMaps(m, qid, isComplete)
 		end
 	end
 
-	return mapList
+	-- 3. Blizzard native next waypoint
+	local known = #mapList
+	if C_QuestLog and C_QuestLog.GetNextWaypoint then
+		local okW, wMap, wx, wy = pcall(C_QuestLog.GetNextWaypoint, qid)
+		if okW and not ns.isSecret(wMap) and not ns.isSecret(wx) and not ns.isSecret(wy)
+			and type(wMap) == "number" and wMap > 0
+			and type(wx) == "number" and type(wy) == "number" and wx > 0 and wy > 0 then
+			addMap(wMap)
+		end
+	end
+
+	return mapList, known
+end
+
+-- The game counts a quest on every map whose rectangle holds its spot, and the maps of neighbouring zones overlap:
+-- the Noxious Lair of Tanaris also falls in the corner of Un'Goro Crater's map. True when the game's entry for `mapID`
+-- is only that: Questie places the quest's current work on other maps, and the spot lies on one of them.
+function Special.isNeighbourSpot(m, qid, isComplete, mapID, entry)
+	local workMaps, known = Special.collectCrossZoneWorkMaps(m, qid, isComplete)
+	if known == 0 then return false end
+	for i = 1, known do
+		if workMaps[i] == mapID then return false end
+	end
+	local x, y = entry.x, entry.y
+	if ns.isSecret(x) or ns.isSecret(y) or type(x) ~= "number" or type(y) ~= "number"
+		or not (C_Map and C_Map.GetWorldPosFromMapPos and C_Map.GetMapPosFromWorldPos and CreateVector2D) then
+		return true
+	end
+	local okW, continent, world = pcall(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(x, y))
+	if not okW or not continent or not world then return true end
+	for i = 1, known do
+		local okP, _, pos = pcall(C_Map.GetMapPosFromWorldPos, continent, world, workMaps[i])
+		if okP and pos and pos.x >= 0 and pos.x <= 1 and pos.y >= 0 and pos.y <= 1 then return true end
+	end
+	return false
 end
 
 -- Resolve a static objective coordinate from Questie DB for an active quest (used when no live pin exists)
@@ -1855,7 +1920,7 @@ function Core.getSpecialQuestGroups(mapID)
 			for i = 1, #qlist do
 				local entry = qlist[i]
 				if type(entry) == "table" and type(entry.questID) == "number" then
-					blizzMapQuestSet[entry.questID] = true
+					blizzMapQuestSet[entry.questID] = entry
 				end
 			end
 		end
@@ -4550,9 +4615,9 @@ local function syncFromBlizzUserWaypoint()
 	end
 	if not C_Map.GetUserWaypoint then return end
 	local okW, pt = pcall(C_Map.GetUserWaypoint)
-	if not okW or not pt or not pt.uiMapID or not pt.position or not pt.position.GetXY then return end
-	local okXY, bx, by = pcall(pt.position.GetXY, pt.position)
-	if not okXY or type(bx) ~= "number" or type(by) ~= "number" then return end
+	if not okW or type(pt) ~= "table" or not pt.uiMapID then return end
+	local bx, by = Core.readXY(pt.position)
+	if not bx then return end
 
 	local cur = ns.activeTarget
 	local same = cur and cur.mapID == pt.uiMapID
@@ -4927,12 +4992,13 @@ on("PLAYER_LOGIN", function()
 	end
 end)
 
-on("PLAYER_ENTERING_WORLD", function()
+on("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
 	Core.clearExploreCache()
 	Core.hookFogOfWar()
 	Core.hookQuestieTracker()
 	snapshotCurrentZone()
-	syncFromBlizzUserWaypoint()
+	-- Only at login: at a later loading screen (a zeppelin) an old pin would replace the target the player chose since
+	if isLogin or isReload then syncFromBlizzUserWaypoint() end
 	Core.updateCorpseWaypoint(true)
 	if ns.UI and ns.UI.scheduleRefresh then
 		ns.UI.scheduleRefresh()

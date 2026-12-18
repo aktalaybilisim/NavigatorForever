@@ -8,6 +8,8 @@ Two crops are retouched and have no crop() line here, so they must be kept:
   ones and today's shrink button in its corner. Its card says "Drawn illustration". Replace it with a plain crop once
   there is a screenshot of the window in English.
 - src/hyjal.png: 120726_111222 (350,165,1496,698) with the tooltip's last line as the addon writes it since 0.3.
+
+src/route_ship.png was cut straight from the running game (no screenshot of it was kept), so it must be kept too.
 """
 import math
 import os
@@ -33,6 +35,9 @@ crop("120826_100513", (450, 240, 1604, 842), "window")  # the map with the panel
 crop("120726_111840", (1163, 326, 1506, 722), "detail")
 crop("121526_135302", (322, 262, 1100, 746), "hinterlands")
 crop("120726_111446", (1142, 168, 1489, 690), "profs")
+crop("121826_111635", (816, 26, 1098, 153), "steps")  # the compass with the row of steps
+crop("121826_111707", (318, 258, 1100, 780), "route_continent")
+crop("121826_111704", (318, 258, 1100, 780), "route_zeppelin")
 crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 206, 1148, 420), "set_explore")
 crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 424, 1148, 604), "set_map")
 
@@ -178,5 +183,19 @@ C["11_settings"] = page("bg_forest", TOP, '''<div class=in><h1>Keep what you use
 <p class=s style="width:1640px">Switch each feature on or off on the Settings tab of the same panel. It has a search box of its own.</p></div>
 <div class=abs style="left:96px;top:340px;width:840px"><img class=shot src=set_explore.png style="width:840px"><div class=lab style="margin-top:22px">What your map shows</div></div>
 <div class=abs style="left:984px;top:340px;width:840px"><img class=shot src=set_map.png style="width:840px"><div class=lab style="margin-top:22px">What the panel shows</div></div>''')
+
+# Both without a drawn frame: the map brings the game's own parchment edge
+BARE = "display:block;filter:drop-shadow(0 16px 26px #000c)"
+
+C["12_travel"] = page("bg_path", LEFT, '''<div class=in><div style="width:800px"><h1>Far away? It finds the quickest way</h1>
+<p class=s>Flights, zeppelins, boats, your Hearthstone and a Mage&rsquo;s teleports, weighed against riding there.</p>
+<p class=s>The steps stand below the arrow, and each one drops out once it is done.</p></div></div>
+<img class=abs src=steps.png style="left:96px;top:650px;width:760px;%s">
+<img class=abs src=route_continent.png style="left:930px;top:300px;width:930px;%s">''' % (BARE, BARE))
+
+C["13_route"] = page("bg_path", DARK, '''<div class=in><h1>The whole way, drawn on your map</h1>
+<p class=s style="width:1720px">Dots lead from stop to stop: <span style="color:#ffd24a">gold</span> on foot, <span style="color:#7cc4ff">blue</span> in flight, <span style="color:#6ff0b0">green</span> by zeppelin or boat. At each stop stands what you take there.</p></div>
+<div class=abs style="left:96px;top:372px;width:846px"><img src=route_ship.png style="width:846px;%s"><div class=lab style="margin-top:20px">A flight to Ratchet, then the boat</div></div>
+<div class=abs style="left:978px;top:372px;width:846px"><img src=route_zeppelin.png style="width:846px;%s"><div class=lab style="margin-top:20px">The zeppelin to Grom&rsquo;gol, then a flight to Booty Bay</div></div>''' % (BARE, BARE))
 
 render(C)

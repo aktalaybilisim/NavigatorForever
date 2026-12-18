@@ -214,6 +214,14 @@ function Explore.relativeAngle(px, py, tx, ty, facing, worldW, worldH)
 	return rel
 end
 
+-- The same angle from world distances in yards (world x grows to the north, y to the west).
+function Explore.worldAngle(north, west, facing)
+	local rel = atan2(west, north) - (facing or 0)
+	while rel > pi do rel = rel - 2 * pi end
+	while rel < -pi do rel = rel + 2 * pi end
+	return rel
+end
+
 -- Dynamic arrow color by heading alignment (TomTom-style):
 -- straight ahead -> bright emerald green, angled -> gold/amber, behind -> crimson red.
 function Explore.headingColor(relAngle)
