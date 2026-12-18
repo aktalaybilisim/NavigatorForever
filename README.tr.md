@@ -2,11 +2,15 @@
 
 # Navigator Forever
 
-Sürüm 0.4.1 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.5.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 0.2.3'e kadar adı **Map Forever** idi. CurseForge'da bu adı başka bir eklenti kullandığı için 0.3.0'dan itibaren klasör `NavigatorForever`, komut `/nf`.
 
 **Navigator Forever**, Dünya Haritası, Minimap, Görev takibi, Harita Keşfi ve 150/225+ Meslek ilerlemesini WoW Forever'ın kendi Camelot bronz tasarımında birleştiren kapsamlı bir harita eklentisidir. Tek `.toc` dosyasıyla hem **WoW Forever (1.60.1)** hem de **Classic Era (1.15.9)** üzerinde çalışır; Forever'ın halihazırda sunduğu özellikleri çiftlememek için istemciye göre akıllı varsayılanlar uygular.
+
+**Dağdan değil, yoldan götürür:** 3D oku, Dünya Haritası ve Minimap sizi iki kıtanın ve Zephras Isle'ın gerçek yolları, vadileri, köprüleri ve tünelleri boyunca, kendi yol ağıyla götürür.
+
+<p align="center"><img src="media/gallery/16_roads.jpg" width="860" alt="Tepelerin çevresinden, yol boyunca giden rota"></p>
 
 <p align="center"><img src="media/shot_navigation.png" alt="Zincir Başına Git ile 3D pusula ve Blizzard harita pini"></p>
 
@@ -36,14 +40,15 @@ Sürüm 0.4.1 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 - **Çift yönlü Görev Odaklama, Questie Tracker menüsü ve Camelot Görev İşlem Menüsü:**
   - Aktif görev satırlarındaki dairesel odak rozetine tıklayarak (veya `Shift+Sol Tık` ile) **Questie Tracker** ve WoW Super Tracking ile çift yönlü odak açıp kapatabilirsin. Questie Tracker'dan bir göreve odaklandığında veya seçtiğinde panel otomatik `Görevler` sekmesine geçer, engelleyen aramayı temizler, kapalı kategoriyi açar, görevi vurgular ve doğrudan o satıra kaydırır. Başka bölge veya kıta haritasındayken odaktaki görev en üstte sabit kart (`Odaktaki görev | <Bölge>`) olarak görünür.
   - **Questie Tracker** üzerinde bir göreve sağ tıklayınca menüye `Navigator Forever: 3D Ok`, `Navigator Forever: Panelde Göster` ve `Objectives >` altında her hedef için `Navigator Forever: 3D Ok` eklenir.
-  - Herhangi bir görev satırının üzerine gelince beliren `...` düğmesine tıklayarak (veya `Ctrl+Sağ Tık` ile) taint-free **Camelot Görev İşlem Menüsü** açılır: hedef bazlı 3D Ok kısayolları, Odakla/Odağı Kaldır, Haritada Göster, Görev Günlüğünde Aç, Sohbete Bağla, Görevi Paylaş ve Görevi Bırak (Blizzard'ın onay penceresiyle).
+  - Herhangi bir görev satırına `Ctrl+Sağ Tık` yapınca panelin harita tarafında taint-free **Camelot Görev İşlem Menüsü** açılır: hedef bazlı 3D Ok kısayolları, Odakla/Odağı Kaldır, Haritada Göster, Görev Günlüğünde Aç, Görevi Paylaş ve Görevi Bırak (Blizzard'ın onay penceresiyle).
 - **Dünya ve Kıta Haritasında donmasız performans:** Hafif önbellekli bölge görev sayaçları, kare başına süre bütçeli kademeli kıta listesi yüklemesi, Görev Günlüğü öncelikli kategori taraması ve akıllı `QUEST_LOG_UPDATE` önbellek koruması sayesinde Dünya Haritasını açmak ve kıtalar arası geçmek anında ve akıcı çalışır.
 - **Akıllı Tıklama:**
   - **Aktif göreve sol tık** → Blizzard Görev Detayları açılır (Blizzard'ın `< Back` butonuna basınca filtre ve kaydırma korunarak doğrudan Navigator Forever'a döner).
   - **Diğer görevlere sol tık** → Navigator Forever'ın panel içi Görev Detayı açılır.
   - **Herhangi bir görev satırına sağ tık** → 3D pusulayı doğrudan görev verene (görev kilitliyse zincir başlangıcına) yönlendirir.
   - **Odak rozeti / `Shift+Sol Tık` (aktif görev)** → Questie Tracker ile çift yönlü görev odağını açar/kapatır.
-  - **`...` düğmesi / `Ctrl+Sağ Tık` (herhangi bir görev)** → Camelot Görev İşlem Menüsünü açar (hedef bazlı 3D ok, Odak, Sohbete Bağla, Paylaş, Bırak).
+  - **Sohbete yazarken `Shift+Sol Tık` (herhangi bir görev)** → görevi sohbete bağlar, oyunun kendi Görev Günlüğündeki gibi.
+  - **`Ctrl+Sağ Tık` (herhangi bir görev)** → Camelot Görev İşlem Menüsünü açar (hedef bazlı 3D ok, Odak, Paylaş, Bırak).
 - **Blizzard Görev Detay Sayfasında `3D Navigasyon` Butonu:** `< Back` butonunun yanında yer alır (Classic Era'da `QuestLogFrame` üzerinde); açık olan görevin canlı hedefine veya teslim NPC'sine tek tıkla 3D ok ve pin koyar.
 
 <p align="center"><img src="media/shot_quests.png" alt="Görevler sekmesi: bölge başlığı, sayılı filtreler ve Bölge Bilgi Çubuğu"></p>
@@ -88,8 +93,11 @@ Sürüm 0.4.1 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 - **Hedefe Gelince Otomatik Kaldırma (`autoClearOnArrival = true`):** Hedefe ~18 yard yaklaşınca 3D ok otomatik temizlenir (dibinde durduğun NPC'ye tıkladığında anında kaybolmama korumasıyla).
 - **Savaşta Otomatik Gizleme (`hideHudInCombat = true`):** Savaşta 3D oku gizler, savaş bitince hedefi kaybetmeden geri getirir; WoW Forever 12.x gizli (secret) değerlerine karşı korumalıdır.
 - **Otomatik Ceset Takibi (`trackCorpse = true`):** Ölünce kızıl pusula okuyla cesedini gösterir (kıta içi bölgeler arası dahil), canlanınca eski hedefine geri döner.
-- **Uzak hedefe yol tarifi (`travelAdvice = true`):** uzaktaki ya da öbür kıtadaki hedef için pusula en çabuk yolun ilk adımını gösterir (tarafının bir kuşçusu, zeplin kulesi ya da gemi iskelesi, Hearthstone ya da Mage teleportu) ve adını yazar (`Kuşçu: Orgrimmar > Gadgetzan`); kalan adımlar altında sıralanır (`Kuşçu > Gemi > Kuşçu`). Yol sohbete bir kez yazılır, Dünya Haritası'nda nokta dizisi olarak, duraklarında oyunun kendi resimleriyle çizilir: kuşçu, oyunun jeneriğindeki goblin zeplini, tarafının gemisi (Alliance kalyonu ya da Horde dretnotu) ve Hearthstone. Bir kuşçuyu açınca bu karakterin hangi uçuş noktalarını bildiğini öğrenir.
+- **Uzak hedefe yol tarifi (`travelAdvice = true`):** uzaktaki ya da öbür kıtadaki hedef için pusula en çabuk yolun ilk adımını gösterir (tarafının bir kuşçusu, zeplin kulesi ya da gemi iskelesi, Hearthstone ya da Mage teleportu) ve adını yazar (`Kuşçu: Orgrimmar > Gadgetzan`); kalan adımlar altında sıralanır (`Kuşçu > Gemi > Kuşçu`). Yol sohbete bir kez yazılır, Dünya Haritası'nda nokta dizisi olarak, duraklarında oyunun kendi resimleriyle çizilir: kuşçu, oyunun jeneriğindeki goblin zeplini, tarafının gemisi (Alliance kalyonu ya da Horde dretnotu) ve Hearthstone. Uçuş yalnızca bu karakterin açtığı kuşçular arasında önerilir: onları bir kuşçuyla konuştuğunda (her kıtada bir kez) ve yeni bir uçuş yolu keşfettiğinde öğrenir. Hedefin yakınındaki kuşçu daha kapalıysa yol `Bölgeye git: Felwood` adımıyla biter ve ok seni oraya götürür.
+- **Yaya yol, yolları izler:** yürüyeceğiniz ya da binekle gideceğiniz kısım dağların üstünden düz çizgiyle değil; gerçek yollar, vadiler, köprüler ve tüneller boyunca çizilir. Ok yolun biraz ilerisini gösterir, mesafe ve süre de yol boyuncadır. Minimap de aynı altın noktaları çevrenizde gösterir; siz yürürken yerde sabit dururlar. Yol ağı bizimdir, oyunun kendi arazisinden çıkarıldı: biri WoW Forever (Zephras Isle dahil), biri Classic Era için. Hedefe yaklaşınca ve cesedinize giderken ok düz gösterir.
 - **TomTom:** TomTom yüklüyse Navigator Forever bir kez sorar: yolu kendi 3D pusulası mı göstersin, TomTom'un oku mu? TomTom seçilince her hedef (görevler, keşif noktaları, meslekler, zindanlar, uçuşlar, harita Shift+Tık, `/nf way`, ceset) tek bir TomTom hedefi olur ve pusula gizli kalır. Ayarlar'dan (`Pusula Yerine TomTom Okunu Kullan`) ya da `/nf ok` ile değiştirilir.
+
+<p align="center"><img src="media/gallery/18_minimap.jpg" width="860" alt="Aynı yol Dünya Haritası'nda ve Minimap'te"></p>
 
 <p align="center"><img src="media/shot_corpse_3d.png" alt="Oyun içi gerçek 3D navigasyon oku ile ceset takibi, mesafe ve ETA"> <img src="media/arrows_3d_showcase.png" width="440" alt="8 farklı gerçek 3D perspektifli navigasyon oku stili"></p>
 
@@ -101,7 +109,7 @@ Sürüm 0.4.1 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 ### 9. Ayarlar Sekmesi: Her Özelliği Aç veya Kapat
 Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) açılıp kapatılabilir; sekmenin kendi arama kutusu vardır:
 - **Keşif ve Harita Sisi:** keşif pinleri, 4 keşif ikonu (*Pusula*, *Dürbün*, *Mavi*, *Altın*), keşfedilmiş noktaları da göster, üzerine gelince alanı vurgula, Otomatik Keşif Turu, keşfedilmemiş sisi kaldır, keşfedilmemiş alanları renklendir (*Mavi*, *Sepya*, *Koyu*, *Altın*, *Doğal*).
-- **Harita ve Pusula:** paneli haritayla birlikte aç, düşük seviye görevleri gizle, Bölge Bilgi Çubuğu, meslek NPC'leri, yalnızca öğrendiğim meslekler, karşı fraksiyonun meslek NPC'leri, Minimap pinleri, zindan ve raid girişleri, 3D Navigasyon oku + 9 seçilebilir ok stili (8 tam 3D + Pusula), pusula yerine TomTom okunu kullan (TomTom yüklüyse), savaşta gizle, varışta otomatik temizle, uzak hedefe yol tarifi, haritada Sağ Tık & Shift+Tık navigasyonu, ceset takibi.
+- **Harita ve Pusula:** paneli haritayla birlikte aç, düşük seviye görevleri gizle, Bölge Bilgi Çubuğu, meslek NPC'leri, yalnızca öğrendiğim meslekler, karşı fraksiyonun meslek NPC'leri, Minimap pinleri, Minimap düğmesi, zindan ve raid girişleri, 3D Navigasyon oku + 9 seçilebilir ok stili (8 tam 3D + Pusula), pusula yerine TomTom okunu kullan (TomTom yüklüyse), savaşta gizle, varışta otomatik temizle, yol tarifi (yollar, kuşçu, Hearthstone, zeplin), haritada Sağ Tık & Shift+Tık navigasyonu, ceset takibi.
 - **Görünüm ve Araçlar:** harita ölçeği ve Bilgi Çubuğu boyutu (`%70–%140`) ile sıfırlama, dil (`TR / EN`), gerçek Türkçe harfler veya ASCII ve sohbete durum raporu.
 
 <p align="center"><img src="media/shot_settings.png" width="74%" alt="Ayarlar sekmesi"> <img src="media/shot_settings_2.png" width="22%" alt="Ayarlar sekmesi, pusula ve görünüm seçenekleri"></p>
@@ -116,14 +124,16 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 | **Üst `Görev: 40/40` kutusu** | Sol tık (veya `Esc`) | Blizzard'ın kendi Görev Günlüğüne geçiş yapar |
 | **Blizzard `[<?]` / `[>?]`** | Tıkla | Görev Günlüğü ve Navigator Forever panelini birlikte gizler/açar |
 | **Navigator Forever harita butonu** | Sol tık / Shift+Tık | Navigator Forever ile Blizzard'ın orijinal Görev Günlüğü arasında geçiş / En yakın keşif noktasına yönlendir |
-| **Aktif görev satırı** | Sol tık / Sağ tık / Rozet (`Shift+Tık`) / `...` (`Ctrl+Sağ Tık`) | Blizzard Görev Detayı / 3D ok koy / Görev Odağını aç-kapat / Camelot Görev Menüsü |
-| **Alınabilir / Ön görev satırı** | Sol tık / Sağ tık / `...` (`Ctrl+Sağ Tık`) | Panel içi Görev Detayı / Görev veren veya zincir başına 3D ok / Camelot Görev Menüsü |
+| **Aktif görev satırı** | Sol tık / Sağ tık / Rozet (`Shift+Tık`) / `Ctrl+Sağ Tık` | Blizzard Görev Detayı / 3D ok koy / Görev Odağını aç-kapat / Camelot Görev Menüsü |
+| **Herhangi bir görev satırı, sohbete yazarken** | Shift+Sol Tık | Görevi sohbete bağla |
+| **Alınabilir / Ön görev satırı** | Sol tık / Sağ tık / `Ctrl+Sağ Tık` | Panel içi Görev Detayı / Görev veren veya zincir başına 3D ok / Camelot Görev Menüsü |
 | **Questie Tracker görevi** | Sağ tık | `Navigator Forever: 3D Ok`, `Panelde Göster` ve `Objectives >` altında hedef bazlı `3D Ok` |
 | **Haritada görev / Questie ikonu / mavi alan / POI** | Sağ tık (veya Shift+Tık) | Bölgeden çıkmadan 3D ok koy (boş haritada sağ tık yine uzaklaştırır) |
 | **Keşif pini (Dünya Haritası)** | Sol tık / Shift+Tık | 3D ok koy veya kaldır / En yakın keşif noktasına yönlendir |
 | **Meslek / Zindan / Uçuş pini** | Sol tık | 3D ok koy |
 | **Zindan girişi, Dungeon Journal yüklüyse (Forever)** | Shift+Tık | O zindanın Dungeon Journal sayfasını aç |
 | **3D Navigasyon Oku (HUD)** | Sol tık / Shift+Tık / Sağ tık / Alt+Sürükle | Hedef haritası / En yakın keşif / Temizle / Taşı |
+| **Minimap düğmesi** | Sol tık / Sağ tık / Shift+Sol Tık / Sürükle | Haritayı ve paneli aç / En yakın keşif / Düğmeyi gizle / Minimap'in kenarında taşı |
 | **Bölge Bilgi Çubuğu** | Sol tık / Shift+Tık / Sürükle | Paneli aç-kapa / En yakın keşif / Çubuğu taşı |
 | **Çubuktaki Keşif simgesi (`16/26`)** | Sol tık | Keşif noktalarını aç / gizle (gizliyken soluklaşır) |
 
@@ -142,6 +152,7 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 | `/nf durum` | `/nf status` | Bölge keşif % ve görev özetini sohbete yaz |
 | `/nf sis` | `/nf fog` | İsteğe bağlı harita sisi kaldırmayı aç/kapat |
 | `/nf nokta` | `/nf pins` | Keşif noktalarını aç/kapat |
+| `/nf minimap` | — | Minimap düğmesini göster / gizle |
 | `/nf ikon [ad]` | `/nf icon` | Keşif ikonunu değiştir (`pusula`, `durbun`, `mavi`, `altin`) |
 | `/nf stil [ad]` | `/nf style` | 3D navigasyon oku stilini değiştir (`altin`, `mizrak`, `kanat`, `kristal`, `obsidyen`, `sancak`, `buzul`, `ejder`, `pusula`) |
 | `/nf way X Y [etiket]` | `/nf yol` | Özel koordinata waypoint koy (TomTom yoksa `/way` de çalışır) |
@@ -156,7 +167,7 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 
 ## Kurulum
 
-1. Güncel `NavigatorForever-0.4.1.zip` dosyasını indir (veya CurseForge üzerinden kur).
+1. Güncel `NavigatorForever-0.5.0.zip` dosyasını indir (veya CurseForge üzerinden kur).
 2. `NavigatorForever` klasörünü oyun dizinindeki `Interface\AddOns\` içine çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`
@@ -172,4 +183,6 @@ Navigator Forever ücretsizdir. İşinize yaradıysa geliştirmeye
 
 ## Lisans
 
-MIT — bkz. [LICENSE](LICENSE).
+Tüm hakları saklıdır: bkz. [LICENSE](LICENSE). Navigator Forever'ı kullanmak ücretsizdir, kaynağı da okunabilir; ama kodu ve
+yol ağı izin almadan başka eklentilere kopyalanamaz, başka yerlere yüklenemez. 0.4.1'e kadarki sürümler MIT lisansıyla
+yayımlandı ve öyle kalır.

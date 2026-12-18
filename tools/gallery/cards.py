@@ -17,9 +17,9 @@ import os
 import sys
 
 sys.dont_write_bytecode = True
-from PIL import Image
+from PIL import Image, ImageDraw
 
-from gallery import ALL, DARK, HERO, LEFT, NOTE, ROOT, SRC, TOP, crop, page, render, scene
+from gallery import ALL, DARK, HERO, LEFT, NOTE, ROOT, SHOTS, SRC, TOP, crop, page, render, scene
 
 LOGO = "../../../media/NavigatorForever_logo.png"  # seen from src/
 
@@ -39,8 +39,29 @@ crop("120726_111446", (1142, 168, 1489, 690), "profs")
 crop("121826_111635", (816, 26, 1098, 153), "steps")  # the compass with the row of steps
 crop("121826_111707", (318, 258, 1100, 780), "route_continent")
 crop("121826_111704", (318, 258, 1100, 780), "route_zeppelin")
+crop("121826_165131", (352, 444, 740, 744), "road_ridge")  # Azshara: down to the road, along it, around the hills
+crop("121826_165102", (318, 258, 1100, 780), "road_eldara")
+crop("121826_165120", (318, 258, 1100, 780), "road_monument")
+crop("121826_165547", (909, 85, 1686, 604), "road_map")  # the same way as on the minimap below
 crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 206, 1148, 420), "set_explore")
 crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 424, 1148, 604), "set_map")
+
+
+def minimap(stamp, name):
+    """The game's minimap with its frame, cut out of the scene: its corners are cut, and the sun stands over the edge."""
+    to, box, k = os.path.join(SRC, name + ".png"), (1690, 2, 1914, 234), 8
+    if not os.path.exists(SHOTS % stamp):
+        return name
+    im = Image.open(SHOTS % stamp).convert("RGB").crop(box).convert("RGBA")
+    mask = Image.new("L", (im.width * k, im.height * k))
+    d = ImageDraw.Draw(mask)
+    x0, y0, x1, y1, c = 5.5, 2, 222.5, 225, 8  # the frame, inside the crop
+    d.polygon([(x * k, y * k) for x, y in ((x0 + c, y0), (x1 - c, y0), (x1, y0 + c), (x1, y1 - c), (x1 - c, y1), (x0 + c, y1),
+                                           (x0, y1 - c), (x0, y0 + c))], fill=255)
+    d.ellipse([v * k for v in (0.5, 202.5, 25.5, 229)], fill=255)
+    im.putalpha(mask.resize(im.size, Image.LANCZOS))
+    im.save(to)
+    return name
 
 
 def arrow(style, deg, corpse=False):
@@ -96,7 +117,7 @@ C = {}
 C["01_hero"] = page("bg_barrens", HERO, '''
 <img class="abs logo" src=%s style="left:56px;top:24px;width:620px">
 <div class=abs style="left:96px;top:676px;width:1060px"><h1>See what is left, and be shown the way</h1>
-<p class=s style="width:980px">Quests, undiscovered places and profession trainers beside your map, and a 3D arrow that takes you there.</p></div>
+<p class=s style="width:980px">Quests, undiscovered places and profession trainers beside your map, and a 3D arrow that takes you there by the real roads.</p></div>
 <div class=abs style="left:712px;top:200px">%s</div>
 <img class="shot abs" src=quests.png style="left:1226px;top:84px;width:600px">''' % (
     LOGO, hud(arrow("crest3d", 25), 250, 470, "Wastewander Justice", "987 yd&ensp;(~2m 21s)")))
@@ -209,5 +230,22 @@ C["15_alliance"] = page("bg_coast", DARK, '''<div class=in><h1>Two continents, o
 <p class=s style="width:1720px">From Zephras Isle to Ashenvale: skyboat, flight, boat, flight. Each map shows its part of the way, with the ship of your side at every dock.</p></div>
 <div class=abs style="left:96px;top:372px;width:846px"><img src=route_dalaran.png style="width:846px;%s"><div class=lab style="margin-top:20px">Off at Dalaran, a flight to Menethil Harbor</div></div>
 <div class=abs style="left:978px;top:372px;width:846px"><img src=route_auberdine.png style="width:846px;%s"><div class=lab style="margin-top:20px">The boat to Auberdine, a flight to Astranaar</div></div>''' % (BARE, BARE))
+
+C["16_roads"] = page("bg_path", LEFT, '''<div class=in><div style="width:780px"><h1>It takes the road, not the mountain</h1>
+<p class=s>What you walk or ride follows the real roads, valleys, bridges and tunnels of the world.</p>
+<p class=s>The arrow points along the road. The distance and the time are the ones along it too.</p>
+<p class=s style="color:#ffd24a">Both continents on WoW Forever and Classic&nbsp;Era, and Zephras Isle on WoW Forever.</p></div></div>
+<img class="shot abs" src=road_ridge.png style="left:930px;top:180px;width:894px">''')
+
+C["17_targets"] = page("bg_barrens", DARK, '''<div class=in><h1>Pick a target. The way is there</h1>
+<p class=s style="width:1720px">A quest, a place to discover, a trainer or a pin of your own: golden dots lead there from where you stand, and the way is drawn anew when you leave it.</p></div>
+<div class=abs style="left:96px;top:372px;width:846px"><img src=road_eldara.png style="width:846px;%s"><div class=lab style="margin-top:20px">To the Tower of Eldara, north of the bay</div></div>
+<div class=abs style="left:978px;top:372px;width:846px"><img src=road_monument.png style="width:846px;%s"><div class=lab style="margin-top:20px">To Ravencrest Monument, in the south</div></div>''' % (BARE, BARE))
+
+C["18_minimap"] = page("bg_forest", DARK, '''<div class=in><h1>On your map, and on your minimap</h1>
+<p class=s style="width:1720px">The dots stand still on the ground while you walk along them, and those behind you go out. You can follow the road without opening your map.</p></div>
+<div class=abs style="left:96px;top:388px;width:900px"><img src=road_map.png style="width:900px;%s"><div class=lab style="margin-top:20px">The World Map</div></div>
+<div class=abs style="left:1120px;top:356px;width:620px"><img src=%s.png style="width:620px;%s"><div class=lab style="margin-top:10px;padding-left:20px">The minimap, on the same spot</div></div>''' % (
+    BARE, minimap("121826_165547", "road_minimap"), BARE))
 
 render(C)

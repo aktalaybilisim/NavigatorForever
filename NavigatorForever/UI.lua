@@ -67,6 +67,7 @@ local Pools = {
 	dungeons = {},
 	professions = {},
 	miniPins = {},
+	miniDots = {},
 	listRows = {},
 	texts = {},
 }
@@ -210,26 +211,28 @@ local function num(v)
 end
 
 -- Puts a panel row's tooltip beside the row with their tops level, a small gap away from the panel's left edge, so it
--- opens downwards inside the map window; lifts it when it would run past the window's bottom (never above its top)
+-- opens downwards inside the map window; lifts it when it would run past the window's bottom (never above its top).
+-- Another frame can take the tooltip's place: edgeX and edgeY are how far its border reaches past it
 local ROW_TIP_GAP = 10
-function H.placeRowTip(owner)
-	local tip = GameTooltip
+function H.placeRowTip(owner, frame, edgeX, edgeY)
+	local tip = frame or GameTooltip
+	edgeX, edgeY = edgeX or 0, edgeY or 0
 	if not tip or not owner or not tip.ClearAllPoints then return end
 	local tScale = num(tip.GetEffectiveScale and tip:GetEffectiveScale())
 	local oScale = num(owner.GetEffectiveScale and owner:GetEffectiveScale())
 	-- How far the row's left edge sits inside the panel, so the gap is measured from the panel's border
-	local x = -ROW_TIP_GAP
+	local x = -ROW_TIP_GAP - edgeX
 	local menu = W.menu
 	if tScale and tScale > 0 and oScale and menu and menu.IsShown and menu:IsShown() then
 		local mLeft, mScale = num(menu:GetLeft()), num(menu:GetEffectiveScale())
 		local oLeft = num(owner.GetLeft and owner:GetLeft())
 		if mLeft and mScale and oLeft then
 			local inset = oLeft * oScale - mLeft * mScale
-			if inset > 0 then x = -(inset / tScale) - ROW_TIP_GAP end
+			if inset > 0 then x = x - inset / tScale end
 		end
 	end
 	tip:ClearAllPoints()
-	tip:SetPoint("TOPRIGHT", owner, "TOPLEFT", x, 0)
+	tip:SetPoint("TOPRIGHT", owner, "TOPLEFT", x, -edgeY)
 	local oTop = num(owner.GetTop and owner:GetTop())
 	local h = num(tip.GetHeight and tip:GetHeight())
 	if not tScale or not oScale or not oTop or not h or tScale <= 0 then return end
@@ -248,13 +251,13 @@ function H.placeRowTip(owner)
 	if not winBottom then return end
 	local margin = 6 * tScale
 	local top = oTop * oScale
-	local bottom = top - h * tScale
+	local bottom = top - (h + 2 * edgeY) * tScale
 	if bottom < winBottom + margin then
 		local lift = (winBottom + margin) - bottom
 		lift = math.min(lift, math.max(0, winTop - margin - top))
 		if lift > 0 then
 			tip:ClearAllPoints()
-			tip:SetPoint("TOPRIGHT", owner, "TOPLEFT", x, lift / tScale)
+			tip:SetPoint("TOPRIGHT", owner, "TOPLEFT", x, lift / tScale - edgeY)
 		end
 	end
 end
@@ -1187,8 +1190,8 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Refresh map canvas pins
 
--- The travel advice's route on the world map: a row of dots per leg (gold on foot, blue in flight, green by zeppelin
--- or boat), drawn with the game's own party dot, and an icon at each stop (the flight master, the zeppelin tower or
+-- The way to the target on the world map: a row of dots per leg (gold on foot, along the road; blue in flight, green by
+-- zeppelin or boat), drawn with the game's own party dot, and an icon at each stop (the flight master, the zeppelin tower or
 -- pier, the Hearthstone's inn, the teleport's city). Only what lies on the continent of the map shown: a point of
 -- another continent has no place on it.
 local routeDots, routeIcons = {}, { plain = {}, round = {}, shadows = {}, tiles = {} }
@@ -1207,16 +1210,17 @@ function H.hideRoute()
 	end
 end
 
-local function routeDot(n)
-	local dot = routeDots[n]
+-- The n-th dot of a pool on a frame, made on first use
+function H.routeDot(pool, parent, n)
+	local dot = pool[n]
 	if not dot then
-		dot = W.overlay:CreateTexture(nil, "OVERLAY", nil, 5)
+		dot = parent:CreateTexture(nil, "OVERLAY", nil, 5)
 		if not dot then return nil end
 		if not (atlasExists(ROUTE_DOT) and setAtlas(dot, ROUTE_DOT, false)) then
 			dot:SetColorTexture(1, 1, 1, 1)
 			if dot.SetMask then pcall(dot.SetMask, dot, ROUND_MASK) end
 		end
-		routeDots[n] = dot
+		pool[n] = dot
 	end
 	return dot
 end
@@ -1276,37 +1280,56 @@ local function routePicture(n, pic, cx, cy, scale)
 end
 
 -- Dots evenly along a leg, ROUTE_DOT_GAP apart on screen, none at its ends (where the stop icons stand) and none off
--- the map; returns how many dots are now shown
-local function dotLeg(n, ax, ay, bx, by, rgb, cw, ch, scale)
-	local len = math.sqrt(((bx - ax) * cw) ^ 2 + ((by - ay) * ch) ^ 2) * scale
-	local count = math.floor(len / ROUTE_DOT_GAP)
+-- the map. They are counted from the far end, so they stand still while the player walks towards it. pts: the leg's
+-- points on the map, x1, y1, x2, y2... Returns how many dots are now shown.
+local function dotLeg(n, pts, rgb, cw, ch, scale)
 	local size = ROUTE_DOT_SIZE / scale
-	for k = 0, count - 1 do
-		if n >= ROUTE_DOT_MAX then break end
-		local t = (k + 0.5) / count
-		local x, y = ax + (bx - ax) * t, ay + (by - ay) * t
-		if x >= 0 and x <= 1 and y >= 0 and y <= 1 then
-			local dot = routeDot(n + 1)
-			if not dot then break end
-			n = n + 1
-			dot:SetVertexColor(rgb[1], rgb[2], rgb[3], 1)
-			dot:SetSize(size, size)
-			dot:ClearAllPoints()
-			dot:SetPoint("CENTER", W.overlay, "TOPLEFT", x * cw, -y * ch)
-			dot:Show()
+	local nextAt, walked = ROUTE_DOT_GAP / 2, 0
+	for i = #pts - 1, 3, -2 do
+		local ax, ay, bx, by = pts[i], pts[i + 1], pts[i - 2], pts[i - 1]
+		local part = math.sqrt(((bx - ax) * cw) ^ 2 + ((by - ay) * ch) ^ 2) * scale
+		while nextAt < walked + part do
+			local t = (nextAt - walked) / part
+			local x, y = ax + (bx - ax) * t, ay + (by - ay) * t
+			if x >= 0 and x <= 1 and y >= 0 and y <= 1 then
+				local dot = n < ROUTE_DOT_MAX and H.routeDot(routeDots, W.overlay, n + 1)
+				if not dot then return n end
+				n = n + 1
+				dot:SetVertexColor(rgb[1], rgb[2], rgb[3], 1)
+				dot:SetSize(size, size)
+				dot:ClearAllPoints()
+				dot:SetPoint("CENTER", W.overlay, "TOPLEFT", x * cw, -y * ch)
+				dot:Show()
+			end
+			nextAt = nextAt + ROUTE_DOT_GAP
 		end
+		walked = walked + part
 	end
 	return n
+end
+
+-- The points of a leg on a map: its road on foot, else its two ends. A map lies straight in the world, so its two
+-- corners (c1x, c1y and c2x, c2y in world yards) place every point.
+local function legOnMap(leg, c1x, c1y, c2x, c2y)
+	local path = leg.path or { leg.from, leg.to }
+	local pts = {}
+	for i = 1, #path do
+		pts[2 * i - 1] = (c1y - path[i].y) / (c1y - c2y)
+		pts[2 * i] = (c1x - path[i].x) / (c1x - c2x)
+	end
+	return pts
 end
 
 function H.drawRoute(mapID, cw, ch)
 	H.hideRoute()
 	local Travel, target = ns.Travel, ns.activeTarget
 	if not Travel or not target or not W.overlay then return end
-	local advice = Travel.getAdvice(target)
-	if not advice or not advice.legs then return end
-	local mapCont = Core.getWorldPos(mapID, 0.5, 0.5)
-	if not mapCont then return end
+	W.routeMap, W.routeW, W.routeH = mapID, cw, ch
+	local legs = Travel.getLegs(target)
+	if not legs then return end
+	local mapCont, c1x, c1y = Core.getWorldPos(mapID, 0, 0)
+	local cont2, c2x, c2y = Core.getWorldPos(mapID, 1, 1)
+	if not mapCont or cont2 ~= mapCont or c1x == c2x or c1y == c2y then return end
 	local scale = getCanvasScale()
 	local n = 0
 	local stops, seen = {}, {}
@@ -1316,13 +1339,11 @@ function H.drawRoute(mapID, cw, ch)
 			stops[#stops + 1] = pt
 		end
 	end
-	for i = 1, #advice.legs do
-		local leg = advice.legs[i]
+	for i = 1, #legs do
+		local leg = legs[i]
 		local rgb = ROUTE_RGB[leg.mode]
 		if rgb and leg.from.c == mapCont and leg.to.c == mapCont then
-			local ax, ay = Travel.mapPos(leg.from, mapID)
-			local bx, by = Travel.mapPos(leg.to, mapID)
-			if ax and bx then n = dotLeg(n, ax, ay, bx, by, rgb, cw, ch, scale) end
+			n = dotLeg(n, legOnMap(leg, c1x, c1y, c2x, c2y), rgb, cw, ch, scale)
 		end
 		if leg.mode ~= "walk" then
 			if leg.mode == "fly" or leg.mode == "zeppelin" or leg.mode == "boat" then addStop(leg.from) end
@@ -1442,6 +1463,14 @@ end
 function UI.onTravelAdviceChanged()
 	if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() and H.schedulePinsRefresh then
 		H.schedulePinsRefresh()
+	end
+end
+
+-- The same way, but the player is further along it: only the way on the open map is drawn anew
+function UI.onWayMoved()
+	if not W.routeMap or S.pinsRefreshPending then return end
+	if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() then
+		pcall(H.drawRoute, W.routeMap, W.routeW, W.routeH)
 	end
 end
 
@@ -2239,7 +2268,6 @@ function H.applyCategoryChrome(row, show, hasHere, expanded, hovered)
 	if not row then return end
 	if row._focusBtn then row._focusBtn:Hide() end
 	if row._focusEdge then row._focusEdge:Hide() end
-	if row._menuBtn then row._menuBtn:Hide() end
 	if row._icon then row._icon:Show() end
 	if not show then
 		if row._catBg then row._catBg:Hide() end
@@ -2460,9 +2488,8 @@ local function acquireListRow(idx, parent)
 	fHl:SetVertexColor(1.0, 0.90, 0.35, 0.65)
 
 	fBtn:SetScript("OnClick", function(self)
-		if self._questId and Core.toggleQuestFocus then
-			Core.toggleQuestFocus(self._questId)
-		end
+		if not self._questId or Core.tryLinkQuestToChat(self._questId) then return end
+		if Core.toggleQuestFocus then Core.toggleQuestFocus(self._questId) end
 	end)
 	fBtn:SetScript("OnEnter", function(self)
 		if row._hl then row._hl:Show() end
@@ -2490,62 +2517,6 @@ local function acquireListRow(idx, parent)
 	end)
 	fBtn:Hide()
 	row._focusBtn = fBtn
-
-	-- Hover "..." quick action menu pill on quest rows (zero clutter when idle; opens Camelot Quest Action Menu)
-	local mBtn = CreateFrame("Button", nil, row)
-	mBtn:SetSize(22, 16)
-	mBtn:SetPoint("TOPRIGHT", row, "TOPRIGHT", -2, -4)
-	mBtn:SetFrameLevel(((row.GetFrameLevel and num(row:GetFrameLevel())) or 10) + 6)
-	mBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	local mBg = mBtn:CreateTexture(nil, "BACKGROUND")
-	mBg:SetAllPoints(mBtn)
-	mBg:SetTexture(WHITE)
-	mBg:SetVertexColor(0.08, 0.06, 0.04, 0.94)
-	local mTop = mBtn:CreateTexture(nil, "BORDER")
-	mTop:SetTexture(WHITE); mTop:SetHeight(1); mTop:SetPoint("TOPLEFT"); mTop:SetPoint("TOPRIGHT"); mTop:SetVertexColor(0.65, 0.50, 0.26, 0.85)
-	local mBot = mBtn:CreateTexture(nil, "BORDER")
-	mBot:SetTexture(WHITE); mBot:SetHeight(1); mBot:SetPoint("BOTTOMLEFT"); mBot:SetPoint("BOTTOMRIGHT"); mBot:SetVertexColor(0.65, 0.50, 0.26, 0.85)
-	local mLeft = mBtn:CreateTexture(nil, "BORDER")
-	mLeft:SetTexture(WHITE); mLeft:SetWidth(1); mLeft:SetPoint("TOPLEFT"); mLeft:SetPoint("BOTTOMLEFT"); mLeft:SetVertexColor(0.65, 0.50, 0.26, 0.85)
-	local mRight = mBtn:CreateTexture(nil, "BORDER")
-	mRight:SetTexture(WHITE); mRight:SetWidth(1); mRight:SetPoint("TOPRIGHT"); mRight:SetPoint("BOTTOMRIGHT"); mRight:SetVertexColor(0.65, 0.50, 0.26, 0.85)
-	local mHl = mBtn:CreateTexture(nil, "HIGHLIGHT")
-	mHl:SetAllPoints(mBtn)
-	mHl:SetTexture(WHITE)
-	mHl:SetVertexColor(1.0, 0.85, 0.35, 0.22)
-	local mTxt = makeText(mBtn, 11, FONT, 1.0, 0.88, 0.32, "OUTLINE")
-	mTxt:SetPoint("CENTER", 0, 1)
-	mTxt:SetText("...")
-	mBtn:SetScript("OnClick", function()
-		if row._item and H.openQuestContextMenu then
-			H.openQuestContextMenu(row, row._item)
-		end
-	end)
-	mBtn:SetScript("OnEnter", function(self)
-		if row._hl then row._hl:Show() end
-		if GameTooltip then
-			GameTooltip:SetOwner(self, "ANCHOR_NONE")
-			GameTooltip:ClearAllPoints()
-			GameTooltip:SetPoint("TOPRIGHT", row, "TOPLEFT", -4, 0)
-			GameTooltip:ClearLines()
-			GameTooltip:AddLine(T(L("Görev Menüsü", "Quest Menu")), C_TITLE[1], C_TITLE[2], C_TITLE[3])
-			GameTooltip:AddLine(T(L("Hedeflere 3D ok, odakla, paylaş, sohbete bağla veya bırak.", "Per-objective 3D arrow, focus, share, link to chat, or abandon.")), 0.90, 0.90, 0.90, true)
-			GameTooltip:AddLine(T(L("<Tıkla: Menüyü aç>", "<Click: Open menu>")), 0.10, 1.00, 0.10)
-			GameTooltip:Show()
-			H.placeRowTip(row)
-		end
-	end)
-	mBtn:SetScript("OnLeave", function()
-		if GameTooltip then GameTooltip:Hide() end
-		if not (row.IsMouseOver and row:IsMouseOver()) then
-			if not (W.questCtxMenu and W.questCtxMenu:IsShown() and W.questCtxMenu._anchorRow == row) then
-				mBtn:Hide()
-				if row._hl and not row._pinned then row._hl:Hide() end
-			end
-		end
-	end)
-	mBtn:Hide()
-	row._menuBtn = mBtn
 
 	local rright = makeText(row, 11, FONT, 0.72, 0.82, 0.72)
 	rright:SetPoint("TOPRIGHT", -4, -6)
@@ -2604,7 +2575,6 @@ local function acquireListRow(idx, parent)
 		if it.kind == "point" then
 			showHoverRegion(it.point)
 		elseif (it.kind == "quest" or it.kind == "focusedQuest") and GameTooltip then
-			if self._menuBtn then self._menuBtn:Show() end
 			local q = it.quest
 			local inLog = (it.kind == "focusedQuest") or q.status == "active" or Core.isQuestInLog(q.id)
 			local isFocusedRow = inLog and Core.getFocusedQuestID and (Core.getFocusedQuestID() == q.id) or false
@@ -2772,10 +2742,7 @@ local function acquireListRow(idx, parent)
 					local leftHint = (it.kind == "focusedQuest" and q.targetMapID and q.targetMapID ~= it.mapID)
 						and L("<Sol tık: Görev bölgesine git>", "<Left-click: Go to quest zone>")
 						or L("<Sol tık: Görev Günlüğünde aç>", "<Left-click: Open in Quest Log>")
-					local focusHint = isFocusedRow
-						and L("<Shift+Sol tık veya simge: Odaktan çık>", "<Shift+Left-click or icon: Unfocus>")
-						or L("<Shift+Sol tık veya simge: Göreve odaklan>", "<Shift+Left-click or icon: Focus quest>")
-					hints = { leftHint, navHint, focusHint }
+					hints = { leftHint, navHint }
 				else
 					hints = {
 						L("<Sol tık: Görev detayını aç>", "<Left-click: Open quest details>"),
@@ -2785,18 +2752,20 @@ local function acquireListRow(idx, parent)
 			else
 				add(T(L("Haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "No static map starter (may start from an item/drop).")), GREY[1], GREY[2], GREY[3], true)
 				if inLog then
-					hints = {
-						L("<Sol tık: Görev Günlüğünde aç>", "<Left-click: Open in Quest Log>"),
-						isFocusedRow
-							and L("<Shift+Sol tık veya simge: Odaktan çık>", "<Shift+Left-click or icon: Unfocus>")
-							or L("<Shift+Sol tık veya simge: Göreve odaklan>", "<Shift+Left-click or icon: Focus quest>"),
-					}
+					hints = { L("<Sol tık: Görev Günlüğünde aç>", "<Left-click: Open in Quest Log>") }
 				else
 					hints = { L("<Sol tık: Görev detayını aç>", "<Left-click: Open quest details>") }
 				end
 			end
 			gap()
-			hints[#hints + 1] = L("<Ctrl+Sağ tık veya ...: Görev menüsü>", "<Ctrl+Right-click or ...: Quest menu>")
+			if Core.isChatInputOpen() then
+				hints[#hints + 1] = L("<Shift+Sol tık: Sohbete bağla>", "<Shift+Left-click: Link to chat>")
+			elseif inLog then
+				hints[#hints + 1] = isFocusedRow
+					and L("<Shift+Sol tık veya simge: Odaktan çık>", "<Shift+Left-click or icon: Unfocus>")
+					or L("<Shift+Sol tık veya simge: Göreve odaklan>", "<Shift+Left-click or icon: Focus quest>")
+			end
+			hints[#hints + 1] = L("<Ctrl+Sağ tık: Görev menüsü>", "<Ctrl+Right-click: Quest menu>")
 			-- Click hints in green, like the game's "<Click to view Quest Details>"
 			for _, h in ipairs(hints) do add(T(h), GREEN[1], GREEN[2], GREEN[3]) end
 			GameTooltip:Show()
@@ -2876,20 +2845,17 @@ local function acquireListRow(idx, parent)
 		if self._item and self._item.kind == "categoryHeader" then
 			H.applyCategoryChrome(self, true, self._item.hasHere, self._item.expanded, false)
 		end
-		if (self._menuBtn and self._menuBtn.IsMouseOver and self._menuBtn:IsMouseOver())
-			or (self._focusBtn and self._focusBtn.IsMouseOver and self._focusBtn:IsMouseOver()) then
-			return
-		end
-		if self._menuBtn and not (W.questCtxMenu and W.questCtxMenu:IsShown() and W.questCtxMenu._anchorRow == self) then
-			self._menuBtn:Hide()
-		end
-		if self._hl and not self._pinned then self._hl:Hide() end
+		if self._focusBtn and self._focusBtn.IsMouseOver and self._focusBtn:IsMouseOver() then return end
+		-- The row stays lit while its menu is open beside the panel
+		local menuOpen = W.questCtxMenu and W.questCtxMenu:IsShown() and W.questCtxMenu._anchorRow == self
+		if self._hl and not self._pinned and not menuOpen then self._hl:Hide() end
 		hideHoverRegion()
 		if GameTooltip then GameTooltip:Hide() end
 	end)
 	row:SetScript("OnClick", function(self, btn)
 		local it = self._item
 		if not it then return end
+		if (it.kind == "quest" or it.kind == "focusedQuest") and Core.tryLinkQuestToChat(it.quest.id) then return end
 		if it.kind == "categoryHeader" then
 			if btn == "LeftButton" and it.catKey then
 				S.catExpanded[it.catKey] = not it.expanded
@@ -4404,7 +4370,7 @@ local function refreshQuestDetailContent()
 				r:SetScript("OnEnter", function(self) if self._hl then self._hl:Show() end end)
 				r:SetScript("OnLeave", function(self) if self._hl then self._hl:Hide() end end)
 				r:SetScript("OnClick", function(self)
-					if not self._qid then return end
+					if not self._qid or Core.tryLinkQuestToChat(self._qid) then return end
 					if Core.isQuestInLog(self._qid) then
 						if W.menu then W.menu:Hide() end
 						if Core.openQuestDetails(self._qid) then
@@ -5124,6 +5090,7 @@ local function buildSettingsHolder(parent)
 	addCheck("onlyMyProfessions",           L("Sadece Bende Olan Meslekler (150/225)", "Only My Learned Professions (150/225)"))
 	addCheck("showOtherFactionProfessions", L("Karşı Taraf Meslek NPC'lerini de Göster", "Show Opposite Faction Profession NPCs"))
 	addCheck("showMinimapPins",             L("Minimap'te Pinleri Göster (Meslek & Keşif)", "Show Pins on Minimap (Prof & Explore)"))
+	addCheck("showMinimapButton",           L("Minimap Düğmesini Göster", "Show the Minimap Button"))
 	addCheck("showDungeons",                L("Zindan ve Raid Girişleri", "Dungeon & Raid Entrances"))
 	addCheck("showTrackerHUD",              L("3D Navigasyon Oku (Pusula)", "3D Navigation Arrow HUD"))
 
@@ -5230,7 +5197,7 @@ local function buildSettingsHolder(parent)
 	end
 	addCheck("hideHudInCombat",             L("Savaşta Navigasyon Okunu Gizle", "Hide Navigation Arrow in Combat"))
 	addCheck("autoClearOnArrival",          L("Hedefe Gelince 3D Oku Otomatik Kaldır", "Auto-Clear 3D Arrow on Arrival"))
-	addCheck("travelAdvice",                L("Uzak Hedefe Yol Tarifi (Kuşçu, Hearthstone, Zeplin)", "Travel Advice for Far Targets (Flights, Hearthstone, Boats)"))
+	addCheck("travelAdvice",                L("Yol Tarifi (Yollar, Kuşçu, Hearthstone, Zeplin)", "Directions (Roads, Flights, Hearthstone, Boats)"))
 	addCheck("rightClickQuestNav",          L("Haritada Görev/Pin Sağ Tık & Shift+Tık Navigasyon", "Right-Click / Shift-Click Map Quests to Navigate"))
 	addCheck("trackCorpse",                 L("Ölünce Cesedi Göster", "Track Corpse on Death"))
 	addCheck("showQuestTimers",             L("Görev Sürelerini Ekranda Göster", "Show Quest Timers on Screen"))
@@ -5756,7 +5723,7 @@ function UI.onQuestSelectedFromTracker(questId)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Native Camelot Quest Action Menu (zero UIDropDownMenu taint, per-objective 3D arrow, Focus, Share, Link, Abandon)
+-- Native Camelot Quest Action Menu (zero UIDropDownMenu taint, per-objective 3D arrow, Focus, Share, Abandon)
 
 function H.closeQuestContextMenu()
 	local prevRow = W.questCtxMenu and W.questCtxMenu._anchorRow
@@ -5768,9 +5735,6 @@ function H.closeQuestContextMenu()
 		W.questCtxCatcher:Hide()
 	end
 	if prevRow then
-		if prevRow._menuBtn and not (prevRow.IsMouseOver and prevRow:IsMouseOver()) then
-			prevRow._menuBtn:Hide()
-		end
 		if prevRow._hl and not prevRow._pinned and not (prevRow.IsMouseOver and prevRow:IsMouseOver()) then
 			prevRow._hl:Hide()
 		end
@@ -5802,9 +5766,7 @@ function H.buildQuestContextMenu()
 	bg:SetTexture(WHITE)
 	bg:SetVertexColor(0.06, 0.05, 0.04, 0.96)
 	menu._rows = {}
-	menu:SetScript("OnHide", function()
-		if W.questCtxCatcher and W.questCtxCatcher:IsShown() then W.questCtxCatcher:Hide() end
-	end)
+	menu:SetScript("OnHide", H.closeQuestContextMenu) -- Esc hides only the menu itself
 	menu:Hide()
 	if UISpecialFrames then
 		tinsert(UISpecialFrames, "NavigatorForeverQuestMenu")
@@ -5848,17 +5810,13 @@ function H.openQuestContextMenu(anchorRow, item)
 			end,
 		}
 		local objs = Core.getNavigableQuestObjectives and Core.getNavigableQuestObjectives(qid, q.targetMapID or item.mapID) or {}
-		if #objs > 0 then
-			entries[#entries + 1] = {
-				kind = "section",
-				text = L("Hedeflere 3D Ok:", "Objective 3D Arrow:"),
-				r = C_MUTED[1], g = C_MUTED[2], b = C_MUTED[3],
-			}
+		-- A single objective is where the line above points anyway
+		if #objs > 1 then
 			for oi = 1, #objs do
 				local o = objs[oi]
 				entries[#entries + 1] = {
 					key = "obj_" .. tostring(oi),
-					text = "  > " .. o.text,
+					text = "   - " .. o.text,
 					r = 0.82, g = 0.92, b = 0.98,
 					func = function()
 						Core.navigateToQuestObjective(qid, o.objective, q.targetMapID or item.mapID, true)
@@ -5905,14 +5863,6 @@ function H.openQuestContextMenu(anchorRow, item)
 				end
 			end,
 		}
-		entries[#entries + 1] = {
-			key = "link",
-			text = L("Sohbete Bağla", "Link Quest to Chat"),
-			r = C_PARCH[1], g = C_PARCH[2], b = C_PARCH[3],
-			func = function()
-				if Core.linkQuestToChat then Core.linkQuestToChat(qid) end
-			end,
-		}
 		if Core.canShareQuest and Core.canShareQuest(qid) then
 			entries[#entries + 1] = {
 				key = "share",
@@ -5923,6 +5873,7 @@ function H.openQuestContextMenu(anchorRow, item)
 				end,
 			}
 		end
+		entries[#entries + 1] = { kind = "sep" }
 		entries[#entries + 1] = {
 			key = "abandon",
 			text = L("Görevi Bırak", "Abandon Quest"),
@@ -5971,25 +5922,7 @@ function H.openQuestContextMenu(anchorRow, item)
 				openInPanelQuestDetail(qid, item.mapID, q.status, false, prevScroll)
 			end,
 		}
-		if Core.getQuestChatLink and Core.getQuestChatLink(qid) then
-			entries[#entries + 1] = {
-				key = "link",
-				text = L("Sohbete Bağla", "Link Quest to Chat"),
-				r = C_PARCH[1], g = C_PARCH[2], b = C_PARCH[3],
-				func = function()
-					Core.linkQuestToChat(qid)
-				end,
-			}
-		end
 	end
-
-	entries[#entries + 1] = { kind = "sep" }
-	entries[#entries + 1] = {
-		key = "cancel",
-		text = L("Kapat", "Cancel"),
-		r = C_MUTED[1], g = C_MUTED[2], b = C_MUTED[3],
-		func = function() end,
-	}
 
 	-- Hide previous pooled rows
 	for i = 1, #menu._rows do menu._rows[i]:Hide() end
@@ -6050,13 +5983,12 @@ function H.openQuestContextMenu(anchorRow, item)
 			b:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -6, y)
 			y = y - 7
 		else
-			local isHdr = (e.kind == "title" or e.kind == "section")
-			b._clickable = not isHdr
+			b._clickable = e.kind ~= "title"
 			b._sep:Hide()
 			b._label:SetText(T(e.text or ""))
 			b._label:SetTextColor(e.r or C_PARCH[1], e.g or C_PARCH[2], e.b or C_PARCH[3])
 			b._label:Show()
-			local rowH = (e.kind == "title") and 22 or ((e.kind == "section") and 17 or 20)
+			local rowH = (e.kind == "title") and 22 or 20
 			b:SetHeight(rowH)
 			b:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, y)
 			b:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -6, y)
@@ -6071,7 +6003,8 @@ function H.openQuestContextMenu(anchorRow, item)
 	menu._anchorRow = anchorRow
 	menu:ClearAllPoints()
 	if anchorRow then
-		menu:SetPoint("TOPRIGHT", anchorRow, "TOPLEFT", -4, 4)
+		-- Where the row's tooltip stood, on the map side of the panel (styleCamelotWindow's border reaches 7 and 10 px out)
+		H.placeRowTip(anchorRow, menu, 7, 10)
 	else
 		menu:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
 	end
@@ -6326,10 +6259,16 @@ local function buildTrackerHUD()
 			end
 		end
 
-		-- Travel advice for a far target: head for its first stop (a flight master or a dock) first
+		-- Travel advice for a far target: head for its first stop (a flight master or a dock) first. Where there is a
+		-- road to walk, the arrow follows it and the distance is the one along it.
 		local advice = (not target.isCorpse) and ns.Travel and ns.Travel.getAdvice(target) or nil
+		local roadRel, roadYd = nil, nil
+		if not target.isCorpse and ns.Travel then roadRel, roadYd = ns.Travel.roadHeading(target, facing) end
 		local stopRel, stopYd = nil, nil
-		if advice and advice.stop then stopRel, stopYd = ns.Travel.headingTo(advice.stop, facing) end
+		if advice and advice.stop then
+			stopRel, stopYd = roadRel, roadYd
+			if not stopRel then stopRel, stopYd = ns.Travel.headingTo(advice.stop, facing) end
+		end
 		if stopRel then
 			applyArrowOrientation(stopRel, false)
 			local distStr = Explore.formatDistance(stopYd, isTr) or ""
@@ -6339,10 +6278,10 @@ local function buildTrackerHUD()
 			self._detail:Hide()
 		elseif pMap == target.mapID and px and py then
 			local ww, wh = Core.getMapWorldSize(target.mapID)
-			local rel = Explore.relativeAngle(px, py, target.nx, target.ny, facing, ww, wh)
+			local rel = roadRel or Explore.relativeAngle(px, py, target.nx, target.ny, facing, ww, wh)
 			applyArrowOrientation(rel, target.isCorpse)
 
-			local yd = Explore.estimateYards(px, py, target.nx, target.ny, ww, wh)
+			local yd = roadYd or Explore.estimateYards(px, py, target.nx, target.ny, ww, wh)
 			local distStr = yd and Explore.formatDistance(yd, isTr) or Explore.formatCoords(target.nx, target.ny)
 			local etaStr = yd and Explore.formatETA(yd, effSpeed, isTr) or nil
 
@@ -6401,6 +6340,7 @@ local function buildTrackerHUD()
 			if not routedCrossZone and pMap and px and py then
 				local rel, yd = Core.getCrossMapHeading(pMap, px, py, target.mapID, target.nx, target.ny, facing)
 				if rel then
+					rel, yd = roadRel or rel, roadYd or yd
 					applyArrowOrientation(rel, target.isCorpse)
 					local distStr = Explore.formatDistance(yd, isTr)
 					local etaStr = Explore.formatETA(yd, effSpeed, isTr)
@@ -6850,10 +6790,9 @@ local function buildMinimapButton()
 	border:SetPoint("TOPLEFT")
 	border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
 
-	btn:SetScript("OnDragStart", function(self) self._dragging = true end)
-	btn:SetScript("OnDragStop", function(self) self._dragging = false end)
-	btn:SetScript("OnUpdate", function(self)
-		if not self._dragging or not GetCursorPosition or not Minimap.GetCenter then return end
+	local function hideTip() if GameTooltip then GameTooltip:Hide() end end
+	local function followCursor()
+		if not GetCursorPosition or not Minimap.GetCenter then return end
 		local mx, my = GetCursorPosition()
 		local sc = Minimap.GetEffectiveScale and Minimap:GetEffectiveScale() or 1
 		local cx, cy = Minimap:GetCenter()
@@ -6861,9 +6800,24 @@ local function buildMinimapButton()
 		local ang = math.deg(atan2((my / sc) - cy, (mx / sc) - cx))
 		if ns.db then ns.db.minimapAngle = ang end
 		positionMinimapButton()
+	end
+	-- OnUpdate runs during a drag only; a button hidden in the middle of one gets no OnDragStop
+	local function stopDrag(self) self:SetScript("OnUpdate", nil) end
+	btn:SetScript("OnDragStart", function(self)
+		hideTip()
+		self:SetScript("OnUpdate", followCursor)
 	end)
+	btn:SetScript("OnDragStop", stopDrag)
+	btn:SetScript("OnHide", stopDrag)
 	btn:SetScript("OnClick", function(_, button)
-		if button == "RightButton" then Core.guideNearest() else UI.openMenu() end
+		if button == "RightButton" then
+			Core.guideNearest()
+		elseif IsShiftKeyDown and IsShiftKeyDown() then
+			hideTip()
+			Core.setMinimapButton(false)
+		else
+			UI.openMenu()
+		end
 	end)
 	btn:SetScript("OnEnter", function(self)
 		if not GameTooltip then return end
@@ -6872,9 +6826,11 @@ local function buildMinimapButton()
 		GameTooltip:AddLine("Navigator Forever " .. ns.VERSION, C_TITLE[1], C_TITLE[2], C_TITLE[3])
 		GameTooltip:AddLine(T(L("Sol tık: Harita & Menü", "Left-click: Map & Menu")), 0.9, 0.9, 0.9)
 		GameTooltip:AddLine(T(L("Sağ tık: En yakın keşif noktasına yönlendir", "Right-click: Guide to nearest discovery point")), 0.78, 0.92, 1.0)
+		GameTooltip:AddLine(T(L("Shift+Sol tık: Bu düğmeyi gizle", "Shift+Left-click: Hide this button")), 0.9, 0.9, 0.9)
+		GameTooltip:AddLine(T(L("Sürükle: Yerini değiştir", "Drag: Move it")), 0.7, 0.7, 0.7)
 		GameTooltip:Show()
 	end)
-	btn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	btn:SetScript("OnLeave", hideTip)
 
 	W.miniBtn = btn
 	positionMinimapButton()
@@ -7265,6 +7221,113 @@ function H.styleMinimapPin(pin, e, baseLvl)
 	end
 end
 
+-- What the minimap shows now: its pixels per yard, how it is turned, its edge and the frame level for what is drawn on
+-- it; nil when that cannot be told
+function H.readMinimapView()
+	local mw = (Minimap.GetWidth and num(Minimap:GetWidth())) or 140
+	local mh = (Minimap.GetHeight and num(Minimap:GetHeight())) or 140
+	local radius = H.getMinimapViewRadius()
+	if mw <= 0 or mh <= 0 or not radius or radius <= 0 then return nil end
+
+	local view = S.miniView or {}
+	S.miniView = view
+	view.cosF, view.sinF = 1, 0
+	if H.isRotateMinimap() and GetPlayerFacing then
+		local okF, f = pcall(GetPlayerFacing)
+		local fn = okF and num(f) or nil
+		if fn then S.miniLastFacing = fn end
+		local ang = S.miniLastFacing or 0
+		view.cosF, view.sinF = math.cos(ang), math.sin(ang)
+	end
+
+	local maxEdge = 0.94
+	local half = math.min(mw, mh) * 0.5
+	view.square = H.isMinimapSquare()
+	view.pxPerYd, view.radius = half / radius, radius
+	view.limX, view.limY, view.limR = mw * 0.5 * maxEdge, mh * 0.5 * maxEdge, half * maxEdge
+	-- Sit above Minimap click-capture overlays (e.g. FlareUI square minimap surface at Minimap + 10)
+	-- while staying in Minimap's own strata (below MEDIUM/HIGH/DIALOG buttons, drawers and menus).
+	view.level = ((Minimap.GetFrameLevel and num(Minimap:GetFrameLevel())) or 5) + 12
+	if W.miniOverlay._lastLvl ~= view.level then
+		W.miniOverlay:SetFrameLevel(view.level)
+		W.miniOverlay._lastLvl = view.level
+	end
+	return view
+end
+
+-- Where a spot so many yards east and north of the player lies on the minimap, in pixels from its middle; nil outside it
+function H.onMinimap(view, east, north)
+	local ox = (east * view.cosF + north * view.sinF) * view.pxPerYd
+	local oy = (north * view.cosF - east * view.sinF) * view.pxPerYd
+	if view.square then
+		if math.abs(ox) > view.limX or math.abs(oy) > view.limY then return nil end
+	elseif ox * ox + oy * oy > view.limR * view.limR then
+		return nil
+	end
+	return ox, oy
+end
+
+-- The way on foot on the minimap: the world map's gold dots, smaller. They are counted from the end of the way, so they
+-- stand still on the ground and the player walks along them; those already passed are gone.
+local MINI_DOT_SIZE, MINI_DOT_GAP, MINI_DOT_FREE = 7, 12, 10 -- pixels; free: around the player's arrow in the middle
+
+-- pts: the way, each point with .rest, the yards left from there; left: the yards the player still has on it
+function H.dotMinimapWay(n, pts, left, view, x, y)
+	local gap = MINI_DOT_GAP / view.pxPerYd
+	local reach = view.radius * (view.square and 1.5 or 1)
+	local rgb = ROUTE_RGB.walk
+	for i = 1, #pts - 1 do
+		local a, b = pts[i], pts[i + 1]
+		local span = a.rest - b.rest
+		-- Most of a long way is far outside the minimap
+		if span > 0 and b.rest < left and math.min(a.x, b.x) - x < reach and x - math.max(a.x, b.x) < reach
+			and math.min(a.y, b.y) - y < reach and y - math.max(a.y, b.y) < reach then
+			local rest = (math.ceil(b.rest / gap - 0.5) + 0.5) * gap
+			while rest < a.rest and rest < left do
+				local t = (rest - b.rest) / span
+				local ox, oy = H.onMinimap(view, y - (b.y + (a.y - b.y) * t), b.x + (a.x - b.x) * t - x)
+				if ox and ox * ox + oy * oy > MINI_DOT_FREE * MINI_DOT_FREE then
+					local dot = H.routeDot(Pools.miniDots, W.miniOverlay, n + 1)
+					if not dot then return n end
+					n = n + 1
+					dot:SetVertexColor(rgb[1], rgb[2], rgb[3], 1)
+					dot:SetSize(MINI_DOT_SIZE, MINI_DOT_SIZE)
+					dot:ClearAllPoints()
+					dot:SetPoint("CENTER", W.miniOverlay, "CENTER", ox, oy)
+					dot:Show()
+				end
+				rest = rest + gap
+			end
+		end
+	end
+	return n
+end
+
+function H.updateMinimapWay()
+	if not W.miniOverlay or not Minimap or (Minimap.IsShown and not Minimap:IsShown()) then return end
+	local n = 0
+	local legs = ns.Travel and ns.Travel.getLegs(ns.activeTarget)
+	local pMap, px, py = Core.getPlayerMapAndPos()
+	local c, x, y
+	if legs and pMap and px then c, x, y = Core.getWorldPos(pMap, px, py) end
+	local view = c and H.readMinimapView()
+	for i = 1, view and #legs or 0 do
+		local leg = legs[i]
+		if leg.mode == "walk" and leg.to.c == c then
+			local pts, left = leg.path, math.huge
+			if not pts then -- the target is near: straight to it
+				left = math.sqrt((leg.to.x - x) ^ 2 + (leg.to.y - y) ^ 2)
+				pts = { { x = x, y = y, rest = left }, { x = leg.to.x, y = leg.to.y, rest = 0 } }
+			elseif i == 1 then
+				local _, _, yards, off = ns.Roads.follow(pts, x, y, 0)
+				left = yards - off
+			end
+			n = H.dotMinimapWay(n, pts, left, view, x, y)
+		end
+	end
+	for i = n + 1, #Pools.miniDots do Pools.miniDots[i]:Hide() end
+end
+
 function H.updateMinimapPins(forceRebuild)
 	if not W.miniOverlay or not Minimap then return end
 	local showPins = ns.db and ns.db.showMinimapPins ~= false
@@ -7299,10 +7362,6 @@ function H.updateMinimapPins(forceRebuild)
 		return
 	end
 
-	local mw = (Minimap.GetWidth and num(Minimap:GetWidth())) or 140
-	local mh = (Minimap.GetHeight and num(Minimap:GetHeight())) or 140
-	if mw <= 0 or mh <= 0 then return end
-
 	if forceRebuild or S.miniDirty or S.miniMapID ~= pMap or not S.miniEntries then
 		H.rebuildMinimapEntries(pMap)
 	end
@@ -7313,59 +7372,17 @@ function H.updateMinimapPins(forceRebuild)
 		return
 	end
 
-	local radius = H.getMinimapViewRadius()
-	if not radius or radius <= 0 then return end
-
-	local rotate = H.isRotateMinimap()
-	local cosF, sinF = 1, 0
-	if rotate and GetPlayerFacing then
-		local okF, f = pcall(GetPlayerFacing)
-		local fn = okF and num(f) or nil
-		if fn then S.miniLastFacing = fn end
-		local ang = S.miniLastFacing or 0
-		cosF = math.cos(ang)
-		sinF = math.sin(ang)
-	end
-
-	local isSquare = H.isMinimapSquare()
-	local maxEdge = 0.94
-	local halfW = mw * 0.5
-	local halfH = mh * 0.5
-	local pxPerYd = math.min(halfW, halfH) / radius
-	local limX = halfW * maxEdge
-	local limY = halfH * maxEdge
-	local limR = math.min(halfW, halfH) * maxEdge
-	local limRSq = limR * limR
-	-- Sit above Minimap click-capture overlays (e.g. FlareUI square minimap surface at Minimap + 10)
-	-- while staying in Minimap's own strata (below MEDIUM/HIGH/DIALOG buttons, drawers and menus).
-	local baseLvl = ((Minimap.GetFrameLevel and num(Minimap:GetFrameLevel())) or 5) + 12
-	if W.miniOverlay._lastLvl ~= baseLvl then
-		W.miniOverlay:SetFrameLevel(baseLvl)
-		W.miniOverlay._lastLvl = baseLvl
-	end
+	local view = H.readMinimapView()
+	if not view then return end
 
 	local shownCount = 0
 	for i = 1, #entries do
 		local e = entries[i]
-		local dx = (e.nx - px) * ww
-		local dy = (py - e.ny) * wh
-		local rx, ry = dx, dy
-		if rotate then
-			rx = dx * cosF + dy * sinF
-			ry = -dx * sinF + dy * cosF
-		end
-		local ox = rx * pxPerYd
-		local oy = ry * pxPerYd
-		local inside
-		if isSquare then
-			inside = (math.abs(ox) <= limX) and (math.abs(oy) <= limY)
-		else
-			inside = (ox * ox + oy * oy) <= limRSq
-		end
-		if inside then
+		local ox, oy = H.onMinimap(view, (e.nx - px) * ww, (py - e.ny) * wh)
+		if ox then
 			shownCount = shownCount + 1
 			local pin = H.acquireMinimapPin(shownCount)
-			H.styleMinimapPin(pin, e, baseLvl)
+			H.styleMinimapPin(pin, e, view.level)
 			if not pin:IsShown()
 				or math.abs(ox - (pin._lastOx or -9999)) > 0.25
 				or math.abs(oy - (pin._lastOy or -9999)) > 0.25 then
@@ -7398,6 +7415,7 @@ function H.buildMinimapPins()
 		if acc < 0.05 then return end
 		acc = 0
 		pcall(H.updateMinimapPins, false)
+		pcall(H.updateMinimapWay)
 	end)
 
 	W.miniOverlay = overlay
@@ -7813,14 +7831,6 @@ local function tryNavClickMapTarget(mapCanvas, cursorX, cursorY, allowQuestie, a
 	return false
 end
 
--- Shift+Click with the chat input open is the game's: it links the quest in chat
-local function isChatInputOpen()
-	local fn = (ChatFrameUtil and ChatFrameUtil.GetActiveWindow) or ChatEdit_GetActiveWindow
-	if type(fn) ~= "function" then return false end
-	local ok, win = pcall(fn)
-	return ok and win ~= nil
-end
-
 local function getNavClickMode(button)
 	if not ns.db or ns.db.rightClickQuestNav == false then return nil end
 	local ctrl = IsControlKeyDown and IsControlKeyDown()
@@ -7831,7 +7841,8 @@ local function getNavClickMode(button)
 		if shift then return nil end
 		return "right"
 	end
-	if button == "LeftButton" and shift and not isChatInputOpen() then
+	-- Shift+Click with the chat input open is the game's: it links the quest in chat
+	if button == "LeftButton" and shift and not Core.isChatInputOpen() then
 		return "shift"
 	end
 	return nil

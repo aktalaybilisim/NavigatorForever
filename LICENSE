@@ -1,21 +1,31 @@
-MIT License
+Navigator Forever
+Copyright (c) 2026 aktalaybilisim. All rights reserved.
 
-Copyright (c) 2026 aktalaybilisim
+This license covers the addon Navigator Forever and everything in this repository that aktalaybilisim made: the code,
+the road network (RoadsForever.lua, RoadsEra.lua), the other collected data, the texts, the pictures and the logo
+("the Work").
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+You may, free of charge:
+- download the Work from its official pages (CurseForge and GitHub) and use it to play;
+- read its source, and change your own copy for your own use;
+- show it in videos, streams, screenshots and articles, and link to its official pages;
+- let your own addon detect Navigator Forever and call it while both are running.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Without written permission from aktalaybilisim you may not:
+- upload, share or sell the Work or any part of it anywhere else, changed or unchanged;
+- copy the code, the road network or other collected data into another addon, program, website or data set, or make a
+  new one out of them.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+What belongs to others: World of Warcraft, its names, its art and its game data belong to Blizzard Entertainment.
+Nothing here claims them, and nothing here keeps anyone from collecting the same facts from the game themselves.
+Navigator Forever is not made or endorsed by Blizzard Entertainment.
+
+Earlier versions: Navigator Forever up to and including version 0.4.1 was published under the MIT License. Those
+versions stay under it.
+
+The rights that the terms of GitHub and CurseForge give to these sites and their users are not affected.
+
+THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHOR OR
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE WORK OR THE USE OR OTHER DEALINGS IN THE WORK.

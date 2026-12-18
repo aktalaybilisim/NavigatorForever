@@ -3,12 +3,14 @@ local ADDON, ns = ...
 -- Travel advice for a far target: the quickest way from the player to ns.activeTarget through flight masters, the
 -- Hearthstone, Mage teleports, zeppelins and boats. Every point is placed in world yards (C_Map.GetWorldPosFromMapPos),
 -- so spots on different maps compare directly; the way is the cheapest in seconds (Dijkstra over a few dozen points).
+-- What is walked follows the roads and passes of the world (Roads.lua), also when the whole way is on foot.
 
 local Travel = {}
 ns.Travel = Travel
 
 local Core = ns.Core
 local Explore = ns.Explore
+local Roads = ns.Roads
 local L = ns.L
 
 local CONTINENT_MAPS = { 1414, 1415 } -- Kalimdor and Eastern Kingdoms: each lists every flight master of its continent
@@ -22,6 +24,10 @@ local MIN_DIRECT = 800 -- yards: nearer targets get no advice
 local MIN_GAIN = 60    -- advice only when it saves at least this many seconds...
 local MIN_RATIO = 0.8  -- ...and takes at most this share of the direct way
 local REFRESH = 3      -- seconds between two plans for the same target
+local MIN_WALK = 150   -- yards: a way on foot this short needs no road
+local AHEAD = 45       -- yards: the arrow points this far ahead on the road
+local OFF_WAY = 120    -- yards off the road: the way is drawn anew at once
+local AT_MASTER = 100  -- yards: a flight path learnt this near a flight master is that one's
 local HEARTHSTONE, RUNE = 6948, 17031 -- Hearthstone, Rune of Teleportation
 
 -- Mage teleports: spell, side, city map (the city's middle is the landing spot)
@@ -102,6 +108,14 @@ local function distance(a, b)
 	return math.sqrt(dx * dx + dy * dy)
 end
 
+-- The yards to walk from a to b by the roads, or nil when there is no way on foot. One search from a point gives its way
+-- to all others: it starts at the one of which there are few (a dock, a city, the player, the target), not at each
+-- flight master.
+local function walk(a, b)
+	if a.kind == "flight" then a, b = b, a end
+	return Roads.yards(a, b)
+end
+
 local function shortName(name)
 	if type(name) ~= "string" then return "?" end
 	return name:match("^([^,]+)") or name
@@ -151,8 +165,11 @@ function Travel.groundSpeed()
 	return math.max(state.topSpeed or 0, guess)
 end
 
--- The flight masters of a continent map the player may use, with their world positions (cached for the session)
-local function flightNodes(contMap)
+-- The flight masters of the player's side on a continent map, with their world positions (cached for the session).
+-- open: whether this character has opened it. The game tells so only in a flight master's window and in the message on
+-- a new flight path, and its world map marks no flight point as undiscovered on WoW Forever: one not seen open there
+-- counts as closed.
+local function sideNodes(contMap)
 	local list = nodeCache[contMap]
 	if not list then
 		list = {}
@@ -168,6 +185,7 @@ local function flightNodes(contMap)
 					local p = point(contMap, x, y, "flight", shortName(name))
 					if p then
 						p.nodeID, p.faction, p.fullName, p.contMap = n.nodeID, n.faction, name, contMap
+						p.fixed = true
 						list[#list + 1] = p
 					end
 				end
@@ -178,17 +196,39 @@ local function flightNodes(contMap)
 	local mine = side()
 	local myBit = (mine == "Horde" and 1) or (mine == "Alliance" and 2) or nil
 	local rec = charRecord()
-	local useRecord = rec and rec.taxiMaps[contMap]
 	local out = {}
 	for i = 1, #list do
 		local p = list[i]
-		local sideOk = p.faction == nil or p.faction == 0 or myBit == nil or p.faction == myBit
-		if sideOk and (not useRecord or rec.taxi[p.nodeID]) then out[#out + 1] = p end
+		if p.faction == nil or p.faction == 0 or myBit == nil or p.faction == myBit then
+			p.open = (rec and rec.taxi[p.nodeID]) and true or false
+			out[#out + 1] = p
+		end
 	end
 	return out
 end
 
--- The flight master window is open: remember which flight points this character knows (the game tells only here)
+-- The flight master of the player's side nearest to a point, and how far it is
+local function nearestNode(pt)
+	local best, bestD = nil, math.huge
+	for i = 1, #CONTINENT_MAPS do
+		local nodes = sideNodes(CONTINENT_MAPS[i])
+		for j = 1, #nodes do
+			local d = nodes[j].c == pt.c and distance(nodes[j], pt) or math.huge
+			if d < bestD then best, bestD = nodes[j], d end
+		end
+	end
+	return best, bestD
+end
+
+-- The closed flight master a long walk to T is for: the one nearest to T, when landing there would at least halve it
+local function closedMaster(from, T)
+	local d = distance(from, T)
+	if d < MIN_DIRECT then return nil end
+	local node, nodeD = nearestNode(T)
+	return (node and not node.open and nodeD < d / 2) and node or nil
+end
+
+-- The flight master window is open: remember which flight points this character knows
 function Travel.onTaxiMapOpened()
 	local rec = charRecord()
 	if not rec or not (C_TaxiMap and C_TaxiMap.GetAllTaxiNodes) then return end
@@ -210,13 +250,26 @@ function Travel.onTaxiMapOpened()
 			end
 		end
 		-- The list of the continent the player stands on is whole, even when this flight master is the only one known.
-		-- Another continent's may be empty: then keep the guess (every point of the side) there
+		-- Another continent's may be empty: that one stays unread
 		if here or count >= 2 then
 			for id in pairs(known) do rec.taxi[id] = true end
 			rec.taxiMaps[cm] = true
 		end
 	end
 	Travel.invalidate()
+end
+
+-- "New flight path discovered!": the flight master the character stands at is open from now on
+function Travel.onNewFlightPath()
+	local rec = charRecord()
+	local mapID, nx, ny = Core.getPlayerMapAndPos()
+	local here = mapID and nx and point(mapID, nx, ny)
+	if not rec or not here then return end
+	local node, d = nearestNode(here)
+	if node and d <= AT_MASTER then
+		rec.taxi[node.nodeID] = true
+		Travel.invalidate()
+	end
 end
 
 -- The Hearthstone is bound anew: remember where the character stands, the inn the stone brings them back to
@@ -247,7 +300,7 @@ local function hearthPoint()
 		return point(b.mapID, b.nx, b.ny, "hearth", name)
 	end
 	for i = 1, #CONTINENT_MAPS do
-		local nodes = flightNodes(CONTINENT_MAPS[i])
+		local nodes = sideNodes(CONTINENT_MAPS[i])
 		for j = 1, #nodes do
 			if sameTown(name, nodes[j].label) then
 				return { c = nodes[j].c, x = nodes[j].x, y = nodes[j].y, kind = "hearth", label = name }
@@ -264,8 +317,10 @@ end
 local function buildPoints(P, T)
 	local pts = { P, T }
 	for i = 1, #CONTINENT_MAPS do
-		local nodes = flightNodes(CONTINENT_MAPS[i])
-		for j = 1, #nodes do pts[#pts + 1] = nodes[j] end
+		local nodes = sideNodes(CONTINENT_MAPS[i])
+		for j = 1, #nodes do
+			if nodes[j].open then pts[#pts + 1] = nodes[j] end
+		end
 	end
 	local mine = side()
 	for i = 1, #TRANSPORTS do
@@ -275,6 +330,7 @@ local function buildPoints(P, T)
 			local b = point(tr[2][1], tr[2][2], tr[2][3], "dock", tr[2][4])
 			if a and b then
 				a.other, b.other, a.ride, b.ride = b, a, tr.kind, tr.kind
+				a.fixed, b.fixed = true, true
 				pts[#pts + 1] = a
 				pts[#pts + 1] = b
 			end
@@ -283,7 +339,7 @@ local function buildPoints(P, T)
 	if itemCount(HEARTHSTONE) > 0 and hearthReady() then
 		local h = hearthPoint()
 		if h then
-			h.cast = CAST_TIME
+			h.cast, h.fixed = CAST_TIME, true
 			pts[#pts + 1] = h
 		end
 	end
@@ -293,7 +349,7 @@ local function buildPoints(P, T)
 			if tp[2] == mine and knowsSpell(tp[1]) then
 				local p = point(tp[3], 0.5, 0.5, "teleport", Core.getMapName(tp[3]))
 				if p then
-					p.cast = CAST_TIME
+					p.cast, p.fixed = CAST_TIME, true
 					pts[#pts + 1] = p
 				end
 			end
@@ -323,13 +379,11 @@ local function cheapestWay(pts, P, T, speed)
 				local cost, how = nil, nil
 				if b.cast then
 					if u == 1 then cost, how = b.cast, b.kind end
+				elseif a.c == b.c and a.kind == "flight" and b.kind == "flight" then
+					cost, how = distance(a, b) * FLY_BEND / FLY_SPEED + FLY_EXTRA, "fly"
 				elseif a.c == b.c then
-					local d = distance(a, b)
-					cost, how = d / speed, "walk"
-					if a.kind == "flight" and b.kind == "flight" then
-						local fly = d * FLY_BEND / FLY_SPEED + FLY_EXTRA
-						if fly < cost then cost, how = fly, "fly" end
-					end
+					local yards = walk(a, b)
+					if yards then cost, how = yards / speed, "walk" end
 				end
 				if a.kind == "dock" and a.other == b then cost, how = RIDE_TIME, a.ride end
 				if cost and bu + cost < best[v] then
@@ -342,13 +396,39 @@ local function cheapestWay(pts, P, T, speed)
 	local legs = {}
 	local v = tIndex
 	while prev[v] do
-		table.insert(legs, 1, { from = pts[prev[v]], to = pts[v], mode = mode[v] })
+		local from = pts[prev[v]]
+		table.insert(legs, 1, { from = from, to = pts[v], mode = mode[v], yards = mode[v] == "walk" and walk(from, pts[v]) or nil })
 		v = prev[v]
 	end
 	return legs, best[tIndex]
 end
 
-local function stepText(leg, isTr)
+-- The zone of a spot, its map and name: a spot on a continent's map is in the zone drawn there
+local function zoneOf(mapID, nx, ny)
+	local info = call(C_Map and C_Map.GetMapInfo, mapID)
+	local mapType = type(info) == "table" and info.mapType or nil
+	if type(mapType) == "number" and not isSecret(mapType) and mapType <= 2 then -- cosmic, world or continent
+		local hit = call(C_Map.GetMapInfoAtPosition, mapID, nx, ny)
+		if type(hit) == "table" and type(hit.mapID) == "number" and not isSecret(hit.mapID) then mapID = hit.mapID end
+	end
+	return mapID, Core.getMapName(mapID)
+end
+
+-- The first long walk of a way on a continent whose open flight masters were never read: the continent's map and the
+-- flight master nearest to where that walk starts, for the line in chat that asks to open one
+local function unreadWalk(legs)
+	local rec = charRecord()
+	for i = 1, #legs do
+		local leg = legs[i]
+		if leg.mode == "walk" and (leg.yards or distance(leg.from, leg.to)) >= MIN_DIRECT then
+			local node = nearestNode(leg.from)
+			if node and not (rec and rec.taxiMaps[node.contMap]) then return { map = node.contMap, node = node } end
+		end
+	end
+	return nil
+end
+
+local function stepText(leg, isTr, zone)
 	local to = leg.to
 	if leg.mode == "fly" then return string.format(L("uç: %s", "fly to %s"), to.label) end
 	if leg.mode == "zeppelin" then return string.format(L("zeplin: %s", "zeppelin to %s"), to.label) end
@@ -357,7 +437,12 @@ local function stepText(leg, isTr)
 	if leg.mode == "teleport" then return string.format(L("Teleport: %s", "Teleport: %s"), to.label) end
 	if to.kind == "flight" then return string.format(L("kuşçuya git: %s", "go to flight master: %s"), to.label) end
 	if to.kind == "dock" then return string.format(L("iskeleye git: %s", "go to the dock: %s"), to.label) end
-	local yd = math.floor(distance(leg.from, to) + 0.5)
+	if zone then
+		local text = string.format(L("bölgeye git: %s", "go to the zone: %s"), zone.name)
+		if not zone.sure then return text end
+		return text .. string.format(L(" (kuşçusu açık değil: %s)", " (its flight master is not open: %s)"), zone.closed.label)
+	end
+	local yd = math.floor((leg.yards or distance(leg.from, to)) + 0.5)
 	return string.format(L("hedefe: %s", "to the target: %s"), Explore.formatDistance(yd, isTr) or "")
 end
 
@@ -366,8 +451,8 @@ local function timeText(sec, isTr)
 end
 
 -- The steps of a way for the compass, in order and without the walking between them: each { mode, name, pt }, pt being
--- the point whose icon stands for it
-local function stepList(legs)
+-- the point whose icon stands for it. The walk to a zone whose flight master is closed is a step too, the last one.
+local function stepList(legs, zone)
 	local names = {
 		fly = L("Kuşçu", "Flight"), zeppelin = L("Zeplin", "Zeppelin"), boat = L("Gemi", "Boat"),
 		hearth = "Hearthstone", teleport = L("Portal", "Teleport"),
@@ -380,15 +465,25 @@ local function stepList(legs)
 			steps[#steps + 1] = { mode = leg.mode, name = names[leg.mode], pt = cast and leg.to or leg.from }
 		end
 	end
+	if zone then
+		steps[#steps + 1] = { mode = "zone", name = string.format(L("Git: %s", "Go to %s"), zone.name), pt = zone.closed }
+	end
 	return steps
 end
 
--- The advice: the first stop to head for (nil when the first step is a cast), its line for the compass, the whole
--- route for chat, its steps and the points of the route for the map
-local function makeAdvice(legs, total, direct)
+-- The advice: the first stop to head for (nil when the first step is a cast or the walk to the target's zone), its line
+-- for the compass, the whole route for chat, its steps and the points of the route for the map. zoneName: the target's
+-- zone, nil when the player is in it
+local function makeAdvice(legs, total, direct, zoneName)
 	local isTr = ns.isTr()
-	local first, second = legs[1], legs[2]
-	local advice = { legs = legs, total = total, direct = direct }
+	local first, second, last = legs[1], legs[2], legs[#legs]
+	local advice = { legs = legs, total = total, direct = direct, unread = unreadWalk(legs) }
+	local closed = zoneName and last.mode == "walk" and closedMaster(last.from, last.to)
+	if closed then
+		local rec = charRecord()
+		-- sure: the continent's list was read, so the flight master is closed and not just unknown
+		advice.zone = { name = zoneName, closed = closed, sure = rec and rec.taxiMaps[closed.contMap] and true or false }
+	end
 	local action = first
 	if first.mode == "walk" and (first.to.kind == "flight" or first.to.kind == "dock") then
 		advice.stop = first.to
@@ -404,21 +499,26 @@ local function makeAdvice(legs, total, direct)
 		advice.text = string.format("Hearthstone: %s", action.to.label)
 	elseif action.mode == "teleport" then
 		advice.text = string.format(L("Teleport: %s", "Teleport: %s"), action.to.label)
+	elseif advice.zone and action == last then
+		advice.text = string.format(L("Bölgeye git: %s", "Go to the zone: %s"), zoneName)
 	end
 	if advice.text then
-		-- The step's icon: the flight master or dock it starts at, the inn or city a cast brings you to
-		advice.iconPt = (action.mode == "hearth" or action.mode == "teleport") and action.to or action.from
+		-- The step's icon: the flight master or dock it starts at, the inn or city a cast brings you to, the closed
+		-- flight master of the zone to walk to
+		advice.iconPt = (action.mode == "hearth" or action.mode == "teleport") and action.to
+			or action.mode == "walk" and closed or action.from
 	end
 	local parts = {}
-	for i = 1, #legs do parts[#parts + 1] = stepText(legs[i], isTr) end
+	for i = 1, #legs do parts[#parts + 1] = stepText(legs[i], isTr, legs[i] == last and advice.zone or nil) end
 	local head = direct
 		and string.format(L("Yol tarifi (%s, doğrudan %s): ", "Route (%s, direct %s): "), timeText(total, isTr), timeText(direct, isTr))
 		or string.format(L("Yol tarifi (%s): ", "Route (%s): "), timeText(total, isTr))
 	advice.route = head .. table.concat(parts, " > ")
 	local sig = {}
 	for i = 1, #legs do sig[#sig + 1] = legs[i].mode .. ":" .. tostring(legs[i].to.label) end
+	if advice.zone then sig[#sig + 1] = "zone:" .. tostring(advice.zone.sure) end
 	advice.sig = table.concat(sig, "|")
-	advice.steps = stepList(legs)
+	advice.steps = stepList(legs, advice.zone)
 	return advice
 end
 
@@ -432,28 +532,52 @@ function Travel.plan(target)
 	local T = point(target.mapID, target.nx, target.ny, "target", target.label)
 	if not P or not T then return nil end
 	local speed = Travel.groundSpeed()
-	local direct = nil
+	local direct, yards = nil, nil
 	if P.c == T.c then
-		local d = distance(P, T)
-		if d < MIN_DIRECT then return nil end
-		direct = d / speed
+		yards = walk(P, T)
+		if yards and yards < MIN_DIRECT then return nil end
+		direct = yards and yards / speed
 	end
+	local zoneID, zoneName = zoneOf(target.mapID, target.nx, target.ny)
+	if zoneID == pMap then zoneName = nil end
 	local legs, total = cheapestWay(buildPoints(P, T), P, T, speed)
-	if not legs or #legs == 0 or (#legs == 1 and legs[1].mode == "walk") then return nil end
-	if direct and (total > direct * MIN_RATIO or direct - total < MIN_GAIN) then return nil end
-	return makeAdvice(legs, total, direct)
+	if not legs or #legs == 0 or (#legs == 1 and legs[1].mode == "walk")
+		or (direct and (total > direct * MIN_RATIO or direct - total < MIN_GAIN)) then
+		-- The plain way is best: it needs no advice, unless the player walks only because a flight master is closed
+		if not direct or not zoneName or not closedMaster(P, T) then return nil end
+		return makeAdvice({ { from = P, to = T, mode = "walk", yards = yards } }, direct, nil, zoneName)
+	end
+	return makeAdvice(legs, total, direct, zoneName)
 end
 
 function Travel.invalidate()
 	state.time = 0
 end
 
--- The advice for the active target, planned at most every few seconds; a new route is told once in chat
+-- The way to a target without advice: the road to it on foot (leg.path), a straight line without one when it is near, or
+-- nil when it is on another continent or not to be reached on foot
+local function plainWay(target)
+	if target.isCorpse or not target.mapID or not target.nx or not target.ny then return nil end
+	if call(UnitOnTaxi, "player") or call(IsInInstance) then return nil end
+	local pMap, px, py = Core.getPlayerMapAndPos()
+	local P = pMap and px and point(pMap, px, py, "player")
+	local T = P and point(target.mapID, target.nx, target.ny, "target", target.label)
+	if not T or P.c ~= T.c then return nil end
+	local leg = { from = P, to = T, mode = "walk" }
+	if distance(P, T) >= MIN_WALK then
+		leg.path = Roads.way(P, T)
+		if not leg.path then return nil end
+	end
+	return { leg }
+end
+
+-- The advice for the active target, planned at most every few seconds; a new route is told once in chat. The legs to go
+-- are kept with it, each walk with its road (leg.path).
 function Travel.getAdvice(target)
 	if not ns.db or ns.db.travelAdvice == false or not target then return nil end
 	local sig = tostring(target.mapID) .. ":" .. tostring(target.nx) .. ":" .. tostring(target.ny)
 	if state.sig ~= sig then
-		state.sig, state.target, state.time, state.printed = sig, target, 0, nil
+		state.sig, state.target, state.time, state.printed, state.legs = sig, target, 0, nil, nil
 	end
 	local t = now()
 	if state.time > 0 and t - state.time < REFRESH then return state.advice end
@@ -462,12 +586,55 @@ function Travel.getAdvice(target)
 	if not ok then advice = nil end
 	local changed = (advice and advice.sig) ~= (state.advice and state.advice.sig)
 	state.advice = advice
+	state.legs = nil
+	local okWay, legs = pcall(function()
+		if not advice then return plainWay(target) end
+		for _, leg in ipairs(advice.legs) do
+			if leg.mode == "walk" then leg.path = Roads.way(leg.from, leg.to) end
+		end
+		return advice.legs
+	end)
+	if okWay then state.legs = legs end
 	if advice and advice.sig ~= state.printed then
 		state.printed = advice.sig
 		Core.print(advice.route)
+		local unread = advice.unread
+		if unread and state.hinted ~= sig .. unread.map then -- once for a target and a continent
+			state.hinted = sig .. unread.map
+			Core.print(string.format(L(
+				"%s: açık kuşçularının hepsini daha bilmiyorum. Oradaki bir kuşçuyla bir kez konuş (en yakını: %s), yol açık olanlarla yeniden çizilir.",
+				"%s: I do not know all of your open flight masters yet. Talk to one there once (the nearest: %s), and the way is drawn anew with the open ones."),
+				Core.getMapName(unread.map), unread.node.label))
+		end
 	end
-	if changed and ns.UI and ns.UI.onTravelAdviceChanged then ns.UI.onTravelAdviceChanged() end
+	if changed and ns.UI and ns.UI.onTravelAdviceChanged then
+		ns.UI.onTravelAdviceChanged()
+	elseif state.legs and ns.UI and ns.UI.onWayMoved then
+		ns.UI.onWayMoved()
+	end
 	return advice
+end
+
+-- The legs of the way to a target for the map: the advice's, or the road when it is walked all the way; nil when there
+-- is none to draw
+function Travel.getLegs(target)
+	if not target or target.isCorpse or not ns.db or ns.db.travelAdvice == false then return nil end
+	Travel.getAdvice(target)
+	return state.legs
+end
+
+-- Along the road the player is to walk now: the arrow's angle (as Explore.relativeAngle) to a spot a little ahead on it
+-- and the yards left to its end. nil when nothing is walked now or there is no road for it.
+function Travel.roadHeading(target, facing)
+	local legs = Travel.getLegs(target)
+	local path = legs and legs[1] and legs[1].mode == "walk" and legs[1].path
+	local pMap, px, py = Core.getPlayerMapAndPos()
+	if not path or not pMap or not px then return nil end
+	local c, x, y = Core.getWorldPos(pMap, px, py)
+	if not c or c ~= path.c then return nil end
+	local ax, ay, left, off = Roads.follow(path, x, y, AHEAD)
+	if off > OFF_WAY and now() - state.time >= 1 then Travel.invalidate() end
+	return Explore.worldAngle(ax - x, ay - y, facing), math.floor(left + 0.5)
 end
 
 -- The steps still ahead on the way to the active target, the current one first, or nil. A step drops out once it is
@@ -516,7 +683,9 @@ end
 
 function Travel.iconFor(pt)
 	if not pt then return nil end
-	if pt.kind == "flight" then
+	if pt.kind == "flight" and pt.open == false then
+		return { atlas = "TaxiNode_Undiscovered", file = "Interface\\TaxiFrame\\UI-Taxi-Icon-Gray" }
+	elseif pt.kind == "flight" then
 		local ic = FLIGHT_ICONS[pt.faction] or { "TaxiNode_Neutral", "Interface\\TaxiFrame\\UI-Taxi-Icon-Yellow" }
 		return { atlas = ic[1], file = ic[2] }
 	elseif pt.kind == "dock" and pt.ride == "zeppelin" then
@@ -554,12 +723,15 @@ end
 
 -- Events and a slow tick: the advice also reaches chat (and the map) when TomTom's arrow is used instead of ours
 local frame = CreateFrame("Frame")
-for _, ev in ipairs({ "TAXIMAP_OPENED", "HEARTHSTONE_BOUND", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
+for _, ev in ipairs({ "TAXIMAP_OPENED", "UI_INFO_MESSAGE", "HEARTHSTONE_BOUND", "PLAYER_ENTERING_WORLD",
+	"ZONE_CHANGED_NEW_AREA" }) do
 	pcall(frame.RegisterEvent, frame, ev)
 end
-frame:SetScript("OnEvent", function(_, event)
+frame:SetScript("OnEvent", function(_, event, _, message)
 	if event == "TAXIMAP_OPENED" then
 		pcall(Travel.onTaxiMapOpened)
+	elseif event == "UI_INFO_MESSAGE" then
+		if not isSecret(message) and message ~= nil and message == ERR_NEWTAXIPATH then pcall(Travel.onNewFlightPath) end
 	elseif event == "HEARTHSTONE_BOUND" then
 		pcall(Travel.onHearthstoneBound)
 	else

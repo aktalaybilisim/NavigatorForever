@@ -1,18 +1,21 @@
 ## Interface: 16001, 11509
 ## Title: Navigator Forever
-## Notes: World Map & Minimap companion: discovery points, quest progress & in-panel details, right-click 3D compass navigation with auto-clear, 150/225+ professions (My Profs filter), zone info bar, and corpse tracking for WoW Forever & Classic Era.
-## Notes-trTR: WoW Forever ve Classic Era icin harita ve minimap eklentisi: kesif noktalari, gorev takibi ve detayi, sag tik 3D pusula navigasyonu, 150/225+ meslek filtresi, bolge bilgi cubugu ve ceset takibi.
+## Notes: World Map & Minimap companion: a 3D arrow and a way that follow the real roads, discovery points, quest progress & in-panel details, right-click 3D compass navigation with auto-clear, 150/225+ professions (My Profs filter), zone info bar, and corpse tracking for WoW Forever & Classic Era.
+## Notes-trTR: WoW Forever ve Classic Era icin harita ve minimap eklentisi: gercek yollari izleyen 3D ok ve rota, kesif noktalari, gorev takibi ve detayi, sag tik 3D pusula navigasyonu, 150/225+ meslek filtresi, bolge bilgi cubugu ve ceset takibi.
 ## Author: aktalaybilisim
-## Version: 0.4.1
+## Version: 0.5.0
 ## SavedVariables: NavigatorForeverDB
 ## IconTexture: Interface\AddOns\NavigatorForever\Media\Logo
 ## AddonCompartmentFunc: NavigatorForever_OnAddonCompartmentClick
-## X-License: MIT
+## X-License: All Rights Reserved
 ## X-Website: https://github.com/aktalaybilisim/NavigatorForever
 
 Data.lua
 MapData.lua
 Explore.lua
 Core.lua
+RoadsForever.lua
+RoadsEra.lua
+Roads.lua
 Travel.lua
 UI.lua

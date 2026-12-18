@@ -3775,11 +3775,8 @@ end
 function Core.getQuestChatLink(questId)
 	local qid = tonumber(questId)
 	if not qid or qid <= 0 then return nil end
-	if C_QuestLog and C_QuestLog.GetQuestLink then
-		local ok, lnk = pcall(C_QuestLog.GetQuestLink, qid)
-		if ok and type(lnk) == "string" and lnk ~= "" then return lnk end
-	end
-	local getLnk = _G.GetQuestLink
+	-- Classic Era's own Quest Log puts the quest's name into chat, not a link
+	local getLnk = not ns.isClassicEra and _G.GetQuestLink
 	if type(getLnk) == "function" then
 		local ok, lnk = pcall(getLnk, qid)
 		if ok and type(lnk) == "string" and lnk ~= "" then return lnk end
@@ -3791,19 +3788,35 @@ function Core.getQuestChatLink(questId)
 	return nil
 end
 
-function Core.linkQuestToChat(questId)
-	local link = Core.getQuestChatLink(questId)
-	if not link then return false end
-	local activeWinFn = (_G.ChatFrameUtil and _G.ChatFrameUtil.GetActiveWindow) or _G.ChatEdit_GetActiveWindow
-	local activeWin = type(activeWinFn) == "function" and select(2, pcall(activeWinFn)) or nil
-	if activeWin and type(_G.ChatEdit_InsertLink) == "function" then
-		pcall(_G.ChatEdit_InsertLink, link)
-		return true
-	elseif type(_G.ChatFrame_OpenChat) == "function" then
-		pcall(_G.ChatFrame_OpenChat, link)
-		return true
+-- The game's chat functions, new names first: the old ChatEdit_* globals exist only with the loadDeprecationFallbacks CVar
+local function chatFunction(name, oldName)
+	local fn = (_G.ChatFrameUtil and _G.ChatFrameUtil[name]) or _G[oldName]
+	return type(fn) == "function" and fn or nil
+end
+
+-- Whether the player is typing in chat
+function Core.isChatInputOpen()
+	local getWindow = chatFunction("GetActiveWindow", "ChatEdit_GetActiveWindow")
+	if not getWindow then return false end
+	local ok, win = pcall(getWindow)
+	return ok and win ~= nil
+end
+
+-- Shift+click on a quest while typing in chat puts its link there, as in the game's own Quest Log.
+-- Returns true when the click is used up.
+function Core.tryLinkQuestToChat(questId)
+	local linkClick
+	if IsModifiedClick then
+		linkClick = IsModifiedClick("CHATLINK")
+	else
+		linkClick = IsShiftKeyDown and IsShiftKeyDown()
 	end
-	return false
+	if not linkClick or not Core.isChatInputOpen() then return false end
+	local link = Core.getQuestChatLink(questId)
+	local insert = chatFunction("InsertLink", "ChatEdit_InsertLink")
+	if not link or not insert then return false end
+	local ok, done = pcall(insert, link)
+	return ok and done ~= false
 end
 
 function Core.canShareQuest(questId)
@@ -4750,6 +4763,16 @@ function Core.setLanguage(code)
 	end
 end
 
+-- Shows or hides the button at the minimap: /nf minimap and Shift+click on the button. The box in Settings saves the same key.
+function Core.setMinimapButton(on)
+	ns.db.showMinimapButton = on and true or false
+	Core.print(on
+		and L("Minimap düğmesi: AÇIK", "Minimap button: ON")
+		or L("Minimap düğmesi gizlendi. Geri getirmek için: /nf minimap ya da Ayarlar.",
+			"The minimap button is hidden. To bring it back: /nf minimap or Settings."))
+	if ns.UI and ns.UI.refreshAll then ns.UI.refreshAll() end
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- Slash Commands (/nf, /navigatorforever, and /way when TomTom is not present)
 
@@ -4796,6 +4819,8 @@ local function handleSlash(msg)
 		ns.db.showDiscovery = not ns.db.showDiscovery
 		Core.print(ns.db.showDiscovery and L("Keşif noktaları: AÇIK", "Discovery pins: ON") or L("Keşif noktaları: KAPALI", "Discovery pins: OFF"))
 		if ns.UI and ns.UI.refreshAll then ns.UI.refreshAll() end
+	elseif cmd == "minimap" then
+		Core.setMinimapButton(ns.db.showMinimapButton == false)
 	elseif cmd == "icon" or cmd == "ikon" then
 		local arg = rest and rest:lower():match("^%s*(.-)%s*$") or ""
 		local aliases = {
@@ -4895,8 +4920,8 @@ local function handleSlash(msg)
 		Core.print(L("Harita ölçeği ve konumlar sıfırlandı.", "Map scale and positions reset."))
 	else
 		Core.print(L(
-			"Komutlar: /nf (panel) | /nf gorev | /nf meslek | /nf ayar | /nf siradaki | /nf tur | /nf durum | /nf sis | /nf nokta | /nf ikon | /nf stil | /nf way X Y | /nf temizle | /nf ok pusula||tomtom | /nf dil tr|en | /nf harf | /nf sure (süre testi) | /nf sifirla",
-			"Commands: /nf (panel) | /nf quests | /nf prof | /nf settings | /nf next | /nf tour | /nf status | /nf fog | /nf pins | /nf icon | /nf style | /nf way X Y | /nf clear | /nf arrow compass||tomtom | /nf lang tr|en | /nf letters | /nf timer (timer test) | /nf reset"
+			"Komutlar: /nf (panel) | /nf gorev | /nf meslek | /nf ayar | /nf siradaki | /nf tur | /nf durum | /nf sis | /nf nokta | /nf minimap | /nf ikon | /nf stil | /nf way X Y | /nf temizle | /nf ok pusula||tomtom | /nf dil tr|en | /nf harf | /nf sure (süre testi) | /nf sifirla",
+			"Commands: /nf (panel) | /nf quests | /nf prof | /nf settings | /nf next | /nf tour | /nf status | /nf fog | /nf pins | /nf minimap | /nf icon | /nf style | /nf way X Y | /nf clear | /nf arrow compass||tomtom | /nf lang tr|en | /nf letters | /nf timer (timer test) | /nf reset"
 		))
 	end
 end

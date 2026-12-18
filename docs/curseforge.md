@@ -6,19 +6,44 @@ and Horde.
 ![See what is left, and be shown the way](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/01_hero.jpg)
 
 Open your map. Beside it stands what is left to do in that zone: the quests you have not done, the places you have not
-discovered, the trainers your professions need next. Click one, and a 3D arrow on your screen takes you there.
+discovered, the trainers your professions need next. Click one, and a 3D arrow on your screen takes you there by the real
+roads.
 
-No more leaving a zone with half its quests unseen. No more looking up coordinates on a web page. No more running the wrong
-way to your corpse.
+No more leaving a zone with half its quests unseen. No more looking up coordinates on a web page. No more arrows that point
+straight through a mountain.
 
 ## In short
 
-- **It is where you already look.** A panel beside the World Map, in the look of the game's own Quest Log.
-- **One click and you are on your way.** The arrow shows the direction, the distance and the time it takes.
-- **Quests, exploration and professions in one place.** Each has its own tab.
+- **It follows the road.** The arrow, your map and your minimap lead you along the real roads, through the valleys, over the
+  bridges and through the tunnels.
+- **Far away, it finds the quickest way:** riding, flights, zeppelins, boats and your Hearthstone, step by step.
+- **It is where you already look.** A panel beside the World Map, in the look of the game's own Quest Log, with quests,
+  exploration and professions a tab apart.
 - **Nothing is spoiled.** The places you have not been to stay hidden on your map.
 - **The Quests tab needs the Questie addon.** Everything else works without it.
-- **Free, open source, no ads.** In English and Turkish.
+- **Free, no ads.** In English and Turkish.
+
+## It takes the road, not the mountain
+
+![It takes the road, not the mountain](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/16_roads.jpg)
+
+The game does not tell addons where its roads run. So Navigator Forever brings its own map of them: both continents, on WoW
+Forever and on Classic Era, and Zephras Isle.
+
+- **The arrow points along the road,** not at the target behind the hill. The distance and the time are the ones along the
+  road too.
+- **Where there is no road,** it looks for the easiest ground: around the cliffs, through the pass, over the bridge.
+- **Leave the way if you like.** It is found anew from where you stand.
+
+![Pick a target. The way is there](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/17_targets.jpg)
+
+Golden dots show the whole way on your World Map, whatever you picked: a quest, a place to discover, a trainer or a pin of
+your own.
+
+![On your map, and on your minimap](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/18_minimap.jpg)
+
+**Your minimap shows the same dots around you.** They stand still on the ground while you walk along them, and those behind
+you go out. So you can follow the road without opening your map.
 
 ## Every quest you have not done here
 
@@ -67,7 +92,7 @@ in, and they are listed there, with the zone they came from. So you finish them 
 
 - **It turns as you turn.** Its centre is green when you face the right way, amber when the way is to your side, red when it
   is behind you.
-- **It tells you how far,** and how long it takes at your speed.
+- **It tells you how far it is by road,** and how long it takes at your speed.
 - **It keeps out of your way.** It hides in a fight, and it is gone once you arrive.
 - **When you die,** it points to your corpse. Once you are alive again, it goes back to where you were heading.
 
@@ -79,16 +104,17 @@ in, and they are listed there, with the zone they came from. So you finish them 
 
 ![Far away? It finds the quickest way](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/12_travel.jpg)
 
-- **It weighs every way there:** riding, flights, zeppelins and boats, your Hearthstone when it is ready, and your teleports
-  if you are a Mage with the rune for it.
+- **It weighs every way there:** riding along the roads, flights, zeppelins and boats, your Hearthstone when it is ready, and
+  your teleports if you are a Mage with the rune for it.
 - **The steps stand below the arrow,** such as `Teleport > Zeppelin > Flight`. The arrow takes you to the flight master or the
   zeppelin tower first, and a step drops out once it is done.
-- **Open a flight master once,** and it counts only the flight points this character knows.
+- **It flies only where you can:** talk to a flight master once on each continent, and it knows which ones this character has
+  opened. When the one near the target is still closed, it sends you to the zone instead: `Go to the zone: Felwood`.
 
 ![The whole way, drawn on your map](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/13_route.jpg)
 
 The World Map shows the same way as a row of dots: gold on foot, blue in flight, green by zeppelin or boat. If you would
-rather find your own way, turn off **Travel Advice for Far Targets** in Settings.
+rather find your own way, turn off **Directions** in Settings.
 
 ![From Zephras Isle to anywhere](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/14_island.jpg)
 
@@ -178,7 +204,7 @@ lot.
 
 Some of the pictures are drawn to show how a feature works; those say so in their corner.
 
-Navigator Forever is free. If it helps you, you can support its development on
+Navigator Forever is free to use; all rights reserved. If it helps you, you can support its development on
 [Buy Me a Coffee](https://buymeacoffee.com/plusworks).
 
 ---
@@ -189,19 +215,33 @@ Navigator Forever is free. If it helps you, you can support its development on
 Horde.
 
 Haritanızı açın. Yanında o bölgede yapacak neyiniz kaldığı yazar: yapmadığınız görevler, keşfetmediğiniz yerler,
-mesleklerinizin sıradaki eğitmenleri. Birine tıklayın, ekranınızdaki 3D ok sizi oraya götürsün.
+mesleklerinizin sıradaki eğitmenleri. Birine tıklayın, ekranınızdaki 3D ok sizi gerçek yollardan oraya götürsün.
 
-Görevlerinin yarısını görmeden bölgeden ayrılmak yok. İnternette koordinat aramak yok. Cesedinize koşarken ters yöne gitmek
-yok.
+Görevlerinin yarısını görmeden bölgeden ayrılmak yok. İnternette koordinat aramak yok. Dağın içinden dümdüz karşıyı gösteren
+oklar yok.
 
 ### Kısaca
 
-- **Zaten baktığınız yerdedir.** Dünya Haritası'nın yanında, oyunun kendi Görev Günlüğü görünümünde bir panel.
-- **Bir tıkla yola çıkarsınız.** Ok yönü, mesafeyi ve yolun ne kadar süreceğini gösterir.
-- **Görev, keşif ve meslek bir arada.** Her birinin kendi sekmesi vardır.
+- **Yolu izler.** Ok, haritanız ve minimap'iniz sizi gerçek yollardan, vadilerden, köprülerden ve tünellerden götürür.
+- **Uzaktaysa en çabuk yolu bulur:** binek, kuşçu, zeplin, gemi ve Hearthstone'unuzla, adım adım.
+- **Zaten baktığınız yerdedir.** Dünya Haritası'nın yanında, oyunun kendi Görev Günlüğü görünümünde bir panel; görevler,
+  keşif ve meslekler birer sekme ötede.
 - **Sürprizi bozmaz.** Gitmediğiniz yerler haritanızda kapalı kalır.
 - **Görevler sekmesi için Questie eklentisi gerekir.** Geri kalan her şey onsuz çalışır.
-- **Ücretsiz, açık kaynak, reklamsız.** Türkçe ve İngilizce.
+- **Ücretsiz, reklamsız.** Türkçe ve İngilizce.
+
+### Dağdan değil, yoldan götürür
+
+Oyun, yollarının nereden geçtiğini eklentilere söylemez. Bu yüzden Navigator Forever kendi yol haritasıyla gelir: WoW
+Forever'da ve Classic Era'da iki kıta, bir de Zephras Isle.
+
+- **Ok yol boyunca gösterir,** tepenin arkasındaki hedefi değil. Mesafe ve süre de yol boyuncadır.
+- **Yol yoksa** en rahat araziyi arar: uçurumun çevresinden, geçitten, köprüden.
+- **İsterseniz yoldan çıkın.** Bulunduğunuz yerden yeniden bulur.
+- **Altın noktalar bütün yolu Dünya Haritanızda gösterir,** ne seçerseniz seçin: görev, keşfedilecek yer, eğitmen ya da kendi
+  pininiz.
+- **Minimap'iniz aynı noktaları çevrenizde gösterir.** Siz yürürken yerde sabit dururlar, arkanızda kalanlar söner. Böylece
+  haritayı açmadan yolu izlersiniz.
 
 ### Burada yapmadığınız her görev
 
@@ -238,23 +278,24 @@ bölgenin haritasını açın, geldikleri bölgenin adıyla orada listelenirler.
 ### Yolu bilen ok
 
 - **Siz döndükçe döner.** Ortası doğru yöne bakarken yeşil, yol yanınızdayken sarı, arkanızdayken kırmızıdır.
-- **Ne kadar uzak olduğunu** ve hızınızla ne kadar süreceğini yazar.
+- **Yoldan ne kadar uzak olduğunu** ve hızınızla ne kadar süreceğini yazar.
 - **Ayağınıza dolanmaz.** Savaşta gizlenir, vardığınızda kaybolur.
 - **Öldüğünüzde** cesedinizi gösterir. Dirilince gittiğiniz yere geri döner.
 - **Dokuz görünüm:** sekiz 3D ok ve bronz bir pusula. Ayarlar'dan seçin, Alt + sürükle ile taşıyın.
 
 ### Uzakta mı? En çabuk yolu bulur
 
-- **Bütün yolları tartar:** binekle gitmeyi, uçuşları, zeplin ve gemileri, hazırsa Hearthstone'unuzu, Mage'seniz ve runeniz
+- **Bütün yolları tartar:** yollardan binekle gitmeyi, uçuşları, zeplin ve gemileri, hazırsa Hearthstone'unuzu, Mage'seniz ve runeniz
   varsa teleportlarınızı.
 - **Adımlar okun altında durur,** örneğin `Portal > Zeplin > Kuşçu`. Ok sizi önce kuşçuya ya da zeplin kulesine götürür, biten
   adım listeden düşer.
-- **Bir kuşçuyu bir kez açın,** artık yalnız bu karakterin bildiği uçuş noktalarını hesaba katar.
+- **Yalnız açık kuşçularınızla uçurur:** her kıtada bir kuşçuyla bir kez konuşun, bu karakterin hangilerini açtığını öğrenir.
+  Hedefin yakınındaki kuşçu daha kapalıysa sizi bölgeye gönderir: `Bölgeye git: Felwood`.
 - **Dünya Haritası aynı yolu noktalarla çizer:** yaya altın, uçuşta mavi, zeplin ya da gemide yeşil.
 - **Zephras Isle'dayken** ok sizi tarafınızın hava gemisine götürür: Alliance için Dalaran'a, Horde için Thunder Bluff'a.
   Adaya giden yol da aynı gemilerden geçer.
 
-Yolunuzu kendiniz bulmak isterseniz Ayarlar'dan **Uzak Hedefe Yol Tarifi**'ni kapatın.
+Yolunuzu kendiniz bulmak isterseniz Ayarlar'dan **Yol Tarifi**'ni kapatın.
 
 ### Keşfedilmedik köşe kalmasın
 
@@ -316,5 +357,5 @@ Oku kaldırmak için sağ tıklayın. Birini tümden kapatmak için Ayarlar'da i
 Hata ve öneriler: bu sayfaya yorum yazın ya da
 [GitHub](https://github.com/aktalaybilisim/NavigatorForever/issues)'da konu açın. Panel açıkken haritanızın ekran görüntüsü çok işe yarar.
 
-Navigator Forever ücretsizdir. İşinize yaradıysa geliştirmesine
+Navigator Forever'ı kullanmak ücretsizdir; tüm hakları saklıdır. İşinize yaradıysa geliştirmesine
 [Buy Me a Coffee](https://buymeacoffee.com/plusworks) üzerinden destek olabilirsiniz.

@@ -32,7 +32,7 @@ local VALID_EVENTS = {
 	PLAYER_REGEN_DISABLED = true, PLAYER_REGEN_ENABLED = true,
 	USER_WAYPOINT_UPDATED = true,
 	SUPER_TRACKING_CHANGED = true,
-	TAXIMAP_OPENED = true, HEARTHSTONE_BOUND = true,
+	TAXIMAP_OPENED = true, HEARTHSTONE_BOUND = true, UI_INFO_MESSAGE = true,
 }
 		if k == "RegisterEvent" then return function(self, ev)
 			if not VALID_EVENTS[ev] then error("Attempt to register unknown event: " .. tostring(ev), 2) end
@@ -52,6 +52,8 @@ local VALID_EVENTS = {
 			return m
 		end end
 		if k == "SetTexture" then return function(self, tex) self._tex = tex end end
+		if k == "SetPoint" then return function(self, ...) self._at = { ... } end end
+		if k == "SetVertexColor" then return function(self, r, g, b) self._rgb = { r, g, b } end end
 		if k == "SetTexCoord" then return function(self, l, r, t, b) self._tc = { l, r, t, b } end end
 		if k == "SetRotation" then return function(self, rot) self._rot = rot end end
 		if k == "AddMaskTexture" then return function(self, m) self._appliedMask = m end end
@@ -2548,7 +2550,6 @@ end)();
 
 -- Scenario 19: Questie TrackerMenu 3D Arrow integration + Navigator Forever Camelot Quest Action Menu
 (function()
-	local origChatOpen = _G.ChatFrame_OpenChat
 	local origInGroup = _G.IsInGroup
 	local origPushQuest = _G.QuestLogPushQuest
 	local origIsPushable = C_QuestLog.IsPushableQuest
@@ -2560,13 +2561,11 @@ end)();
 	local origStaticHide = _G.StaticPopup_Hide
 	local origCtrl = _G.IsControlKeyDown
 
-	local chatOpened = nil
 	local pushedQuest = nil
 	local abandonSelected = nil
 	local abandonPopup = nil
 	local curSelectedQ = nil
 
-	_G.ChatFrame_OpenChat = function(msg) chatOpened = msg end
 	_G.IsInGroup = function() return true end
 	_G.QuestLogPushQuest = function() pushedQuest = curSelectedQ end
 	C_QuestLog.IsPushableQuest = function(qid) return qid == 1003 end
@@ -2654,7 +2653,7 @@ end)();
 	expect(WorldMapFrame:GetMapID() == 1429 and NavigatorForeverMenuFrame:IsShown(),
 		"Clicking Panelde Goster in Questie Tracker menu jumps to quest zone and opens Navigator Forever panel")
 
-	-- 2. Navigator Forever's own Camelot Quest Action Menu on our panel rows (via ... button and Ctrl+Right-click)
+	-- 2. Navigator Forever's own Camelot Quest Action Menu on our panel rows (Ctrl+Right-click)
 	NavigatorForeverMenuFrame._tabs.quests._OnClick(NavigatorForeverMenuFrame._tabs.quests)
 	NavigatorForeverMenuFrame._subBars.quests._fltAll._OnClick(NavigatorForeverMenuFrame._subBars.quests._fltAll)
 	runTimers()
@@ -2665,13 +2664,21 @@ end)();
 			elseif ch._item.quest.status == "available" and not rowAvail then rowAvail = ch end
 		end
 	end
-	expect(row1003 ~= nil and row1003._menuBtn ~= nil, "Active quest row has hover '...' Quest Action Menu button")
+	local function ctrlRightClick(row)
+		_G.IsControlKeyDown = function() return true end
+		row._OnClick(row, "RightButton")
+		_G.IsControlKeyDown = origCtrl
+	end
+	expect(row1003 ~= nil and row1003._menuBtn == nil, "Quest rows have no '...' button")
+	local rowTip = {}
+	GameTooltip.AddLine = function(_, line) rowTip[#rowTip + 1] = tostring(line) end
 	row1003._OnEnter(row1003)
-	expect(row1003._menuBtn:IsShown() == true, "Hovering quest row reveals the '...' action menu button")
-	row1003._menuBtn._OnClick(row1003._menuBtn, "LeftButton")
+	GameTooltip.AddLine = nil
+	expect(table.concat(rowTip, "\n"):find("<Ctrl+Sag tik: Görev menüsü>", 1, true) ~= nil, "The row's tooltip names the click for its menu")
+	ctrlRightClick(row1003)
 
 	local ctxMenu = _G.NavigatorForeverQuestMenu
-	expect(ctxMenu ~= nil and ctxMenu:IsShown() == true, "Clicking '...' opens Navigator Forever's Camelot Quest Action Menu")
+	expect(ctxMenu ~= nil and ctxMenu:IsShown() == true, "Ctrl+Right-clicking a quest row opens Navigator Forever's Camelot Quest Action Menu")
 	local function findCtxBtn(key)
 		for _, b in ipairs(ctxMenu._rows or {}) do
 			if b:IsShown() and b._entryKey == key then return b end
@@ -2679,11 +2686,33 @@ end)();
 	end
 	local objBtn1 = findCtxBtn("obj_1")
 	local focusBtn = findCtxBtn("focus")
-	local linkBtn = findCtxBtn("link")
 	local shareBtn = findCtxBtn("share")
 	local abandonBtn = findCtxBtn("abandon")
-	expect(objBtn1 ~= nil and focusBtn ~= nil and linkBtn ~= nil and shareBtn ~= nil and abandonBtn ~= nil,
-		"Active quest action menu shows per-objective 3D arrow, Focus, Link to Chat, Share Quest, and Abandon Quest")
+	expect(objBtn1 ~= nil and findCtxBtn("obj_2") ~= nil and focusBtn ~= nil and shareBtn ~= nil and abandonBtn ~= nil,
+		"Active quest action menu shows per-objective 3D arrow, Focus, Share Quest, and Abandon Quest")
+	expect(findCtxBtn("link") == nil and findCtxBtn("cancel") == nil, "The menu has no Link to Chat and no Close line")
+	ctrlRightClick(row1003)
+	expect(not ctxMenu:IsShown(), "A second Ctrl+Right-click closes the menu")
+	-- The menu takes the tooltip's place: left of the panel, its border (7 px, 10 px) clear of the list, inside the window
+	local at, menuTop = {}, 600
+	ctxMenu.SetPoint = function(_, pt, rel, relPt, x, y) at = { pt, rel, relPt, x, y } end
+	ctxMenu.GetHeight = function() return 180 end
+	row1003.GetTop = function() return menuTop end
+	row1003.GetLeft = function() return 112 end
+	for _, f in ipairs({ WorldMapFrame, NavigatorForeverMenuFrame }) do
+		f.GetBottom = function() return 100 end
+		f.GetTop = function() return 750 end
+	end
+	ctrlRightClick(row1003)
+	expect(ctxMenu:IsShown() and at[1] == "TOPRIGHT" and at[2] == row1003 and at[3] == "TOPLEFT" and at[4] == -29 and at[5] == -10,
+		"The menu opens on the map side of the panel, where the row's tooltip stood")
+	ctrlRightClick(row1003)
+	menuTop = 200
+	ctrlRightClick(row1003)
+	expect(at[5] == 96, "A menu that would run past the window's bottom is lifted just enough to stay inside")
+	for _, f in ipairs({ WorldMapFrame, NavigatorForeverMenuFrame }) do f.GetBottom, f.GetTop = nil, nil end
+	ctxMenu.SetPoint, ctxMenu.GetHeight, row1003.GetTop, row1003.GetLeft = nil, nil, nil, nil
+	objBtn1 = findCtxBtn("obj_1")
 
 	-- Click per-objective entry in our own menu -> points 3D arrow straight to Harpy (31.5, 42.0) and closes menu
 	objBtn1._OnClick(objBtn1, "LeftButton")
@@ -2691,41 +2720,124 @@ end)();
 		and math.abs(nsC.activeTarget.nx - 0.315) < 0.002 and math.abs(nsC.activeTarget.ny - 0.420) < 0.002,
 		"Clicking an objective inside Navigator Forever's Quest Menu sets 3D arrow to that objective and closes menu")
 
-	-- Ctrl+Right-click on the quest row also opens the Camelot Quest Action Menu
-	_G.IsControlKeyDown = function() return true end
-	row1003._OnClick(row1003, "RightButton")
-	_G.IsControlKeyDown = origCtrl
-	expect(ctxMenu:IsShown() == true, "Ctrl+Right-clicking a quest row opens the Quest Action Menu")
+	ctrlRightClick(row1003)
 
-	-- Test Link to Chat, Share Quest, and Abandon Quest (Blizzard confirmation popup)
-	findCtxBtn("link")._OnClick(findCtxBtn("link"), "LeftButton")
-	expect(type(chatOpened) == "string" and chatOpened:find("Gold Dust Exchange", 1, true) ~= nil,
-		"Link Quest to Chat opens chat with the quest link")
+	-- A single objective gets no line of its own: "3D Ok Koy" points there
+	ctrlRightClick(row1003)
+	mockQuestObj.Objectives = { objHarpy }
+	ctrlRightClick(row1003)
+	expect(findCtxBtn("nav") ~= nil and findCtxBtn("obj_1") == nil, "A quest with one objective shows one 3D arrow line")
+	mockQuestObj.Objectives = { objHarpy, objRogue }
+	ctrlRightClick(row1003)
 
-	row1003._menuBtn._OnClick(row1003._menuBtn, "LeftButton")
+	-- Test Share Quest and Abandon Quest (Blizzard confirmation popup)
+	ctrlRightClick(row1003)
 	findCtxBtn("share")._OnClick(findCtxBtn("share"), "LeftButton")
 	expect(pushedQuest == 1003, "Share Quest selects and pushes the pushable quest to group")
 
-	row1003._menuBtn._OnClick(row1003._menuBtn, "LeftButton")
+	ctrlRightClick(row1003)
 	findCtxBtn("abandon")._OnClick(findCtxBtn("abandon"), "LeftButton")
 	expect(abandonSelected == 1003 and abandonPopup ~= nil and abandonPopup.which == "ABANDON_QUEST",
 		"Abandon Quest opens Blizzard's native ABANDON_QUEST confirmation popup")
 
+	-- An available quest's row (an active one is lit all the time) stays lit while its menu is open, and no longer
+	expect(rowAvail ~= nil and not rowAvail._pinned, "There is an available quest's row to test the menu on")
+	rowAvail._OnEnter(rowAvail)
+	ctrlRightClick(rowAvail)
+	rowAvail._OnLeave(rowAvail)
+	expect(ctxMenu:IsShown() and rowAvail._hl:IsShown(), "The row stays lit while its menu is open")
+	ctxMenu:Hide() -- Esc
+	expect(not rowAvail._hl:IsShown() and ctxMenu._anchorRow == nil, "Closing the menu with Esc puts the row's light out")
+	rowAvail._OnEnter(rowAvail)
+	rowAvail._OnLeave(rowAvail)
+	expect(not rowAvail._hl:IsShown(), "Without a menu the light goes out with the mouse")
+
 	-- Available quest row menu offers Quest Giver 3D arrow + Open Details, without Abandon/Share
 	if rowAvail then
-		rowAvail._menuBtn._OnClick(rowAvail._menuBtn, "LeftButton")
+		ctrlRightClick(rowAvail)
 		expect(ctxMenu:IsShown() and findCtxBtn("nav") ~= nil and findCtxBtn("details") ~= nil
 			and findCtxBtn("abandon") == nil and findCtxBtn("share") == nil,
 			"Available quest action menu offers Quest Giver 3D arrow & Details without Abandon/Share")
-		findCtxBtn("cancel")._OnClick(findCtxBtn("cancel"), "LeftButton")
-		expect(not ctxMenu:IsShown(), "Cancel closes the Quest Action Menu cleanly")
+		ctrlRightClick(rowAvail)
 	end
+
+	-- 3. Shift+click on a quest while typing in chat links it, as in the game's own Quest Log.
+	-- Only the new chat functions exist here, like on a client without loadDeprecationFallbacks.
+	expect(ChatEdit_InsertLink == nil and ChatFrame_OpenChat == nil, "The old chat globals are missing in this test")
+	local origUtil, origModified, origQuestLink, origDetails =
+		ChatFrameUtil, IsModifiedClick, GetQuestLink, nsC.Core.openQuestDetails
+	local typing, inserted, detailsOpened = nil, {}, 0
+	ChatFrameUtil = {
+		GetActiveWindow = function() return typing end,
+		InsertLink = function(text)
+			if not typing then return false end
+			inserted[#inserted + 1] = text
+			return true
+		end,
+	}
+	IsModifiedClick = function(action) return action == "CHATLINK" and mockShift end
+	GetQuestLink = function(qid) return qid == 1003 and "|cffffff00|Hquest:1003:6|h[Gold Dust Exchange]|h|r" or nil end
+	nsC.Core.openQuestDetails = function() detailsOpened = detailsOpened + 1; return false end
+	local function rowOf(qid)
+		for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+			if ch:IsShown() and ch._item and ch._item.quest and ch._item.quest.id == qid then return ch end
+		end
+	end
+	local function tipOf(row)
+		local lines = {}
+		GameTooltip.AddLine = function(_, line) lines[#lines + 1] = tostring(line) end
+		row._OnEnter(row)
+		GameTooltip.AddLine = nil
+		row._OnLeave(row)
+		return table.concat(lines, "\n")
+	end
+	nsC.Core.clearQuestFocus()
+	runTimers()
+
+	typing = {}
+	mockShift = true
+	rowOf(1003)._OnClick(rowOf(1003), "LeftButton")
+	expect(#inserted == 1 and inserted[1]:find("Hquest:1003", 1, true) ~= nil, "Typing in chat, Shift+click on a quest row puts its link into chat")
+	rowOf(1003)._focusBtn._OnClick(rowOf(1003)._focusBtn, "LeftButton")
+	expect(#inserted == 2 and nsC.Core.getFocusedQuestID() == nil and NavigatorForeverMenuFrame:IsShown() and detailsOpened == 0,
+		"Shift+click on the focus badge links too; neither click changes the focus or opens the details")
+	if rowAvail then
+		local availId = rowAvail._item.quest.id
+		rowAvail._OnClick(rowAvail, "LeftButton")
+		expect(#inserted == 3 and inserted[3] == "[" .. nsC.Core.getQuestTitle(availId) .. "]",
+			"A quest without a game link is put into chat by its name")
+	end
+	local count = #inserted
+	nsC.isClassicEra = true
+	rowOf(1003)._OnClick(rowOf(1003), "LeftButton")
+	nsC.isClassicEra = false
+	expect(#inserted == count + 1 and inserted[count + 1] == "[Gold Dust Exchange]", "Classic Era gets the quest's name, as from its own Quest Log")
+	count = #inserted
+	mockShift = false
+
+	local tip = tipOf(rowOf(1003))
+	expect(tip:find("Shift+Sol t", 1, true) and tip:find("Sohbete ba", 1, true) and not tip:find("odaklan", 1, true),
+		"Typing in chat, the row's tooltip says that Shift+click links")
+	typing = nil
+	tip = tipOf(rowOf(1003))
+	expect(tip:find("odaklan", 1, true) and not tip:find("Sohbete ba", 1, true), "Otherwise the tooltip says that Shift+click focuses")
+
+	mockShift = true
+	rowOf(1003)._OnClick(rowOf(1003), "LeftButton")
+	runTimers()
+	expect(#inserted == count and nsC.Core.getFocusedQuestID() == 1003, "With no chat input open, Shift+click focuses the quest as before")
+	mockShift = false
+	nsC.Core.clearQuestFocus()
+	runTimers()
+	typing = {}
+	rowOf(1003)._OnClick(rowOf(1003), "LeftButton")
+	expect(#inserted == count and detailsOpened == 1, "A plain click while typing opens the details as before")
+	ChatFrameUtil, IsModifiedClick, GetQuestLink, nsC.Core.openQuestDetails = origUtil, origModified, origQuestLink, origDetails
 
 	-- Restore mocks
 	mockQuestieMods.ActiveQuests = nil
 	mockQuestieMods.DistanceUtils = nil
 	mockQuestieMods.TrackerMenu = nil
-	_G.ChatFrame_OpenChat = origChatOpen
 	_G.IsInGroup = origInGroup
 	_G.QuestLogPushQuest = origPushQuest
 	C_QuestLog.IsPushableQuest = origIsPushable
@@ -3609,6 +3721,7 @@ end)()
 -- A target on another map of the same continent: the compass points to it through world positions, with the distance
 ;(function()
 	local s = newSession({ lang = "tr" })
+	s.ROADS = {} -- this world is made up: no roads, straight lines
 	local oldWorld, oldVector = C_Map.GetWorldPosFromMapPos, CreateVector2D
 	local oldMap, oldX, oldY = playerMapID, playerX, playerY
 	CreateVector2D = function(x, y) return { x = x, y = y } end
@@ -3730,6 +3843,7 @@ end)()
 	GetRealmName = function() return "Sim" end
 
 	local s = newSession({ lang = "tr" })
+	s.ROADS = {} -- this world is made up: no roads, straight lines
 	local T = s.Travel
 	playerMapID, playerX, playerY = 1454, 0.5, 0.5 -- world (2500, 1500), 100 yd south of the Orgrimmar flight master
 
@@ -3743,8 +3857,39 @@ end)()
 		return n
 	end
 
-	-- 8900 yd away in Feralas: fly from Orgrimmar to Camp Mojache, not to the Alliance's Feathermoon
+	local function hasFlight(adv)
+		for i = 1, #(adv and adv.legs or {}) do
+			if adv.legs[i].mode == "fly" then return true end
+		end
+		return false
+	end
+
+	-- 8900 yd away in Feralas, and no flight master opened yet: no flight is made up, the player is sent to the zone
+	UnitGUID = function() return "Player-1-00000009" end
 	local a = plan(1444, 0.5, 0.5)
+	expect(a and not a.stop and not hasFlight(a) and a.text == "Bölgeye git: Zone 1444",
+		"A character whose open flight masters are unknown is sent to the target's zone, on no flight")
+	expect(chatCount("bölgeye git: Zone 1444") == 1 and chatCount("en yakini: Orgrimmar") == 1 and chatCount("kusçusu açik degil") == 0,
+		"Chat asks to talk to the nearest flight master once, and does not claim that one is closed")
+	plan(1444, 0.5, 0.5)
+	expect(chatCount("en yakini: Orgrimmar") == 1, "It asks once for a target")
+	local grey = T.iconFor(a.iconPt)
+	expect(grey.atlas == "TaxiNode_Undiscovered" and grey.file:find("UI-Taxi-Icon-Gray", 1, true),
+		"The walk to the zone has the game's grey flight master icon")
+	s.Core.setWaypoint(1444, 0.5, 0.5, "Hedef", nil, true)
+	runTimers()
+	T.invalidate()
+	NavigatorForeverTrackerHUD._OnUpdate(NavigatorForeverTrackerHUD, 0.1)
+	expect((NavigatorForeverTrackerHUD._detail._text or ""):find("Bölgeye git: Zone 1444", 1, true) ~= nil
+		and (NavigatorForeverTrackerHUD._sub._text or ""):find("km", 1, true) ~= nil,
+		"The compass points to the target and says to go to its zone")
+	s.Core.clearWaypoint(true)
+
+	-- Every flight master of the side open: fly from Orgrimmar to Camp Mojache, not to the Alliance's Feathermoon
+	nodeState = { [23] = 0, [42] = 1, [25] = 1 }
+	fire("TAXIMAP_OPENED")
+	chatLog = {}
+	a = plan(1444, 0.5, 0.5)
 	expect(a and a.stop and a.stop.label == "Orgrimmar" and a.text:find("Orgrimmar > Camp Mojache", 1, true) ~= nil,
 		"A far target on the same continent: fly from the nearest flight master of the player's side")
 	expect(a and a.total < a.direct * 0.5 and a.route:find("Camp Mojache", 1, true) ~= nil and not a.route:find("Feathermoon", 1, true),
@@ -3815,8 +3960,37 @@ end)()
 	nodeState = { [23] = 0 }
 	UnitGUID = function() return "Player-1-00000001" end
 	fire("TAXIMAP_OPENED")
-	expect(s.db.travel["Player-1-00000001"].taxiMaps[1414] and plan(1444, 0.5, 0.5) == nil,
+	a = plan(1444, 0.5, 0.5)
+	expect(s.db.travel["Player-1-00000001"].taxiMaps[1414] and a and not hasFlight(a) and a.text == "Bölgeye git: Zone 1444",
 		"A character who knows only this flight master is sent on no flight; the record is kept under the character's GUID")
+	expect(a.route:find("kuşçusu açık değil: Camp Mojache", 1, true) ~= nil and not a.unread,
+		"The route names the closed flight master of the zone")
+	-- The target on the continent's map: the zone is the one drawn at that spot
+	local oldInfo, oldAt = C_Map.GetMapInfo, C_Map.GetMapInfoAtPosition
+	C_Map.GetMapInfo = function(id)
+		if id == 1414 then return { mapID = 1414, name = "Kalimdor", mapType = 2 } end
+		return oldInfo(id)
+	end
+	C_Map.GetMapInfoAtPosition = function() return { mapID = 1444 } end
+	a = plan(1414, 0.225, 0.775)
+	expect(a and a.text == "Bölgeye git: Zone 1444", "A target on the continent's map is in the zone drawn there")
+	C_Map.GetMapInfo, C_Map.GetMapInfoAtPosition = oldInfo, oldAt
+	-- Inside the zone there is nowhere to send the player, and a new flight path is open at once
+	playerMapID, playerX, playerY = 1444, 0, 0
+	expect(plan(1444, 0.9, 0.9) == nil, "In the target's zone nobody is told to go there")
+	local rec, oldNewPath = s.db.travel["Player-1-00000001"], ERR_NEWTAXIPATH
+	ERR_NEWTAXIPATH = "New flight path discovered!"
+	fire("UI_INFO_MESSAGE", 281, ERR_NEWTAXIPATH)
+	expect(not rec.taxi[42], "A new flight path far from a flight master opens none")
+	playerX, playerY = 0.5, 0.45
+	fire("UI_INFO_MESSAGE", 1, "Something else")
+	expect(not rec.taxi[42], "Another message opens no flight master")
+	fire("UI_INFO_MESSAGE", 281, ERR_NEWTAXIPATH)
+	ERR_NEWTAXIPATH = oldNewPath
+	playerMapID, playerX, playerY = 1454, 0.5, 0.5
+	a = plan(1444, 0.5, 0.5)
+	expect(rec.taxi[42] and a and a.text:find("Orgrimmar > Camp Mojache", 1, true) ~= nil,
+		"A flight path the character discovers is used from then on")
 	UnitGUID = nil
 	nodeState = { [23] = 0, [25] = 1 }
 	fire("TAXIMAP_OPENED")
@@ -3824,6 +3998,9 @@ end)()
 		"The flight points a character knows are saved when the flight master window opens")
 	a = plan(1444, 0.5, 0.5)
 	expect(a and a.text:find("Orgrimmar > Crossroads", 1, true) ~= nil, "Only known flight points are used once they are known")
+	expect(a and #a.steps == 2 and a.steps[2].mode == "zone" and a.steps[2].name == "Git: Zone 1444"
+		and a.route:find("kuşçusu açık değil: Camp Mojache", 1, true) ~= nil,
+		"After the last open flight master the next step is to go to the zone")
 
 	-- Zeppelins within a continent: Undercity to Grom'gol. Inside an instance nothing is advised
 	maps[1420] = { 2, 20000, 0, 1000 }
@@ -3962,6 +4139,306 @@ end)()
 	UnitFactionGroup, UnitLevel, UnitName, GetRealmName = old.faction, old.level, old.name, old.realm
 	playerMapID, playerX, playerY = old.map, old.x, old.y
 	runTimers()
+end)();
+
+-- The way on foot follows the roads: the real network of each client, with the real places of the maps. From Splintertree
+-- Post in Ashenvale to Talonbranch Glade in Felwood the straight line crosses Hyjal; the road runs through the valley.
+(function()
+	local old = {
+		build = GetBuildInfo, world = C_Map.GetWorldPosFromMapPos, mapPos = C_Map.GetMapPosFromWorldPos,
+		vector = CreateVector2D, taxi = C_TaxiMap, map = playerMapID, x = playerX, y = playerY, shown = WorldMapFrame.mapID,
+	}
+	CreateVector2D = function(x, y) return { x = x, y = y } end
+	-- Each map: continent, then its north, west, south and east edge in world yards
+	local maps = {
+		[1440] = { 1, 4672.9, 1700.0, 829.2, -4066.7 }, [1448] = { 1, 7133.3, 1641.7, 3300.0, -4108.3 },
+		[1438] = { 1, 11831.2, 3814.6, 8437.5, -1277.1 }, [1439] = { 1, 8333.3, 2941.7, 3966.7, -3608.3 },
+	}
+	C_Map.GetWorldPosFromMapPos = function(mapID, pos)
+		local m = maps[mapID]
+		if not m then return nil end
+		return m[1], CreateVector2D(m[2] - pos.y * (m[2] - m[4]), m[3] - pos.x * (m[3] - m[5]))
+	end
+	C_Map.GetMapPosFromWorldPos = function(c, pos, mapID)
+		local m = maps[mapID]
+		if not m or m[1] ~= c then return nil end
+		return mapID, CreateVector2D((m[3] - pos.y) / (m[3] - m[5]), (m[2] - pos.x) / (m[2] - m[4]))
+	end
+	C_TaxiMap = nil
+	local function spot(mapID, x, y) -- where a world spot lies on a map
+		local m = maps[mapID]
+		return (m[3] - y) / (m[3] - m[5]), (m[2] - x) / (m[2] - m[4])
+	end
+	local function dist(ax, ay, bx, by) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
+	local function offWay(pts, x, y) -- how far a spot is from the nearest point of a way, walked in steps of 10 yd
+		local best = math.huge
+		for i = 1, #pts - 1 do
+			local a, b = pts[i], pts[i + 1]
+			local n = math.max(1, math.ceil(dist(a.x, a.y, b.x, b.y) / 10))
+			for k = 0, n do best = math.min(best, dist(x, y, a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n)) end
+		end
+		return best
+	end
+
+	for _, toc in ipairs({ 16001, 11509 }) do
+		local name = toc == 11509 and "Classic Era" or "WoW Forever"
+		GetBuildInfo = function() return toc == 11509 and "1.15.9" or "1.60.1", "1", "", toc end
+		local s = newSession({ lang = "tr" })
+		local R, T = s.Roads, s.Travel
+		expect(s.ROADS and s.ROADS[0] and s.ROADS[1] and (s.ROADS[2991] ~= nil) == (toc == 16001),
+			name .. ": the road network of this client is loaded, Zephras Isle's only on WoW Forever")
+
+		local from, to = { c = 1, x = 2305, y = -2520 }, { c = 1, x = 6204, y = -1951 }
+		local line = dist(from.x, from.y, to.x, to.y)
+		local way = R.way(from, to)
+		expect(way and #way > 10 and way[1].x == from.x and way[1].y == from.y and way[#way].x == to.x and way[#way].y == to.y,
+			name .. ": a way starts at the player and ends at the target")
+		expect(way[1].rest > line * 1.5 and way[1].rest < line * 2, name .. ": the road to Talonbranch Glade is much longer than the straight line")
+		expect(offWay(way, 5169, -748) < 100, name .. ": it runs through the valley of Felwood")
+		expect(offWay(way, 4254, -2235) > 900, name .. ": it stays away from the middle of the straight line, in the mountains")
+		local down = true
+		for i = 1, #way - 1 do if way[i + 1].rest >= way[i].rest then down = false end end
+		expect(down and way[#way].rest == 0, name .. ": the yards left fall all the way to the target")
+		local yards = R.yards(from, to)
+		expect(math.abs(yards - way[1].rest) < line * 0.05, name .. ": the length used to compare ways is the length of the way drawn")
+		expect(R.yards(to, from) == yards, name .. ": the way back is as long")
+
+		-- Following it: the point ahead is on the way, and the yards left shrink by what was walked
+		local ax, ay, left, off = R.follow(way, from.x, from.y, 45)
+		expect(offWay(way, ax, ay) < 10 and math.abs(left - way[1].rest) < 1 and off < 1, name .. ": at the start the whole way is left")
+		local mid = way[math.floor(#way / 2)]
+		ax, ay, left, off = R.follow(way, mid.x + 30, mid.y, 45)
+		expect(offWay(way, ax, ay) < 10 and off <= 30 and math.abs(left - mid.rest) < 80, name .. ": halfway, beside the road, the point ahead is on the road")
+		ax, ay, left = R.follow(way, to.x - 20, to.y, 45)
+		expect(ax == to.x and ay == to.y and left < 45, name .. ": close to the end the point ahead is the target")
+
+		-- Rut'theran Village is an island: nobody walks there. Near points and unknown worlds keep the straight line
+		expect(R.way(from, { c = 1, x = 8643, y = 841 }) == nil and R.yards(from, { c = 1, x = 8643, y = 841 }) == nil,
+			name .. ": no way on foot to an island")
+		expect(R.way(from, { c = 0, x = 0, y = 0 }) == nil, name .. ": no way on foot to another continent")
+		expect(#R.way(from, { c = 1, x = 2355, y = -2520 }) == 2, name .. ": 50 yd away the way is the straight line")
+		expect(R.yards({ c = 7, x = 0, y = 0 }, { c = 7, x = 300, y = 400 }) == 500, name .. ": in a world without roads the straight line counts")
+
+		-- The compass: it points along the road, with the yards along it
+		playerMapID = 1440
+		playerX, playerY = spot(1440, from.x, from.y)
+		local tx, ty = spot(1448, to.x, to.y)
+		s.Core.setWaypoint(1448, tx, ty, "Talonbranch", nil, true)
+		runTimers()
+		local hud = NavigatorForeverTrackerHUD
+		hud._OnUpdate(hud, 0.1)
+		local target = s.activeTarget
+		expect(T.getAdvice(target) == nil and #T.getLegs(target) == 1 and #T.getLegs(target)[1].path > 10,
+			name .. ": without a quicker way there is no advice, but a road")
+		local rel, yd = T.roadHeading(target, 0)
+		local px, py = R.follow(T.getLegs(target)[1].path, from.x, from.y, 45)
+		expect(rel and math.abs(rel - s.Explore.worldAngle(px - from.x, py - from.y, 0)) < 0.01 and math.abs(yd - way[1].rest) < 5,
+			name .. ": the arrow's angle is the one to the road ahead")
+		expect((hud._sub._text or ""):find(s.Explore.formatDistance(yd, true), 1, true) ~= nil, name .. ": the compass shows the yards along the road")
+
+		-- The map: gold dots along the road on both zones' maps, none on the straight line
+		for _, mapID in ipairs({ 1440, 1448 }) do
+			WorldMapFrame:SetMapID(mapID)
+			if not WorldMapFrame:IsShown() then WorldMapFrame:Show() end
+			mapExplPin:RefreshOverlays(true)
+			runTimers()
+			local m, count, worst = maps[mapID], 0, 0
+			for _, fr in ipairs(frames) do
+				local at = fr._at
+				if fr._shown and fr._rgb and at and at[1] == "CENTER" and type(at[2]) == "table" and type(at[4]) == "number"
+					and fr._rgb[1] == 1 and fr._rgb[3] < 0.3 and at[3] == "TOPLEFT" then
+					count = count + 1
+					local cw, ch = at[2]._w or 1002, at[2]._h or 668
+					worst = math.max(worst, offWay(way, m[2] + at[5] / ch * (m[2] - m[4]), m[3] - at[4] / cw * (m[3] - m[5])))
+				end
+			end
+			expect(count > 10 and worst < 25, name .. ": map " .. mapID .. " shows the road as dots (" .. count .. ")")
+		end
+
+		-- The minimap: the same way as dots on the ground around the player (90 pixels are 180 yd)
+		local overlay = NavigatorForeverMinimapOverlay
+		local function miniDots(wx, wy) -- each dot: its place on the minimap, and in the world when north is up
+			overlay._OnUpdate(overlay, 0.06)
+			local out = {}
+			for _, t in ipairs(overlay._textures) do
+				if t._shown and t._at and t._at[1] == "CENTER" then
+					out[#out + 1] = { ox = t._at[4], oy = t._at[5], x = wx + t._at[5] * 2, y = wy - t._at[4] * 2 }
+				end
+			end
+			return out
+		end
+		local path = T.getLegs(target)[1].path
+		local dots = miniDots(from.x, from.y)
+		local worst, nearest, edge = 0, math.huge, 0
+		for _, d in ipairs(dots) do
+			worst = math.max(worst, offWay(path, d.x, d.y))
+			nearest = math.min(nearest, math.sqrt(d.ox ^ 2 + d.oy ^ 2))
+			edge = math.max(edge, math.abs(d.ox), math.abs(d.oy))
+		end
+		expect(#dots >= 4 and worst < 6 and edge <= 85, name .. ": the minimap shows the road as dots (" .. #dots .. ")")
+		expect(nearest >= 10, name .. ": no dot covers the player's arrow on the minimap")
+
+		-- 70 yd further along the road: the dots stand still on the ground, and those passed are gone
+		local wx, wy = R.follow(path, from.x, from.y, 70)
+		playerX, playerY = spot(1440, wx, wy)
+		local moved, still, ahead = miniDots(wx, wy), true, true
+		local _, _, leftNow = R.follow(path, wx, wy, 0)
+		for _, d in ipairs(moved) do
+			local _, _, l, o = R.follow(path, d.x, d.y, 0)
+			if l - o > leftNow + 1 then ahead = false end
+			if math.max(math.abs(d.x - from.x), math.abs(d.y - from.y)) < 160 then
+				local known = false
+				for _, e in ipairs(dots) do if dist(d.x, d.y, e.x, e.y) < 1 then known = true end end
+				if not known then still = false end
+			end
+		end
+		expect(#moved >= 4 and still, name .. ": the minimap's dots stand still while the player walks")
+		expect(ahead, name .. ": the minimap shows no dot behind the player")
+
+		-- A minimap that turns with the player, and a round one
+		local oldFacing = GetPlayerFacing
+		GetPlayerFacing = function() return math.pi / 2 end
+		mockMiniRotate = true
+		local turned, same = miniDots(wx, wy), 0
+		for _, d in ipairs(turned) do
+			for _, e in ipairs(moved) do
+				if math.abs(d.ox - e.oy) < 0.1 and math.abs(d.oy + e.ox) < 0.1 then same = same + 1 end
+			end
+		end
+		expect(#turned == #moved and same == #moved, name .. ": facing west, a turning minimap has the west on top")
+		mockMiniRotate, GetPlayerFacing = false, oldFacing
+		mockMiniShape = "ROUND"
+		local round = 0
+		for _, d in ipairs(miniDots(wx, wy)) do round = math.max(round, math.sqrt(d.ox ^ 2 + d.oy ^ 2)) end
+		expect(round > 10 and round <= 85, name .. ": on a round minimap the dots stay inside the circle")
+		mockMiniShape = "SQUARE"
+
+		-- A near target: straight to it. An island: nothing to walk, so no dots on either map
+		playerX, playerY = spot(1440, from.x, from.y)
+		local nx, ny = spot(1440, from.x, from.y - 120)
+		s.Core.setWaypoint(1440, nx, ny, "Yakin", nil, true)
+		dots = miniDots(from.x, from.y)
+		local straightOn = #dots >= 3
+		for _, d in ipairs(dots) do if math.abs(d.x - from.x) > 0.1 or d.y > from.y or d.y < from.y - 120 then straightOn = false end end
+		expect(straightOn, name .. ": a near target gets a straight row of dots on the minimap")
+		expect(T.roadHeading(s.activeTarget, 0) == nil, name .. ": and the arrow points straight at it")
+		local ix, iy = spot(1438, 8643, 841)
+		s.Core.setWaypoint(1438, ix, iy, "Ada", nil, true)
+		expect(T.getLegs(s.activeTarget) == nil and #miniDots(from.x, from.y) == 0, name .. ": no dots towards an island nobody can walk to")
+		s.Core.setWaypoint(1448, tx, ty, "Talonbranch", nil, true)
+		target = s.activeTarget
+		expect(#miniDots(from.x, from.y) >= 4, name .. ": back on the first target its dots are back")
+		s.db.travelAdvice = false
+		expect(#miniDots(from.x, from.y) == 0, name .. ": with the setting off the minimap has no dots")
+		s.db.travelAdvice = true
+
+		-- The player leaves the road: a new way from where they stand, at once
+		playerX, playerY = spot(1440, 2700, -1400)
+		clock = clock + 1.5
+		T.roadHeading(target, 0)
+		T.roadHeading(target, 0)
+		local first = T.getLegs(target)[1].path[1]
+		expect(math.abs(first.x - 2700) < 1 and math.abs(first.y + 1400) < 1, name .. ": off the road the way is drawn anew from the player")
+
+		-- The corpse and the setting: no road
+		expect(T.getLegs({ mapID = 1448, nx = tx, ny = ty, isCorpse = true }) == nil, name .. ": the way to the corpse stays straight")
+		s.db.travelAdvice = false
+		expect(T.getLegs(target) == nil and T.roadHeading(target, 0) == nil, name .. ": with the setting off there is no road")
+		s.db.travelAdvice = true
+		s.Core.clearWaypoint(true)
+		runTimers()
+		expect(#miniDots(from.x, from.y) == 0, name .. ": without a target the minimap has no dots")
+	end
+
+	GetBuildInfo, CreateVector2D, C_TaxiMap = old.build, old.vector, old.taxi
+	C_Map.GetWorldPosFromMapPos, C_Map.GetMapPosFromWorldPos = old.world, old.mapPos
+	playerMapID, playerX, playerY = old.map, old.x, old.y
+	if old.shown then WorldMapFrame:SetMapID(old.shown) end
+	runTimers()
+end)();
+
+-- The minimap button: every click, its tooltip, dragging, and the three ways to hide it and bring it back.
+-- On both clients, each as a new install.
+(function()
+	for _, toc in ipairs({ 16001, 11509 }) do
+		local old = { build = GetBuildInfo, cursor = GetCursorPosition }
+		local name = toc == 11509 and "Classic Era" or "WoW Forever"
+		GetBuildInfo = function() return toc == 11509 and "1.15.9" or "1.60.1", "1", "", toc end
+		NavigatorForeverMinimapButton = nil
+		local s = newSession(nil)
+		local db, btn = s.db, NavigatorForeverMinimapButton
+		expect(s.isClassicEra == (toc == 11509) and btn ~= nil and btn:IsShown() and db.showMinimapButton == true and db.minimapAngle == 215,
+			name .. ": a new install shows the minimap button")
+		expect(btn._OnUpdate == nil, name .. ": nothing runs while the button is not dragged")
+
+		local opened, guided = 0, 0
+		s.UI.openMenu = function() opened = opened + 1 end
+		s.Core.guideNearest = function() guided = guided + 1 end
+		btn._OnClick(btn, "LeftButton")
+		expect(opened == 1 and guided == 0, name .. ": left click opens the map and menu")
+		btn._OnClick(btn, "RightButton")
+		expect(opened == 1 and guided == 1, name .. ": right click guides to the nearest discovery point")
+
+		local tip = {}
+		GameTooltip.AddLine = function(_, line) tip[#tip + 1] = tostring(line) end
+		btn._OnEnter(btn)
+		GameTooltip.AddLine = nil
+		tip = table.concat(tip, "\n")
+		expect(tip:find("Left-click: Map & Menu", 1, true) and tip:find("Right-click: Guide", 1, true)
+			and tip:find("Shift+Left-click: Hide this button", 1, true) and tip:find("Drag: Move it", 1, true),
+			name .. ": the tooltip names every click, how to hide it and that it can be dragged")
+
+		local cx, cy = Minimap:GetCenter()
+		GetCursorPosition = function() return cx, cy + 300 end
+		GameTooltip:Show()
+		btn._OnDragStart(btn)
+		expect(not GameTooltip:IsShown() and btn._OnUpdate ~= nil, name .. ": a drag closes the tooltip and follows the cursor")
+		btn._OnUpdate(btn, 0.1)
+		btn._OnDragStop(btn)
+		expect(math.abs(db.minimapAngle - 90) < 0.01 and btn._OnUpdate == nil, name .. ": dragged to the top, its place is saved and OnUpdate is cleared")
+		GetCursorPosition = old.cursor
+
+		btn._OnDragStart(btn)
+		local said = #chatLog
+		mockShift = true
+		GameTooltip:Show()
+		btn._OnClick(btn, "LeftButton")
+		mockShift = false
+		expect(not btn:IsShown() and db.showMinimapButton == false and opened == 1 and guided == 1 and not GameTooltip:IsShown(),
+			name .. ": Shift+left click hides it and opens nothing")
+		expect(btn._OnUpdate == nil, name .. ": hidden during a drag, OnUpdate is cleared")
+		expect(#chatLog == said + 1 and chatLog[#chatLog]:find("/nf minimap or Settings", 1, true) ~= nil, name .. ": one chat line says how to bring it back")
+		s.UI.refreshAll()
+		expect(not btn:IsShown(), name .. ": it stays hidden after a refresh")
+
+		SlashCmdList["NAVIGATORFOREVER"]("minimap")
+		expect(btn:IsShown() and db.showMinimapButton == true and math.abs(db.minimapAngle - 90) < 0.01, name .. ": /nf minimap brings it back to its place")
+		SlashCmdList["NAVIGATORFOREVER"]("Minimap")
+		expect(not btn:IsShown() and db.showMinimapButton == false, name .. ": /nf minimap again hides it")
+
+		btn = nil
+		NavigatorForeverMinimapButton = nil
+		s = newSession(db)
+		btn = NavigatorForeverMinimapButton
+		expect(s.db.showMinimapButton == false and not btn:IsShown(), name .. ": it stays hidden after a /reload")
+
+		s.UI.openMenu("settings")
+		local box
+		for _, cb in ipairs(NavigatorForeverMenuFrame._settingsHolder._checks) do
+			if cb._key == "showMinimapButton" then box = cb end
+		end
+		expect(box ~= nil and box:GetChecked() == false and box._label:GetText() == "Show the Minimap Button", name .. ": Settings has its box, unticked")
+		box:SetChecked(true)
+		box._OnClick(box)
+		expect(btn:IsShown() and s.db.showMinimapButton == true, name .. ": ticking the box shows the button")
+		mockShift = true
+		btn._OnClick(btn, "LeftButton")
+		mockShift = false
+		expect(not btn:IsShown() and box:GetChecked() == false, name .. ": Shift+left click unticks the box while Settings is open")
+		box:SetChecked(true)
+		box._OnClick(box)
+		GetBuildInfo = old.build
+	end
 end)()
 
 print("SIM DONE")
