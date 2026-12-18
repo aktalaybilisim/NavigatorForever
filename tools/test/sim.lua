@@ -3837,6 +3837,27 @@ end)()
 	maps[1420] = nil
 	playerMapID, playerX, playerY = 1454, 0.5, 0.5
 
+	-- Zephras Isle, a world of its own: each side leaves it, and comes to it, by its own skyboat
+	maps[2521], maps[1416], maps[1412] = { 2991, 5000, 4000, 1000 }, { 2, 5000, 0, 1000 }, { 1, 0, 1000, 1000 }
+	playerMapID, playerX, playerY = 2521, 0.43, 0.23
+	a = plan(1444, 0.5, 0.5)
+	expect(a and a.stop and a.stop.kind == "dock" and a.text:find("Zephras Isle > Thunder Bluff", 1, true) ~= nil,
+		"A Horde player on Zephras Isle is sent to the skyboat to Thunder Bluff")
+	local mx1, my1 = T.mapPos(a.stop, 2521)
+	expect(mx1 and math.abs(mx1 - 0.578) < 0.001 and math.abs(my1 - 0.810) < 0.001, "The island's dock is placed on the island's map")
+	UnitFactionGroup = function() return "Alliance", "Alliance" end
+	a = plan(1434, 0.3, 0.35)
+	expect(a and a.text:find("Zephras Isle > Dalaran", 1, true) ~= nil and a.steps[1].mode == "boat",
+		"An Alliance player on Zephras Isle is sent to the skyboat to Dalaran")
+	expect(plan(2521, 0.45, 0.25) == nil, "A near target on the island itself needs no advice")
+	playerMapID, playerX, playerY = 1434, 0.3, 0.35
+	a = plan(2521, 0.43, 0.23)
+	expect(a and a.text:find("Dalaran > Zephras Isle", 1, true) ~= nil, "The way to the island goes over Dalaran's skyboat")
+	expect(plan(1412, 0.3, 0.3) == nil, "An Alliance player is not sent over the island to Thunder Bluff")
+	UnitFactionGroup = function() return "Horde" end
+	maps[2521], maps[1416], maps[1412] = nil, nil, nil
+	playerMapID, playerX, playerY = 1454, 0.5, 0.5
+
 	-- Another continent: walk to the zeppelin tower, ride to Grom'gol
 	a = plan(1434, 0.3, 0.35)
 	expect(a and a.stop and a.stop.kind == "dock" and a.text:find("Orgrimmar > Grom'gol", 1, true) ~= nil,

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.1
+
+- **Travel advice knows Zephras Isle:** on the Skyborne's island the arrow had no way to offer to a target anywhere else. It now leads to the skyboat of your side: to *Dalaran* in the *Alterac Mountains* for the Alliance, to *Thunder Bluff* for the Horde. The way to the island goes over the same skyboats. Their docks come from the game's own path table.
+- **Menethil Harbor's two piers:** the boat to *Theramore* and the boat to *Auberdine* leave from different piers, about 200 yards apart. The arrow pointed between them; it now points to the right one.
+
+### Türkçe
+
+- **Yol tarifi Zephras Isle'ı biliyor:** Skyborne adasındayken ok, başka bir yerdeki hedef için yol gösteremiyordu. Artık tarafının hava gemisine götürür: Alliance için *Alterac Mountains*'taki *Dalaran*'a, Horde için *Thunder Bluff*'a. Adaya giden yol da aynı gemilerden geçer. İskelelerin yeri oyunun kendi yol tablosundan alındı.
+- **Menethil Harbor'ın iki iskelesi:** *Theramore* ve *Auberdine* gemileri aralarında yaklaşık 200 yard olan ayrı iskelelerden kalkar. Ok ikisinin arasını gösteriyordu; artık doğru iskeleyi gösterir.
+
 ## 0.4.0
 
 - **No quests of the zone next door in a zone's list:** zone maps overlap at their edges, and the game counts a quest on every map its spot falls in. `Noxious Lair Investigation`, whose targets are in *Tanaris*, was listed in *Un'Goro Crater* this way. Such a quest is now listed only where its work is.

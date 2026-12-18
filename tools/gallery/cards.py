@@ -9,7 +9,8 @@ Two crops are retouched and have no crop() line here, so they must be kept:
   there is a screenshot of the window in English.
 - src/hyjal.png: 120726_111222 (350,165,1496,698) with the tooltip's last line as the addon writes it since 0.3.
 
-src/route_ship.png was cut straight from the running game (no screenshot of it was kept), so it must be kept too.
+src/route_ship.png, route_island.png, route_dalaran.png, route_auberdine.png and steps_boat.png were cut straight from
+the running game (no screenshot of them was kept), so they must be kept too.
 """
 import math
 import os
@@ -197,5 +198,16 @@ C["13_route"] = page("bg_path", DARK, '''<div class=in><h1>The whole way, drawn 
 <p class=s style="width:1720px">Dots lead from stop to stop: <span style="color:#ffd24a">gold</span> on foot, <span style="color:#7cc4ff">blue</span> in flight, <span style="color:#6ff0b0">green</span> by zeppelin or boat. At each stop stands what you take there.</p></div>
 <div class=abs style="left:96px;top:372px;width:846px"><img src=route_ship.png style="width:846px;%s"><div class=lab style="margin-top:20px">A flight to Ratchet, then the boat</div></div>
 <div class=abs style="left:978px;top:372px;width:846px"><img src=route_zeppelin.png style="width:846px;%s"><div class=lab style="margin-top:20px">The zeppelin to Grom&rsquo;gol, then a flight to Booty Bay</div></div>''' % (BARE, BARE))
+
+C["14_island"] = page("bg_coast", LEFT, '''<div class=in><div style="width:800px"><h1>From Zephras&nbsp;Isle to anywhere</h1>
+<p class=s>The arrow leads to your side&rsquo;s skyboat: to Dalaran for the Alliance, to Thunder Bluff for the Horde.</p>
+<p class=s>Every step after that is there too, up to the target.</p></div></div>
+<img class=abs src=steps_boat.png style="left:96px;top:690px;width:780px;%s">
+<img class=abs src=route_island.png style="left:930px;top:300px;width:930px;%s">''' % (BARE, BARE))
+
+C["15_alliance"] = page("bg_coast", DARK, '''<div class=in><h1>Two continents, one way</h1>
+<p class=s style="width:1720px">From Zephras Isle to Ashenvale: skyboat, flight, boat, flight. Each map shows its part of the way, with the ship of your side at every dock.</p></div>
+<div class=abs style="left:96px;top:372px;width:846px"><img src=route_dalaran.png style="width:846px;%s"><div class=lab style="margin-top:20px">Off at Dalaran, a flight to Menethil Harbor</div></div>
+<div class=abs style="left:978px;top:372px;width:846px"><img src=route_auberdine.png style="width:846px;%s"><div class=lab style="margin-top:20px">The boat to Auberdine, a flight to Astranaar</div></div>''' % (BARE, BARE))
 
 render(C)

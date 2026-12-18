@@ -32,14 +32,18 @@ local TELEPORTS = {
 
 -- Zeppelins and boats: who may ride (nil: everyone) and both ends (map, x, y, place).
 -- Horde towers and the Ratchet - Booty Bay piers: where their zeppelin masters and wharfmasters stand (community NPC
--- data). The Alliance piers are from the Classic layout and not yet checked on WoW Forever.
+-- data). The Alliance piers and the skyboats of Zephras Isle: where the ship stops in the game's own path table
+-- (TaxiPathNode, WoW Forever 1.60.1). Each side gets the skyboat of its own Skyborne, though both may ride either: the
+-- other one lands by the other side's towns. Classic Era has no Zephras Isle, so its skyboats drop out there.
 local TRANSPORTS = {
 	{ kind = "zeppelin", side = "Horde", { 1411, 0.508, 0.135, "Orgrimmar" }, { 1420, 0.607, 0.589, "Undercity" } },
 	{ kind = "zeppelin", side = "Horde", { 1411, 0.508, 0.135, "Orgrimmar" }, { 1434, 0.314, 0.299, "Grom'gol" } },
 	{ kind = "zeppelin", side = "Horde", { 1420, 0.618, 0.592, "Undercity" }, { 1434, 0.315, 0.294, "Grom'gol" } },
 	{ kind = "boat", { 1413, 0.634, 0.385, "Ratchet" }, { 1434, 0.264, 0.736, "Booty Bay" } },
-	{ kind = "boat", side = "Alliance", { 1437, 0.048, 0.600, "Menethil Harbor" }, { 1445, 0.715, 0.563, "Theramore" } },
-	{ kind = "boat", side = "Alliance", { 1437, 0.048, 0.600, "Menethil Harbor" }, { 1439, 0.324, 0.438, "Auberdine" } },
+	{ kind = "boat", side = "Alliance", { 1437, 0.047, 0.638, "Menethil Harbor" }, { 1445, 0.717, 0.567, "Theramore" } },
+	{ kind = "boat", side = "Alliance", { 1437, 0.045, 0.567, "Menethil Harbor" }, { 1439, 0.323, 0.441, "Auberdine" } },
+	{ kind = "boat", side = "Alliance", { 2521, 0.658, 0.838, "Zephras Isle" }, { 1416, 0.128, 0.512, "Dalaran" } },
+	{ kind = "boat", side = "Horde", { 2521, 0.578, 0.810, "Zephras Isle" }, { 1412, 0.343, 0.261, "Thunder Bluff" } },
 }
 
 -- Entries of the game's flight point table (TaxiNodes, both clients) that are no flight master for everyone: zeppelin

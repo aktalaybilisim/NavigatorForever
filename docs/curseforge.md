@@ -90,6 +90,13 @@ in, and they are listed there, with the zone they came from. So you finish them 
 The World Map shows the same way as a row of dots: gold on foot, blue in flight, green by zeppelin or boat. If you would
 rather find your own way, turn off **Travel Advice for Far Targets** in Settings.
 
+![From Zephras Isle to anywhere](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/14_island.jpg)
+
+**On Zephras Isle,** the arrow takes you to the skyboat of your side: to Dalaran for the Alliance, to Thunder Bluff for the
+Horde. The way to the island goes over the same skyboats.
+
+![Two continents, one way](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/15_alliance.jpg)
+
 ## No corner left undiscovered
 
 ![No corner left undiscovered](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/08_explore.jpg)
@@ -244,6 +251,8 @@ bölgenin haritasını açın, geldikleri bölgenin adıyla orada listelenirler.
   adım listeden düşer.
 - **Bir kuşçuyu bir kez açın,** artık yalnız bu karakterin bildiği uçuş noktalarını hesaba katar.
 - **Dünya Haritası aynı yolu noktalarla çizer:** yaya altın, uçuşta mavi, zeplin ya da gemide yeşil.
+- **Zephras Isle'dayken** ok sizi tarafınızın hava gemisine götürür: Alliance için Dalaran'a, Horde için Thunder Bluff'a.
+  Adaya giden yol da aynı gemilerden geçer.
 
 Yolunuzu kendiniz bulmak isterseniz Ayarlar'dan **Uzak Hedefe Yol Tarifi**'ni kapatın.
 
