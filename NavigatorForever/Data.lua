@@ -112,6 +112,7 @@ ns.DEFAULTS = {
 
 	-- Additional map points (Forever natively renders coords, flights, dungeon entrances & mapFade; enable on Classic Era)
 	showDungeons = ns.isClassicEra,
+	showHiddenPasses = true,
 	showProfessions = true,
 	onlyMyProfessions = true,
 	showOtherFactionProfessions = false,
@@ -455,3 +456,228 @@ ns.PROFESSION_NPCS = {
 		{ 0.695, 0.503, "Tinkmaster Overspark",  "engineering",    "spec",    1, "Gnomish Mühendislik Uzmanlık Görevi & Eğitmeni (200+)", "Gnomish Engineering Spec Quest & Trainer (200+)" },
 	},
 }
+
+-- Verified walkable hidden mountain passes & unmarked tunnels across Eastern Kingdoms (c=0) and Kalimdor (c=1).
+-- Zero exploits or cliff jumps: every pass below is an authentic in-game trail or tunnel unmarked on the World Map.
+-- Passes with `patch` also repair single-cell terrain pinches in Roads.lua at load time (both Forever & Classic Era).
+ns.HIDDEN_PASS_ICON = "Interface\\Icons\\Ability_Tracking"
+ns.HIDDEN_PASSES = {
+	-- Eastern Kingdoms (c = 0)
+	{
+		id = "plaguemist_ravine", c = 0, kind = "pass",
+		name = "Plaguemist Ravine",
+		linkTr = "The Hinterlands <-> Western Plaguelands",
+		linkEn = "The Hinterlands <-> Western Plaguelands",
+		descTr = "Quel'Danil kuzeyinden Darrowmere Gölü'ne direkt vadi geçidi (~3.3 km kısaltır).",
+		descEn = "Direct ravine trail from north of Quel'Danil straight to Darrowmere Lake (saves ~3.3 km).",
+		mx = 755, my = -2455, radius = 150,
+		patch = {
+			a = { 718.8, -2489.6 },
+			b = { 797.9, -2422.9 },
+			yards = 109, cost = 260,
+			way = { { 739.6, -2468.7 }, { 764.6, -2443.7 } },
+		},
+		entries = {
+			{ mapID = 1425, nx = 0.243, ny = 0.369, sideTr = "Western Plaguelands'e kuzey çıkışı", sideEn = "North trail to Western Plaguelands" },
+			{ mapID = 1422, nx = 0.678, ny = 0.845, sideTr = "The Hinterlands'e güney çıkışı",     sideEn = "South trail to The Hinterlands" },
+		},
+	},
+	{
+		id = "terrorweb_tunnel", c = 0, kind = "tunnel",
+		name = "Terrorweb Tunnel",
+		linkTr = "Thondroril River <-> Plaguewood / Stratholme",
+		linkEn = "Thondroril River <-> Plaguewood / Stratholme",
+		descTr = "Doğu Plaguelands batısındaki nehir kıyısını kuzeydeki Plaguewood'a bağlayan yeraltı tüneli.",
+		descEn = "Underground tunnel linking western Thondroril River straight to northern Plaguewood.",
+		mx = 2885, my = -2617, radius = 240,
+		entries = {
+			{ mapID = 1423, nx = 0.045, ny = 0.334, sideTr = "Güney girişi (Plaguewood'a gider)",    sideEn = "South entrance (to Plaguewood)" },
+			{ mapID = 1423, nx = 0.123, ny = 0.229, sideTr = "Kuzey çıkışı (Thondroril'e gider)",    sideEn = "North exit (to Thondroril River)" },
+		},
+	},
+	{
+		id = "ravenholdt_tunnel", c = 0, kind = "tunnel",
+		name = "Ravenholdt Manor Tunnel",
+		linkTr = "Hillsbrad / Alterac -> Ravenholdt Manor",
+		linkEn = "Hillsbrad / Alterac -> Ravenholdt Manor",
+		descTr = "Hillsbrad kuzeyindeki tepelerden Ravenholdt Malikanesi'ne çıkan gizli dağ tüneli.",
+		descEn = "Hidden mountain tunnel climbing from northern Hillsbrad up to Ravenholdt Manor.",
+		mx = 21, my = -1467, radius = 120,
+		entries = {
+			{ mapID = 1424, nx = 0.781, ny = 0.192, sideTr = "Ravenholdt Malikanesi'ne tünel girişi", sideEn = "Tunnel entrance to Ravenholdt Manor" },
+			{ mapID = 1416, nx = 0.791, ny = 0.809, sideTr = "Ravenholdt Malikanesi'ne tünel girişi", sideEn = "Tunnel entrance to Ravenholdt Manor" },
+		},
+	},
+	{
+		id = "hillsbrad_hinterlands", c = 0, kind = "pass",
+		name = "Hillsbrad - Hinterlands Pass",
+		linkTr = "Hillsbrad Foothills <-> The Hinterlands",
+		linkEn = "Hillsbrad Foothills <-> The Hinterlands",
+		descTr = "Haritada yolu çizili olmayan kuzeydoğu dağ patikası; iki bölgeyi doğrudan bağlar.",
+		descEn = "Unmarked mountain footpath directly connecting Hillsbrad Foothills and The Hinterlands.",
+		mx = 15, my = -1770, radius = 220,
+		entries = {
+			{ mapID = 1424, nx = 0.840, ny = 0.325, sideTr = "The Hinterlands'e dağ patikası",       sideEn = "Mountain trail to The Hinterlands" },
+			{ mapID = 1425, nx = 0.090, ny = 0.445, sideTr = "Hillsbrad Foothills'e dağ patikası",   sideEn = "Mountain trail to Hillsbrad Foothills" },
+		},
+	},
+	{
+		id = "faldirs_cove", c = 0, kind = "tunnel",
+		name = "Faldir's Cove Tunnel",
+		linkTr = "Arathi Highlands -> Faldir's Cove",
+		linkEn = "Arathi Highlands -> Faldir's Cove",
+		descTr = "Güneybatıdaki korsan koyuna ve görev zincirine inen gizli mağara geçidi.",
+		descEn = "Hidden cave passage leading down to the secluded southwestern cove and quest hub.",
+		mx = -1996, my = -1650, radius = 110,
+		entries = {
+			{ mapID = 1417, nx = 0.216, ny = 0.756, sideTr = "Faldir's Cove mağara girişi",          sideEn = "Cave passage to Faldir's Cove" },
+		},
+	},
+	{
+		id = "stonewrought_pass", c = 0, kind = "tunnel",
+		name = "Stonewrought Pass",
+		linkTr = "Loch Modan <-> Searing Gorge",
+		linkEn = "Loch Modan <-> Searing Gorge",
+		descTr = "Loch Modan güneybatısını doğrudan Searing Gorge'a bağlayan dağ geçidi.",
+		descEn = "Mountain pass directly linking southwestern Loch Modan and Searing Gorge.",
+		warnTr = "Kapı 'Key to Searing Gorge' anahtarı gerektirir.",
+		warnEn = "Gate requires 'Key to Searing Gorge'.",
+		mx = -6192, my = -2285, radius = 220,
+		entries = {
+			{ mapID = 1432, nx = 0.180, ny = 0.839, sideTr = "Searing Gorge'a geçit kapısı",         sideEn = "Gate passage to Searing Gorge" },
+			{ mapID = 1427, nx = 0.788, ny = 0.170, sideTr = "Loch Modan'a geçit kapısı",            sideEn = "Gate passage to Loch Modan" },
+		},
+	},
+	{
+		id = "blackrock_mountain", c = 0, kind = "tunnel",
+		name = "Blackrock Mountain Passage",
+		linkTr = "Searing Gorge <-> Burning Steppes",
+		linkEn = "Searing Gorge <-> Burning Steppes",
+		descTr = "Blackrock Dağı'nın içinden geçerek Searing Gorge ile Burning Steppes'i bağlar.",
+		descEn = "Interior passage through Blackrock Mountain linking Searing Gorge and Burning Steppes.",
+		mx = -7627, my = -1106, radius = 280,
+		entries = {
+			{ mapID = 1427, nx = 0.349, ny = 0.836, sideTr = "Burning Steppes'e dağ içi geçidi",     sideEn = "Mountain passage to Burning Steppes" },
+			{ mapID = 1428, nx = 0.288, ny = 0.450, sideTr = "Searing Gorge'a dağ içi geçidi",       sideEn = "Mountain passage to Searing Gorge" },
+		},
+	},
+
+	-- Kalimdor (c = 1)
+	{
+		id = "talondeep_path", c = 1, kind = "tunnel",
+		name = "The Talondeep Path",
+		linkTr = "Ashenvale <-> Stonetalon Mountains",
+		linkEn = "Ashenvale <-> Stonetalon Mountains",
+		descTr = "Barrens'tan dolaşmadan Ashenvale ile Stonetalon'u bağlayan güvenli yeraltı geçidi.",
+		descEn = "Safe hidden mountain tunnel linking Ashenvale and Stonetalon without crossing The Barrens.",
+		mx = 1721, my = -646, radius = 240,
+		entries = {
+			{ mapID = 1440, nx = 0.422, ny = 0.717, sideTr = "Stonetalon Mountains'e tünel girişi",  sideEn = "Tunnel entrance to Stonetalon Mountains" },
+			{ mapID = 1442, nx = 0.779, ny = 0.428, sideTr = "Ashenvale'e tünel çıkışı",             sideEn = "Tunnel exit to Ashenvale" },
+		},
+	},
+	{
+		id = "sun_rock_path", c = 1, kind = "pass",
+		name = "Sun Rock Retreat Back Path",
+		linkTr = "Sun Rock Retreat <-> Charred Vale",
+		linkEn = "Sun Rock Retreat <-> Charred Vale",
+		descTr = "Sun Rock Retreat arkasındaki meşaleli gizli dağ köprüsü; Charred Vale ve Desolace'e kestirme.",
+		descEn = "Unmarked torch-lit ridge bridge behind Sun Rock Retreat straight toward Charred Vale & Desolace.",
+		mx = 925, my = 1008, radius = 120,
+		entries = {
+			{ mapID = 1442, nx = 0.458, ny = 0.612, sideTr = "Charred Vale arka köprü patikası",     sideEn = "Hidden ridge bridge to Charred Vale" },
+		},
+	},
+	{
+		id = "orgrimmar_back_gate", c = 1, kind = "pass",
+		name = "Orgrimmar Back Gate",
+		linkTr = "Orgrimmar <-> Ashenvale / Azshara",
+		linkEn = "Orgrimmar <-> Ashenvale / Azshara",
+		descTr = "Orgrimmar batı arka kapısından Southfury Nehri üzerinden Ashenvale ve Azshara'ya hızlı çıkış.",
+		descEn = "Western back exit of Orgrimmar across the Southfury River into Ashenvale and Azshara.",
+		mx = 2559, my = -3750, radius = 220,
+		entries = {
+			{ mapID = 1454, nx = 0.155, ny = 0.580, sideTr = "Ashenvale / Azshara arka kapısı",      sideEn = "Back gate to Ashenvale / Azshara" },
+			{ mapID = 1440, nx = 0.945, ny = 0.550, sideTr = "Orgrimmar arka kapısına geçiş",        sideEn = "Crossing to Orgrimmar back gate" },
+			{ mapID = 1447, nx = 0.105, ny = 0.775, sideTr = "Orgrimmar / Ashenvale nehir geçidi",   sideEn = "River crossing to Orgrimmar / Ashenvale" },
+		},
+	},
+	{
+		id = "timbermaw_hold", c = 1, kind = "tunnel",
+		name = "Timbermaw Hold",
+		linkTr = "Felwood <-> Winterspring <-> Moonglade",
+		linkEn = "Felwood <-> Winterspring <-> Moonglade",
+		descTr = "Üç kuzey bölgesini dağ içinden birbirine bağlayan Timbermaw tünel ağı.",
+		descEn = "Three-way Furbolg mountain tunnel connecting Felwood, Winterspring, and Moonglade.",
+		warnTr = "Timbermaw Hold itibarı Unfriendly veya üzeri olursa düşmanlar saldırmaz.",
+		warnEn = "Timbermaw Hold reputation Unfriendly+ avoids hostile furbolgs.",
+		mx = 7096, my = -2195, radius = 260,
+		entries = {
+			{ mapID = 1448, nx = 0.652, ny = 0.079, sideTr = "Winterspring & Moonglade tüneli",      sideEn = "Tunnel to Winterspring & Moonglade" },
+			{ mapID = 1452, nx = 0.277, ny = 0.340, sideTr = "Felwood & Moonglade tüneli",           sideEn = "Tunnel to Felwood & Moonglade" },
+			{ mapID = 1450, nx = 0.356, ny = 0.735, sideTr = "Felwood & Winterspring tüneli",        sideEn = "Tunnel to Felwood & Winterspring" },
+		},
+	},
+	{
+		id = "lost_rigger_cove", c = 1, kind = "tunnel",
+		name = "Lost Rigger Cove Tunnel",
+		linkTr = "Tanaris -> Lost Rigger Cove",
+		linkEn = "Tanaris -> Lost Rigger Cove",
+		descTr = "Tanaris doğu kıyısındaki gizli korsan koyuna açılan tek kara mağara tüneli.",
+		descEn = "Only overland cave tunnel into the hidden pirate bay of Lost Rigger Cove.",
+		mx = -7810, my = -5000, radius = 110,
+		entries = {
+			{ mapID = 1446, nx = 0.688, ny = 0.417, sideTr = "Lost Rigger Cove mağara girişi",       sideEn = "Cave entrance to Lost Rigger Cove" },
+		},
+	},
+	{
+		id = "darkwhisper_hyjal", c = 1, kind = "tunnel", foreverOnly = true,
+		name = "Darkwhisper Gorge Tunnel",
+		linkTr = "Winterspring <-> Mount Hyjal",
+		linkEn = "Winterspring <-> Mount Hyjal",
+		descTr = "Darkwhisper Gorge güneyinden Mount Hyjal'a çıkan dağ tüneli (WoW Forever).",
+		descEn = "Mountain tunnel climbing from Darkwhisper Gorge into Mount Hyjal (WoW Forever).",
+		mx = 4573, my = -3935, radius = 160,
+		entries = {
+			{ mapID = 1452, nx = 0.515, ny = 0.841, sideTr = "Mount Hyjal'a tünel girişi",           sideEn = "Tunnel entrance to Mount Hyjal" },
+			{ mapID = 2482, nx = 0.857, ny = 0.739, sideTr = "Winterspring'e tünel çıkışı",          sideEn = "Tunnel exit to Winterspring" },
+		},
+	},
+	{
+		id = "valley_of_bones", c = 1, kind = "pass", foreverOnly = true,
+		name = "Valley of Bones Pass",
+		linkTr = "Desolace <-> Shen'dralas",
+		linkEn = "Desolace <-> Shen'dralas",
+		descTr = "Desolace güneyinden Shen'dralas'a açılan kanyon geçidi (WoW Forever).",
+		descEn = "Canyon pass linking southern Desolace directly to Shen'dralas (WoW Forever).",
+		mx = -2036, my = 1456, radius = 220,
+		entries = {
+			{ mapID = 1443, nx = 0.635, ny = 0.775, sideTr = "Shen'dralas'a güney geçidi",           sideEn = "South pass to Shen'dralas" },
+			{ mapID = 2652, nx = 0.240, ny = 0.220, sideTr = "Desolace'e kuzey geçidi",              sideEn = "North pass to Desolace" },
+		},
+	},
+}
+
+-- Pre-indexed lookups built once at load time (zero allocations during map/minimap refresh)
+ns.HIDDEN_PASSES_BY_MAP = {}
+ns.HIDDEN_PASSES_BY_CONT = {}
+for i = 1, #ns.HIDDEN_PASSES do
+	local p = ns.HIDDEN_PASSES[i]
+	local cl = ns.HIDDEN_PASSES_BY_CONT[p.c]
+	if not cl then
+		cl = {}
+		ns.HIDDEN_PASSES_BY_CONT[p.c] = cl
+	end
+	cl[#cl + 1] = p
+	if p.entries then
+		for j = 1, #p.entries do
+			local ent = p.entries[j]
+			local ml = ns.HIDDEN_PASSES_BY_MAP[ent.mapID]
+			if not ml then
+				ml = {}
+				ns.HIDDEN_PASSES_BY_MAP[ent.mapID] = ml
+			end
+			ml[#ml + 1] = { nx = ent.nx, ny = ent.ny, sideTr = ent.sideTr, sideEn = ent.sideEn, pass = p }
+		end
+	end
+end

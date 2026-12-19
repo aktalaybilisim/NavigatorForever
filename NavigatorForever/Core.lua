@@ -108,10 +108,24 @@ function Core.readXY(pos)
 	return x, y
 end
 
+-- Reusable scratch Vector2D to avoid allocating a fresh table on every world-pos lookup (called at 20-33 Hz while guiding)
+local vec2Fn, vec2Scratch = nil, nil
+local function reuseVec2(nx, ny)
+	if vec2Fn ~= CreateVector2D or not vec2Scratch then
+		vec2Fn = CreateVector2D
+		vec2Scratch = CreateVector2D(nx, ny)
+	elseif vec2Scratch.SetXY then
+		vec2Scratch:SetXY(nx, ny)
+	else
+		vec2Scratch.x, vec2Scratch.y = nx, ny
+	end
+	return vec2Scratch
+end
+
 -- Where a spot of a map lies in the world: the continent's id and x, y in yards, or nil.
 function Core.getWorldPos(mapID, nx, ny)
 	if not (mapID and nx and ny and C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return nil end
-	local ok, continent, world = pcall(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(nx, ny))
+	local ok, continent, world = pcall(C_Map.GetWorldPosFromMapPos, mapID, reuseVec2(nx, ny))
 	if not ok or ns.isSecret(continent) or type(continent) ~= "number" then return nil end
 	local wx, wy = Core.readXY(world)
 	if not wx then return nil end
@@ -1622,7 +1636,7 @@ function Special.isNeighbourSpot(m, qid, isComplete, mapID, entry)
 		or not (C_Map and C_Map.GetWorldPosFromMapPos and C_Map.GetMapPosFromWorldPos and CreateVector2D) then
 		return true
 	end
-	local okW, continent, world = pcall(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(x, y))
+	local okW, continent, world = pcall(C_Map.GetWorldPosFromMapPos, mapID, reuseVec2(x, y))
 	if not okW or not continent or not world then return true end
 	for i = 1, known do
 		local okP, _, pos = pcall(C_Map.GetMapPosFromWorldPos, continent, world, workMaps[i])
@@ -4829,6 +4843,12 @@ function Core.openDungeonJournal(name)
 			Core.print(L("Dungeon Journal açılamadı: ", "Could not open Dungeon Journal: ") .. tostring(err))
 		end
 	end
+	-- Release the unused client's static overlay table after login to keep live Lua memory lean
+	if ns.isForever then
+		ns.MAP_OVERLAYS_CLASSIC = nil
+	else
+		ns.MAP_OVERLAYS_FOREVER = nil
+	end
 	if C_Timer and C_Timer.After then C_Timer.After(0, run) else run() end
 	return true
 end
@@ -5346,6 +5366,12 @@ on("PLAYER_LOGIN", function()
 	-- First run on a non-Turkish client: say once how to open the panel and how to switch to Turkish
 	if freshInstall and ns.lang ~= "tr" then
 		Core.print("Type /nf to open the panel. Türkçe arayüz için: /nf dil tr")
+	end
+	-- Release the unused client's static overlay table after login to keep live Lua memory lean
+	if ns.isForever then
+		ns.MAP_OVERLAYS_CLASSIC = nil
+	else
+		ns.MAP_OVERLAYS_FOREVER = nil
 	end
 	if C_Timer and C_Timer.After then
 		C_Timer.After(0.5, function()

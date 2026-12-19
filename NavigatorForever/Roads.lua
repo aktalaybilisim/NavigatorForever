@@ -7,6 +7,8 @@ local ADDON, ns = ...
 
 local Roads = {}
 ns.Roads = Roads
+-- Shared read-only road engine bridge for sibling Forever addons (e.g. GoldLoopForever) to avoid duplicate terrain RAM.
+_G.NavigatorForeverRoads = Roads
 
 local CELL = 100 / 24     -- yards of a cell of the network
 local SQUARE = CELL * 8   -- yards of a square of its areas
@@ -15,10 +17,12 @@ local NEAR = 90           -- yards: so near, the way is the straight line
 local JOIN = 450          -- yards from each end of a way in which it may be joined or left early
 local STRAIGHTEN = 9      -- yards: smaller bends of a way are left out
 local SPUR = 22           -- yards: a way that comes back this near to itself is cut short
-local KEEP_TREES = 8      -- searches kept
+local KEEP_TREES = 3      -- searches kept (target + player + hub; lean memory footprint)
 local PORTION = 1500      -- landmarks or ways between them read in one piece of work
+local CUSTOM_BASE = 100000000 -- sentinel offset for runtime-injected hidden pass edges
 
 local nets = {}
+local scratchBest, bucketPool, wayScratch = {}, {}, {}
 
 -- Called before every piece of heavy work (a search, a portion of a network to be read): some 5 ms each, too much for
 -- several in one frame. The planner (Travel.lua) sets Roads.pause while it works in a coroutine, and goes on in the next
@@ -35,6 +39,52 @@ local function digit(s, i)
 end
 local function number2(s, i) return digit(s, i) * 91 + digit(s, i + 1) end
 
+-- Closest connected landmark to a world point within maxDist yards (used once at load time for hidden pass patches)
+local function nearestLandmark(net, x, y, maxDist)
+	local best, bestD2 = nil, maxDist * maxDist
+	local nx, ny, adj = net.x, net.y, net.adj
+	for i = 1, net.count do
+		local a = adj[i]
+		if a and a[1] then
+			local dx, dy = nx[i] - x, ny[i] - y
+			local d2 = dx * dx + dy * dy
+			if d2 < bestD2 then
+				best, bestD2 = i, d2
+			end
+		end
+	end
+	return best
+end
+
+-- Patch verified walkable hidden passes whose narrow terrain pinch split the 4-neighbour road graph (e.g. Plaguemist Ravine)
+local function injectHiddenPasses(net, c)
+	local list = ns.HIDDEN_PASSES_BY_CONT and ns.HIDDEN_PASSES_BY_CONT[c]
+	if not list then return end
+	for i = 1, #list do
+		local p = list[i]
+		local patch = p.patch
+		if patch and ((not p.foreverOnly) or ns.isForever) then
+			local la = nearestLandmark(net, patch.a[1], patch.a[2], 50)
+			local lb = nearestLandmark(net, patch.b[1], patch.b[2], 50)
+			if la and lb and la ~= lb then
+				local adjA, adjB = net.adj[la], net.adj[lb]
+				local exists = false
+				for j = 1, #adjA, 3 do
+					if adjA[j] == lb then exists = true break end
+				end
+				if not exists then
+					local idx = #net.custom + 1
+					net.custom[idx] = { a = la, b = lb, cost = patch.cost, yards = patch.yards, way = patch.way, pass = p }
+					local ref = CUSTOM_BASE + idx
+					local ka, kb = #adjA, #adjB
+					adjA[ka + 1], adjA[ka + 2], adjA[ka + 3] = lb, patch.cost, ref
+					adjB[kb + 1], adjB[kb + 2], adjB[kb + 3] = la, patch.cost, -ref
+				end
+			end
+		end
+	end
+end
+
 -- The network of a continent, read on first use, or nil when there is none
 local function load(c)
 	local net = nets[c]
@@ -45,7 +95,7 @@ local function load(c)
 		return nil
 	end
 	pause()
-	net = { top = src.top, left = src.left, cols = src.cols, rows = src.rows, gates = src.gates or {}, x = {}, y = {}, adj = {}, areas = {}, trees = {}, pairs = {} }
+	net = { top = src.top, left = src.left, cols = src.cols, rows = src.rows, gates = src.gates or {}, x = {}, y = {}, adj = {}, areas = {}, custom = {}, trees = {}, pairs = {} }
 	local n = 0
 	for i = 1, #src.nodes, 4 do
 		n = n + 1
@@ -69,6 +119,7 @@ local function load(c)
 	end
 	for row in src.areas:gmatch("%S+") do net.areas[#net.areas + 1] = row end
 	net.edges, net.count = s, n
+	injectHiddenPasses(net, c)
 	if nets[c] then return nets[c] end -- read by someone else during a pause
 	nets[c] = net
 	ns.ROADS[c] = nil -- read for good
@@ -93,9 +144,22 @@ end
 -- The cheapest ways from a landmark to all others: their cost (open ground, slopes and water cost more than a road), the
 -- landmark before each on the way, and where the last piece of the way is in net.edges. The costs are whole yards, so
 -- the open landmarks lie in buckets of 64 yards; one found cheaper later is just opened again.
+-- scratchBest and bucketPool are reused across atomic searches to eliminate ~350 temporary table allocations per search.
 local function searchFrom(net, start)
-	local best, prev, piece = { [start] = 0 }, {}, {}
-	local buckets, last, k = { [0] = { start } }, 0, 0
+	local best = scratchBest
+	for id in pairs(best) do best[id] = nil end
+	best[start] = 0
+	local prev, piece = {}, {}
+	local b0
+	local bn = #bucketPool
+	if bn > 0 then
+		b0 = bucketPool[bn]
+		bucketPool[bn] = nil
+	else
+		b0 = {}
+	end
+	b0[1] = start
+	local buckets, last, k = { [0] = b0 }, 0, 0
 	local adj = net.adj
 	while k <= last do
 		local list = buckets[k]
@@ -116,7 +180,15 @@ local function searchFrom(net, start)
 							if to then
 								to[#to + 1] = v
 							else
-								buckets[b] = { v }
+								local pn = #bucketPool
+								if pn > 0 then
+									to = bucketPool[pn]
+									bucketPool[pn] = nil
+								else
+									to = {}
+								end
+								to[1] = v
+								buckets[b] = to
 								if b > last then last = b end
 							end
 						end
@@ -124,10 +196,15 @@ local function searchFrom(net, start)
 				end
 				i = i + 1
 			end
+			for j = 1, i - 1 do list[j] = nil end
 			buckets[k] = nil
+			if #bucketPool < 256 then
+				bucketPool[#bucketPool + 1] = list
+			end
 		end
 		k = k + 1
 	end
+	for id in pairs(best) do best[id] = nil end
 	return { start = start, prev = prev, piece = piece, long = { [start] = 0 } }
 end
 
@@ -160,7 +237,12 @@ local function lengthTo(net, tree, id)
 	while not long[known] do
 		local at = tree.piece[known]
 		if not at then return nil end
-		sum = sum + number2(net.edges, math.abs(at) + 6)
+		local absAt = math.abs(at)
+		if absAt >= CUSTOM_BASE then
+			sum = sum + net.custom[absAt - CUSTOM_BASE].yards
+		else
+			sum = sum + number2(net.edges, absAt + 6)
+		end
 		known = tree.prev[known]
 	end
 	long[id] = long[known] + sum
@@ -192,20 +274,39 @@ end
 -- The bends of a piece of way and the landmark v it ends at, added to pts. The tree was searched from the other end, so
 -- a piece it read forwards is walked backwards.
 local function addWay(net, pts, piece, v)
-	local s, at = net.edges, math.abs(piece)
+	local absAt = math.abs(piece)
+	if absAt >= CUSTOM_BASE then
+		local ce = net.custom[absAt - CUSTOM_BASE]
+		local way = ce and ce.way
+		pts[#pts].keep = true
+		if way then
+			if piece > 0 then
+				for i = #way, 1, -1 do
+					pts[#pts + 1] = { x = way[i][1], y = way[i][2], keep = true }
+				end
+			else
+				for i = 1, #way do
+					pts[#pts + 1] = { x = way[i][1], y = way[i][2], keep = true }
+				end
+			end
+		end
+		pts[#pts + 1] = { x = net.x[v], y = net.y[v], keep = true }
+		return
+	end
+	local s, at = net.edges, absAt
 	local bends = digit(s, at + 8)
 	local bridge = bends >= 46
 	bends = bends % 46
 	local from = number2(s, at)
 	local x, y = net.x[from], net.y[from]
-	local way = {}
 	for i = 0, bends - 1 do
 		y = y - (digit(s, at + 9 + 2 * i) - 45) * CELL
 		x = x - (digit(s, at + 10 + 2 * i) - 45) * CELL
-		way[i + 1] = { x = x, y = y }
+		wayScratch[i + 1] = { x = x, y = y }
 	end
 	if bridge then pts[#pts].keep = true end
-	for i = 1, bends do pts[#pts + 1] = piece > 0 and way[bends + 1 - i] or way[i] end
+	for i = 1, bends do pts[#pts + 1] = piece > 0 and wayScratch[bends + 1 - i] or wayScratch[i] end
+	for i = 1, bends do wayScratch[i] = nil end
 	pts[#pts + 1] = { x = net.x[v], y = net.y[v], keep = bridge }
 end
 
@@ -344,4 +445,36 @@ function Roads.follow(pts, x, y, ahead)
 	local span = p.rest - q.rest
 	local t = span > 0 and (goal - q.rest) / span or 0
 	return q.x + (p.x - q.x) * t, q.y + (p.y - q.y) * t, left + off, off
+end
+
+-- Hidden passes / unmarked tunnels crossed by a walk polyline (in traversal order), or nil when none
+function Roads.passesOnPath(pts)
+	if not pts or #pts < 2 or pts.c == nil then return nil end
+	local list = ns.HIDDEN_PASSES_BY_CONT and ns.HIDDEN_PASSES_BY_CONT[pts.c]
+	if not list then return nil end
+	local hits, order = nil, nil
+	for k = 1, #list do
+		local p = list[k]
+		if ((not p.foreverOnly) or ns.isForever) and p.mx and p.my and p.radius then
+			local rad2 = p.radius * p.radius
+			local bestI = nil
+			for i = 1, #pts - 1 do
+				local qx, qy = nearestOn(pts[i], pts[i + 1], p.mx, p.my)
+				local dx, dy = qx - p.mx, qy - p.my
+				if (dx * dx + dy * dy) <= rad2 then
+					bestI = i
+					break
+				end
+			end
+			if bestI then
+				if not hits then hits, order = {}, {} end
+				hits[#hits + 1] = p
+				order[p] = bestI
+			end
+		end
+	end
+	if hits and #hits > 1 then
+		table.sort(hits, function(a, b) return order[a] < order[b] end)
+	end
+	return hits
 end

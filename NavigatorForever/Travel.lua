@@ -30,10 +30,14 @@ local OFF_WAY = 120    -- yards off the road: the way is drawn anew at once
 local AT_MASTER = 100  -- yards: a flight path learnt this near a flight master is that one's
 local HEARTHSTONE, RUNE = 6948, 17031 -- Hearthstone, Rune of Teleportation
 
--- Mage teleports: spell, side, city map (the city's middle is the landing spot)
+-- Underground cities whose map overlaps surface roads (Ironforge inside the mountain, Undercity & its Sewers beneath
+-- Tirisfal): within the same city map, route straight instead of through surface terrain landmarks.
+local UNDERGROUND_CITIES = { [1455] = true, [1458] = true }
+
+-- Mage teleports: spell, side, city map, landing (nx, ny) on dry ground inside the city
 local TELEPORTS = {
-	{ 3567, "Horde", 1454 }, { 3563, "Horde", 1458 }, { 3566, "Horde", 1456 },
-	{ 3561, "Alliance", 1453 }, { 3562, "Alliance", 1455 }, { 3565, "Alliance", 1457 },
+	{ 3567, "Horde", 1454, 0.38, 0.85 }, { 3563, "Horde", 1458, 0.84, 0.16 }, { 3566, "Horde", 1456, 0.22, 0.17 },
+	{ 3561, "Alliance", 1453, 0.38, 0.81 }, { 3562, "Alliance", 1455, 0.27, 0.12 }, { 3565, "Alliance", 1457, 0.38, 0.80 },
 }
 
 -- Zeppelins and boats: who may ride (nil: everyone) and both ends (map, x, y, place).
@@ -308,13 +312,13 @@ local function hearthPoint()
 		end
 	end
 	for i = 1, #TELEPORTS do
-		local cityMap = TELEPORTS[i][3]
-		if Core.getMapName(cityMap) == name then return point(cityMap, 0.5, 0.5, "hearth", name) end
+		local tp = TELEPORTS[i]
+		if Core.getMapName(tp[3]) == name then return point(tp[3], tp[4] or 0.5, tp[5] or 0.5, "hearth", name) end
 	end
 	return nil
 end
 
-local function buildPoints(P, T)
+local function buildPoints(P, T, allowCasts)
 	local pts = { P, T }
 	for i = 1, #CONTINENT_MAPS do
 		local nodes = sideNodes(CONTINENT_MAPS[i])
@@ -336,21 +340,23 @@ local function buildPoints(P, T)
 			end
 		end
 	end
-	if itemCount(HEARTHSTONE) > 0 and hearthReady() then
-		local h = hearthPoint()
-		if h then
-			h.cast, h.fixed = CAST_TIME, true
-			pts[#pts + 1] = h
+	if allowCasts ~= false then
+		if itemCount(HEARTHSTONE) > 0 and hearthReady() then
+			local h = hearthPoint()
+			if h then
+				h.cast, h.fixed = CAST_TIME, true
+				pts[#pts + 1] = h
+			end
 		end
-	end
-	if isMage() and itemCount(RUNE) > 0 then
-		for i = 1, #TELEPORTS do
-			local tp = TELEPORTS[i]
-			if tp[2] == mine and knowsSpell(tp[1]) then
-				local p = point(tp[3], 0.5, 0.5, "teleport", Core.getMapName(tp[3]))
-				if p then
-					p.cast, p.fixed = CAST_TIME, true
-					pts[#pts + 1] = p
+		if isMage() and itemCount(RUNE) > 0 then
+			for i = 1, #TELEPORTS do
+				local tp = TELEPORTS[i]
+				if tp[2] == mine and knowsSpell(tp[1]) then
+					local p = point(tp[3], tp[4] or 0.5, tp[5] or 0.5, "teleport", Core.getMapName(tp[3]))
+					if p then
+						p.cast, p.fixed = CAST_TIME, true
+						pts[#pts + 1] = p
+					end
 				end
 			end
 		end
@@ -534,13 +540,16 @@ function Travel.plan(target)
 	local speed = Travel.groundSpeed()
 	local direct, yards = nil, nil
 	if P.c == T.c then
-		yards = walk(P, T)
+		yards = (pMap == target.mapID and UNDERGROUND_CITIES[pMap]) and distance(P, T) or walk(P, T)
 		if yards and yards < MIN_DIRECT then return nil end
 		direct = yards and yards / speed
 	end
 	local zoneID, zoneName = zoneOf(target.mapID, target.nx, target.ny)
-	if zoneID == pMap then zoneName = nil end
-	local legs, total = cheapestWay(buildPoints(P, T), P, T, speed)
+	local sameZone = (zoneID == pMap)
+	if sameZone then zoneName = nil end
+	-- Within the same walkable zone, prefer the direct road on foot over burning a Mage Teleport or Hearthstone
+	local allowCasts = not (sameZone and direct)
+	local legs, total = cheapestWay(buildPoints(P, T, allowCasts), P, T, speed)
 	if not legs or #legs == 0 or (#legs == 1 and legs[1].mode == "walk")
 		or (direct and (total > direct * MIN_RATIO or direct - total < MIN_GAIN)) then
 		-- The plain way is best: it needs no advice, unless the player walks only because a flight master is closed
@@ -564,7 +573,7 @@ local function plainWay(target)
 	local T = P and point(target.mapID, target.nx, target.ny, "target", target.label)
 	if not T or P.c ~= T.c then return nil end
 	local leg = { from = P, to = T, mode = "walk" }
-	if distance(P, T) >= MIN_WALK then
+	if distance(P, T) >= MIN_WALK and not (pMap == target.mapID and UNDERGROUND_CITIES[pMap]) then
 		leg.path = Roads.way(P, T)
 		if not leg.path then return nil end
 	end
@@ -575,6 +584,45 @@ local function sigOf(target)
 	return tostring(target.mapID) .. ":" .. tostring(target.nx) .. ":" .. tostring(target.ny)
 end
 
+-- Collects hidden passes / unmarked tunnels crossed by the walk legs of a planned route (once per plan)
+local function collectPasses(legs)
+	if not legs or not Roads or not Roads.passesOnPath then return nil, nil end
+	local out, seen, ids = nil, nil, nil
+	for i = 1, #legs do
+		local leg = legs[i]
+		if leg.mode == "walk" and leg.path then
+			local found = Roads.passesOnPath(leg.path)
+			leg.passes = found
+			if found then
+				for k = 1, #found do
+					local p = found[k]
+					if not seen or not seen[p.id] then
+						if not out then out, seen, ids = {}, {}, {} end
+						seen[p.id] = true
+						out[#out + 1] = p
+						ids[#ids + 1] = p.id
+					end
+				end
+			end
+		end
+	end
+	return out, ids and table.concat(ids, ",") or nil
+end
+
+function Travel.formatPassLine(passes)
+	if not passes or #passes == 0 then return nil end
+	if #passes == 1 then
+		local p = passes[1]
+		local prefix = p.kind == "tunnel"
+			and L("Tünel: ", "Tunnel: ")
+			or L("Gizli geçit: ", "Hidden pass: ")
+		return prefix .. p.name
+	end
+	local names = {}
+	for i = 1, #passes do names[i] = passes[i].name end
+	return L("Gizli geçitler: ", "Hidden passes: ") .. table.concat(names, ", ")
+end
+
 -- Planning takes several searches of the road network, the first time also reading it: too much for one frame. It is a
 -- job in two parts, each a coroutine that stops at every further piece of heavy work (Roads.pause) and goes on in the
 -- next frame. A plan that needs no more than one piece is ready at once.
@@ -583,15 +631,19 @@ local JOB = {
 	function(j)
 		if not j.advice then
 			j.legs = plainWay(j.target)
-			return
+		else
+			for _, leg in ipairs(j.advice.legs) do
+				if leg.mode == "walk" then leg.path = Roads.way(leg.from, leg.to) end
+			end
+			j.legs = j.advice.legs
 		end
-		for _, leg in ipairs(j.advice.legs) do
-			if leg.mode == "walk" then leg.path = Roads.way(leg.from, leg.to) end
+		j.passes, j.passSig = collectPasses(j.legs)
+		if j.advice and j.passes then
+			j.advice.passes = j.passes
 		end
-		j.legs = j.advice.legs
 	end,
 }
-local job = nil -- the one at work: { target, sig, active, part, co, advice, legs }
+local job = nil -- the one at work: { target, sig, active, part, co, advice, legs, passes, passSig }
 local worked    -- this frame has had its piece of heavy work
 
 local function pause()
@@ -618,10 +670,16 @@ end
 local function takeOver(j)
 	local sig, advice = j.sig, j.advice
 	local changed = (advice and advice.sig) ~= (state.advice and state.advice.sig)
-	state.advice, state.legs = advice, j.legs
+		or j.passSig ~= state.passSig
+	state.advice, state.legs, state.passes, state.passSig = advice, j.legs, j.passes, j.passSig
 	if advice and advice.sig ~= state.printed then
 		state.printed = advice.sig
-		Core.print(advice.route)
+		local line = advice.route
+		local passLine = j.passes and Travel.formatPassLine(j.passes) or nil
+		if passLine then
+			line = line .. " [" .. passLine .. "]"
+		end
+		Core.print(line)
 		local unread = advice.unread
 		if unread and state.hinted ~= sig .. unread.map then -- once for a target and a continent
 			state.hinted = sig .. unread.map
@@ -630,6 +688,17 @@ local function takeOver(j)
 				"%s: I do not know all of your open flight masters yet. Talk to one there once (the nearest: %s), and the way is drawn anew with the open ones."),
 				Core.getMapName(unread.map), unread.node.label))
 		end
+	elseif (not advice) and j.passes and j.passSig ~= state.printedPass then
+		state.printedPass = j.passSig
+		local p = j.passes[1]
+		local line = Travel.formatPassLine(j.passes)
+		if p and #j.passes == 1 then
+			local link = L(p.linkTr, p.linkEn)
+			if link then line = line .. " (" .. link .. ")" end
+			local warn = L(p.warnTr, p.warnEn)
+			if warn then line = line .. " - " .. warn end
+		end
+		if line then Core.print(line) end
 	end
 	if changed and ns.UI and ns.UI.onTravelAdviceChanged then
 		ns.UI.onTravelAdviceChanged()
@@ -660,12 +729,23 @@ function Travel.getAdvice(target)
 	if not ns.db or ns.db.travelAdvice == false or not target then return nil end
 	local sig = sigOf(target)
 	if state.sig ~= sig then
-		state.sig, state.time, state.printed, state.advice, state.legs = sig, 0, nil, nil, nil
+		state.sig, state.time, state.printed, state.printedPass, state.advice, state.legs, state.passes, state.passSig = sig, 0, nil, nil, nil, nil, nil, nil
+		state.planMap, state.planPx, state.planPy, state.planTaxi, state.planSpeed = nil, nil, nil, nil, nil
 		job = nil
 	end
 	local t = now()
 	if job or (state.time > 0 and t - state.time < REFRESH) then return state.advice end
+	local pMap, px, py = Core.getPlayerMapAndPos()
+	local onTaxi = call(UnitOnTaxi, "player") and true or false
+	local spd = Travel.groundSpeed()
+	-- Skip redundant replans while standing still (saves hundreds of table allocations & Dijkstra scans every 3s)
+	if state.time > 0 and (t - state.time < 20)
+		and pMap == state.planMap and onTaxi == state.planTaxi and spd == state.planSpeed
+		and px and state.planPx and math.abs(px - state.planPx) < 0.002 and math.abs(py - state.planPy) < 0.002 then
+		return state.advice
+	end
 	state.time = t
+	state.planMap, state.planPx, state.planPy, state.planTaxi, state.planSpeed = pMap, px, py, onTaxi, spd
 	local j = { target = target, sig = sig, part = 1, active = ns.activeTarget ~= nil and sigOf(ns.activeTarget) == sig }
 	job = j
 	goOn(j)
@@ -679,6 +759,13 @@ function Travel.getLegs(target)
 	if not target or target.isCorpse or not ns.db or ns.db.travelAdvice == false then return nil end
 	Travel.getAdvice(target)
 	return state.legs
+end
+
+-- Hidden passes / unmarked tunnels crossed by the active route, or nil
+function Travel.getRoutePasses(target)
+	if not target or target.isCorpse or not ns.db or ns.db.travelAdvice == false then return nil end
+	if state.sig ~= sigOf(target) then Travel.getAdvice(target) end
+	return state.passes
 end
 
 -- Along the road the player is to walk now: the arrow's angle (as Explore.relativeAngle) to a spot a little ahead on it
@@ -771,10 +858,21 @@ function Travel.headingTo(p, facing)
 	return Explore.worldAngle(north, west, facing), math.floor(math.sqrt(north * north + west * west) + 0.5)
 end
 
+-- Reusable Vector2D for Travel.mapPos (zero per-call table allocations when drawing route icons)
+local mapPosVecFn, mapPosVec = nil, nil
+
 -- Where a world point lies on a map (x, y from 0 to 1 inside it), or nil
 function Travel.mapPos(p, mapID)
 	if not (p and mapID and C_Map and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return nil end
-	local ok, _, pos = pcall(C_Map.GetMapPosFromWorldPos, p.c, CreateVector2D(p.x, p.y), mapID)
+	if mapPosVecFn ~= CreateVector2D or not mapPosVec then
+		mapPosVecFn = CreateVector2D
+		mapPosVec = CreateVector2D(p.x, p.y)
+	elseif mapPosVec.SetXY then
+		mapPosVec:SetXY(p.x, p.y)
+	else
+		mapPosVec.x, mapPosVec.y = p.x, p.y
+	end
+	local ok, _, pos = pcall(C_Map.GetMapPosFromWorldPos, p.c, mapPosVec, mapID)
 	if not ok then return nil end
 	return Core.readXY(pos)
 end

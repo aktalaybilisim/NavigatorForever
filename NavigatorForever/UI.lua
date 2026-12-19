@@ -66,6 +66,7 @@ local Pools = {
 	flights = {},
 	dungeons = {},
 	professions = {},
+	hiddenPasses = {},
 	miniPins = {},
 	miniDots = {},
 	listRows = {},
@@ -925,6 +926,46 @@ function H.applyProfessionBadge(badge, kind)
 	end
 end
 
+function H.populateHiddenPassTooltip(owner, anchor, entry, mapID)
+	local p = entry and entry.pass
+	if not p or not GameTooltip then return end
+	GameTooltip:SetOwner(owner, anchor or "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	GameTooltip:AddLine(T(p.name), 0.36, 0.96, 0.72)
+	local kindTxt = p.kind == "tunnel"
+		and L("Gizli Tünel (Haritada Çizili Değil)", "Hidden Tunnel (Unmarked on Map)")
+		or L("Gizli Geçit (Haritada Çizili Değil)", "Hidden Pass (Unmarked on Map)")
+	GameTooltip:AddLine(T(kindTxt), 0.72, 0.92, 0.86)
+	local linkTxt = L(p.linkTr, p.linkEn)
+	if linkTxt then
+		GameTooltip:AddLine(T(L("Bağlantı: ", "Connects: ") .. linkTxt), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	end
+	local sideTxt = L(entry.sideTr, entry.sideEn)
+	if sideTxt then
+		GameTooltip:AddLine(T(sideTxt), 0.85, 0.94, 0.98)
+	end
+	local descTxt = L(p.descTr, p.descEn)
+	if descTxt then
+		GameTooltip:AddLine(T(descTxt), C_PARCH[1], C_PARCH[2], C_PARCH[3], true)
+	end
+	local warnTxt = L(p.warnTr, p.warnEn)
+	if warnTxt then
+		GameTooltip:AddLine(T(L("Uyarı: ", "Note: ") .. warnTxt), 1.0, 0.78, 0.28, true)
+	end
+	GameTooltip:AddLine(T(L("Konum: ", "Location: ") .. Core.getMapName(mapID) .. " (" .. Explore.formatCoords(entry.nx, entry.ny) .. ")"), 0.80, 0.84, 0.90)
+	local px, py = Core.getPlayerPosOnMap(mapID)
+	if px and py then
+		local ww, wh = Core.getMapWorldSize(mapID)
+		local yd = Explore.estimateYards(px, py, entry.nx, entry.ny, ww, wh)
+		if yd then
+			GameTooltip:AddLine(T(L("Mesafe: ~", "Distance: ~") .. (Explore.formatDistance(yd, ns.isTr()) or (tostring(yd) .. " yd"))), 0.75, 0.94, 0.75)
+		end
+	end
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine(T(L("Sol tık: 3D ok koy / Kaldır", "Left-click: Set / Clear 3D arrow")), 0.65, 0.78, 0.92)
+	GameTooltip:Show()
+end
+
 function H.getVisibleDungeonsForMap(mapID, checkWorldMapPins)
 	local dungeons = ns.DUNGEONS and ns.DUNGEONS[mapID]
 	if not dungeons then return nil end
@@ -1184,6 +1225,62 @@ local function acquireProfessionPin(idx)
 	end)
 
 	Pools.professions[idx] = pin
+	return pin
+end
+
+function H.acquireHiddenPassPin(idx)
+	local pin = Pools.hiddenPasses[idx]
+	if pin then return pin end
+
+	pin = CreateFrame("Button", nil, W.overlay)
+	pin:SetSize(20, 20)
+	pin:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+	local bg = pin:CreateTexture(nil, "BACKGROUND")
+	bg:SetSize(15, 15)
+	bg:SetPoint("TOPLEFT", 2, -3)
+	bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+
+	local icon = pin:CreateTexture(nil, "ARTWORK")
+	icon:SetSize(13, 13)
+	icon:SetPoint("TOPLEFT", 3, -4)
+	icon:SetTexture(ns.HIDDEN_PASS_ICON or "Interface\\Icons\\Ability_Tracking")
+	if icon.SetTexCoord then icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+	if pin.CreateMaskTexture then
+		local mask = pin:CreateMaskTexture()
+		if mask and mask.SetTexture then
+			mask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+			mask:SetAllPoints(icon)
+			if icon.AddMaskTexture then icon:AddMaskTexture(mask) end
+		end
+	end
+	pin._icon = icon
+
+	local border = pin:CreateTexture(nil, "OVERLAY", nil, 1)
+	border:SetSize(35, 35)
+	border:SetPoint("TOPLEFT", 0, 0)
+	border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+	pin._border = border
+
+	pin:SetScript("OnEnter", function(self)
+		H.populateHiddenPassTooltip(self, "ANCHOR_RIGHT", self._passEntry, self._mapID)
+	end)
+	pin:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	pin:SetScript("OnClick", function(self)
+		local entry = self._passEntry
+		if not entry or not entry.pass then return end
+		local same = ns.activeTarget and ns.activeTarget.mapID == self._mapID
+			and not ns.activeTarget.isCorpse
+			and math.abs((ns.activeTarget.nx or -9) - entry.nx) < 0.005
+			and math.abs((ns.activeTarget.ny or -9) - entry.ny) < 0.005
+		if same then
+			Core.clearWaypoint()
+		else
+			Core.setWaypoint(self._mapID, entry.nx, entry.ny, entry.pass.name, nil)
+		end
+	end)
+
+	Pools.hiddenPasses[idx] = pin
 	return pin
 end
 
@@ -1461,6 +1558,7 @@ function H.showSteps(hud, steps)
 end
 
 function UI.onTravelAdviceChanged()
+	S.miniWayLegs = nil
 	if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() and H.schedulePinsRefresh then
 		H.schedulePinsRefresh()
 	end
@@ -1468,6 +1566,7 @@ end
 
 -- The same way, but the player is further along it: only the way on the open map is drawn anew
 function UI.onWayMoved()
+	S.miniWayLegs = nil
 	if not W.routeMap or S.pinsRefreshPending then return end
 	if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() then
 		pcall(H.drawRoute, W.routeMap, W.routeW, W.routeH)
@@ -1483,6 +1582,7 @@ local function refreshCanvasPins()
 	hidePool(Pools.flights)
 	hidePool(Pools.dungeons)
 	hidePool(Pools.professions)
+	hidePool(Pools.hiddenPasses)
 	hideHoverRegion()
 	hideActiveRegion()
 
@@ -1637,6 +1737,36 @@ local function refreshCanvasPins()
 					local tex = (ns.PROF_ICONS and ns.PROF_ICONS[pr[4]]) or "Interface\\Icons\\INV_Misc_Book_09"
 					pin._icon:SetTexture(tex)
 					H.applyProfessionBadge(pin._badge, pr[5])
+					pin:Show()
+				end
+			end
+		end
+	end
+
+	-- 4b. Hidden Passes & Unmarked Tunnels (Bonus layer)
+	if ns.db.showHiddenPasses and ns.HIDDEN_PASSES_BY_MAP then
+		local hpList = ns.HIDDEN_PASSES_BY_MAP[mapID]
+		if hpList then
+			local hpCount = 0
+			for i = 1, #hpList do
+				local entry = hpList[i]
+				local p = entry.pass
+				if p and ((not p.foreverOnly) or ns.isForever) then
+					hpCount = hpCount + 1
+					local pin = H.acquireHiddenPassPin(hpCount)
+					pin._passEntry = entry
+					pin._mapID = mapID
+					pin:SetScale(pScale)
+					pin:SetFrameLevel(baseLvl + 5)
+					pin:ClearAllPoints()
+					pin:SetPoint("CENTER", W.overlay, "TOPLEFT", (entry.nx * cw) / pScale, -(entry.ny * ch) / pScale)
+					if pin._border then
+						if p.warnTr then
+							pin._border:SetVertexColor(1.00, 0.78, 0.25, 0.96)
+						else
+							pin._border:SetVertexColor(0.32, 0.96, 0.70, 0.96)
+						end
+					end
 					pin:Show()
 				end
 			end
@@ -5222,6 +5352,7 @@ local function buildSettingsHolder(parent)
 	addCheck("showMinimapPins",             L("Minimap'te Pinleri Göster (Meslek & Keşif)", "Show Pins on Minimap (Prof & Explore)"))
 	addCheck("showMinimapButton",           L("Minimap Düğmesini Göster", "Show the Minimap Button"))
 	addCheck("showDungeons",                L("Zindan ve Raid Girişleri", "Dungeon & Raid Entrances"))
+	addCheck("showHiddenPasses",            L("Gizli Geçitler & Tüneller (Bonus)", "Hidden Passes & Tunnels (Bonus)"))
 	addCheck("showTrackerHUD",              L("3D Navigasyon Oku (Pusula)", "3D Navigation Arrow HUD"))
 
 	-- 3D Navigation Arrow style picker (8 true-3D sprite-sheet arrows + classic Compass Ring, live-switchable!)
@@ -6340,14 +6471,21 @@ function H.writeCompass(hud, target, advice, pMap, kind, yd, speed)
 		hud._detail:SetTextColor(0.55, 0.85, 1.0)
 		detail = H.travelIconText(advice.iconPt) .. T(advice.text)
 	else
-		hud._detail:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
-		if kind == "here" and not target.isCorpse and target.overlayKey then
-			local analysis = Core.getZoneAnalysis(target.mapID)
-			if analysis and analysis.remaining > 0 then
-				detail = T(string.format(L("%d keşif noktası kaldı", "%d discovery points left"), analysis.remaining))
+		local passes = (kind == "here" or kind == "far") and (not target.isCorpse) and ns.Travel and ns.Travel.getRoutePasses and ns.Travel.getRoutePasses(target) or nil
+		local passLine = passes and ns.Travel.formatPassLine and ns.Travel.formatPassLine(passes) or nil
+		if passLine then
+			hud._detail:SetTextColor(0.38, 0.96, 0.72)
+			detail = (kind == "far" and spot) and T(spot .. " | " .. passLine) or T(passLine)
+		else
+			hud._detail:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
+			if kind == "here" and not target.isCorpse and target.overlayKey then
+				local analysis = Core.getZoneAnalysis(target.mapID)
+				if analysis and analysis.remaining > 0 then
+					detail = T(string.format(L("%d keşif noktası kaldı", "%d discovery points left"), analysis.remaining))
+				end
+			elseif kind == "far" or kind == "corpse" then
+				detail = T(spot)
 			end
-		elseif kind == "far" or kind == "corpse" then
-			detail = T(spot)
 		end
 	end
 	if detail then
@@ -6444,7 +6582,7 @@ local function buildTrackerHUD()
 	end)
 
 	local tick, textAge = 0, 1
-	local textFor, textAdvice, textKind = nil, nil, nil -- what the texts were written for
+	local textFor, textAdvice, textKind, textPasses = nil, nil, nil, nil -- what the texts were written for
 	local lastSpeed = 7.0
 	local lastFacing = 0
 	local function updateCompassTick(self)
@@ -6478,6 +6616,7 @@ local function buildTrackerHUD()
 		end
 
 		local advice = (not target.isCorpse) and ns.Travel and ns.Travel.getAdvice(target) or nil
+		local passes = (not target.isCorpse) and ns.Travel and ns.Travel.getRoutePasses and ns.Travel.getRoutePasses(target) or nil
 		local kind, rel, yd = H.compassHeading(target, advice, pMap, px, py, lastFacing)
 		if kind then
 			H.pointArrow(self, rel, target.isCorpse)
@@ -6485,8 +6624,8 @@ local function buildTrackerHUD()
 			H.pointArrow(self, 0, target.isCorpse, 1.0, 0.82, 0.32)
 		end
 		-- The arrow turns at every tick; the texts keep up with a few times a second, and with every new target or advice
-		if textAge >= 0.2 or textFor ~= target or textAdvice ~= advice or textKind ~= kind then
-			textAge, textFor, textAdvice, textKind = 0, target, advice, kind
+		if textAge >= 0.2 or textFor ~= target or textAdvice ~= advice or textKind ~= kind or textPasses ~= passes then
+			textAge, textFor, textAdvice, textKind, textPasses = 0, target, advice, kind, passes
 			local speed = target.isCorpse and math.max(lastSpeed, 8.75) or lastSpeed
 			H.writeCompass(self, target, advice, pMap, kind, yd, speed)
 		end
@@ -6841,7 +6980,7 @@ end
 
 local function buildFadeWatcher()
 	if W.fadeWatcher or not ns.isClassicEra then return end
-	local f = CreateFrame("Frame")
+	local f = CreateFrame("Frame", nil, WorldMapFrame)
 	local acc = 0
 	f:SetScript("OnUpdate", function(_, elapsed)
 		acc = acc + (elapsed or 0)
@@ -7079,6 +7218,8 @@ function H.acquireMinimapPin(idx)
 			H.populateDiscoveryTooltip(self, "ANCHOR_LEFT", e.data, e.mapID, false)
 		elseif e.kind == "dungeon" then
 			H.populateDungeonTooltip(self, "ANCHOR_LEFT", e.data, e.mapID)
+		elseif e.kind == "hiddenPass" then
+			H.populateHiddenPassTooltip(self, "ANCHOR_LEFT", e.data, e.mapID)
 		elseif e.kind == "flight" then
 			H.populateFlightTooltip(self, "ANCHOR_LEFT", e.data, e.mapID)
 		elseif e.kind == "waypoint" and GameTooltip then
@@ -7127,6 +7268,12 @@ function H.acquireMinimapPin(idx)
 				else
 					Core.setWaypoint(e.mapID, e.data[1], e.data[2], e.data[3], nil)
 				end
+			end
+		elseif e.kind == "hiddenPass" then
+			if sameCoordTarget then
+				Core.clearWaypoint()
+			else
+				Core.setWaypoint(e.mapID, e.nx, e.ny, e.data.pass.name, nil)
 			end
 		elseif e.kind == "flight" then
 			if sameCoordTarget then
@@ -7219,6 +7366,23 @@ function H.rebuildMinimapEntries(mapID)
 		end
 	end
 
+	-- 3b. Hidden Passes & Unmarked Tunnels (Bonus)
+	if ns.db.showHiddenPasses and ns.HIDDEN_PASSES_BY_MAP and ns.HIDDEN_PASSES_BY_MAP[mapID] then
+		local hpList = ns.HIDDEN_PASSES_BY_MAP[mapID]
+		for i = 1, #hpList do
+			local entry = hpList[i]
+			if entry.pass and ((not entry.pass.foreverOnly) or ns.isForever) then
+				entries[#entries + 1] = {
+					kind = "hiddenPass",
+					mapID = mapID,
+					nx = entry.nx,
+					ny = entry.ny,
+					data = entry,
+				}
+			end
+		end
+	end
+
 	-- 4. Flight Masters (Classic Era)
 	if ns.isClassicEra and ns.db.showFlights then
 		local flights = Explore.getFlightsForMap(mapID, false)
@@ -7257,14 +7421,26 @@ end
 function H.styleMinimapPin(pin, e, baseLvl)
 	pin._entry = e
 	pin._glow:Hide()
-	if e.kind == "profession" then
-		local pr = e.data
+	if e.kind == "profession" or e.kind == "hiddenPass" then
 		pin._plain:Hide()
 		pin._bg:Show()
-		pin._profIcon:SetTexture((ns.PROF_ICONS and ns.PROF_ICONS[pr[4]]) or "Interface\\Icons\\INV_Misc_Book_09")
 		pin._profIcon:Show()
 		pin._border:Show()
-		H.applyProfessionBadge(pin._badge, pr[5])
+		if e.kind == "profession" then
+			local pr = e.data
+			pin._profIcon:SetTexture((ns.PROF_ICONS and ns.PROF_ICONS[pr[4]]) or "Interface\\Icons\\INV_Misc_Book_09")
+			pin._border:SetVertexColor(1, 1, 1, 1)
+			H.applyProfessionBadge(pin._badge, pr[5])
+		else
+			local p = e.data.pass
+			pin._profIcon:SetTexture(ns.HIDDEN_PASS_ICON or "Interface\\Icons\\Ability_Tracking")
+			if p and p.warnTr then
+				pin._border:SetVertexColor(1.00, 0.78, 0.25, 0.96)
+			else
+				pin._border:SetVertexColor(0.32, 0.96, 0.70, 0.96)
+			end
+			pin._badge:Hide()
+		end
 		local isActive = ns.activeTarget and ns.activeTarget.mapID == e.mapID
 			and math.abs((ns.activeTarget.nx or -9) - e.nx) < 0.005
 			and math.abs((ns.activeTarget.ny or -9) - e.ny) < 0.005
@@ -7394,6 +7570,7 @@ end
 -- The way on foot on the minimap: the world map's gold dots, smaller. They are counted from the end of the way, so they
 -- stand still on the ground and the player walks along them; those already passed are gone.
 local MINI_DOT_SIZE, MINI_DOT_GAP, MINI_DOT_FREE = 7, 12, 10 -- pixels; free: around the player's arrow in the middle
+local MINI_STRAIGHT_PTS = { { x = 0, y = 0, rest = 0 }, { x = 0, y = 0, rest = 0 } }
 
 -- pts: the way, each point with .rest, the yards left from there; left: the yards the player still has on it
 function H.dotMinimapWay(n, pts, left, view, x, y)
@@ -7432,25 +7609,45 @@ function H.hideMinimapDots(from)
 	S.miniDotsShown = from - 1
 end
 
-function H.updateMinimapWay()
+function H.updateMinimapWay(pMap, px, py, view)
 	if not W.miniOverlay or not Minimap or (Minimap.IsShown and not Minimap:IsShown()) then return end
 	local legs = ns.Travel and ns.Travel.getLegs(ns.activeTarget)
 	if not legs then
+		S.miniWayLegs = nil
 		H.hideMinimapDots(1)
 		return
 	end
+	if not pMap then pMap, px, py = Core.getPlayerMapAndPos() end
+	if not view then view = H.readMinimapView() end
+	if not view or not pMap or not px then
+		S.miniWayLegs = nil
+		H.hideMinimapDots(1)
+		return
+	end
+	-- Short-circuit when standing still & minimap view/route unchanged (0 world-pos calls, 0 layout churn)
+	if S.miniWayLegs == legs and S.miniWayMap == pMap and S.miniWayPx == px and S.miniWayPy == py
+		and S.miniWayCos == view.cosF and S.miniWaySin == view.sinF
+		and S.miniWayRad == view.radius and S.miniWaySq == view.square then
+		return
+	end
+	local c, x, y = Core.getWorldPos(pMap, px, py)
+	if not c then
+		S.miniWayLegs = nil
+		H.hideMinimapDots(1)
+		return
+	end
+	S.miniWayLegs, S.miniWayMap, S.miniWayPx, S.miniWayPy = legs, pMap, px, py
+	S.miniWayCos, S.miniWaySin, S.miniWayRad, S.miniWaySq = view.cosF, view.sinF, view.radius, view.square
 	local n = 0
-	local pMap, px, py = Core.getPlayerMapAndPos()
-	local c, x, y
-	if pMap and px then c, x, y = Core.getWorldPos(pMap, px, py) end
-	local view = c and H.readMinimapView()
-	for i = 1, view and #legs or 0 do
+	for i = 1, #legs do
 		local leg = legs[i]
 		if leg.mode == "walk" and leg.to.c == c then
 			local pts, left = leg.path, math.huge
-			if not pts then -- the target is near: straight to it
+			if not pts then -- the target is near: straight to it (reuses scratch points table)
 				left = math.sqrt((leg.to.x - x) ^ 2 + (leg.to.y - y) ^ 2)
-				pts = { { x = x, y = y, rest = left }, { x = leg.to.x, y = leg.to.y, rest = 0 } }
+				MINI_STRAIGHT_PTS[1].x, MINI_STRAIGHT_PTS[1].y, MINI_STRAIGHT_PTS[1].rest = x, y, left
+				MINI_STRAIGHT_PTS[2].x, MINI_STRAIGHT_PTS[2].y, MINI_STRAIGHT_PTS[2].rest = leg.to.x, leg.to.y, 0
+				pts = MINI_STRAIGHT_PTS
 			elseif i == 1 then
 				local _, _, yards, off = ns.Roads.follow(pts, x, y, 0)
 				left = yards - off
@@ -7507,9 +7704,21 @@ function H.updateMinimapPins(forceRebuild)
 	end
 
 	local view = H.readMinimapView()
-	if not view then return end
+	if not view then return pMap, px, py, nil end
 
 	local icon = H.getDiscoveryIcon()
+	if not forceRebuild and not S.miniDirty and S.miniPinRendered
+		and S.miniLastMap == pMap and S.miniLastPx == px and S.miniLastPy == py
+		and S.miniLastCos == view.cosF and S.miniLastSin == view.sinF
+		and S.miniLastRad == view.radius and S.miniLastSq == view.square
+		and S.miniLastTarget == ns.activeTarget and S.miniLastIcon == icon
+		and S.miniLastLvl == view.level then
+		return pMap, px, py, view
+	end
+	S.miniPinRendered = true
+	S.miniLastMap, S.miniLastPx, S.miniLastPy = pMap, px, py
+	S.miniLastCos, S.miniLastSin, S.miniLastRad, S.miniLastSq = view.cosF, view.sinF, view.radius, view.square
+	S.miniLastTarget, S.miniLastIcon, S.miniLastLvl = ns.activeTarget, icon, view.level
 	local shownCount = 0
 	for i = 1, #entries do
 		local e = entries[i]
@@ -7537,6 +7746,7 @@ function H.updateMinimapPins(forceRebuild)
 	for i = shownCount + 1, #Pools.miniPins do
 		if Pools.miniPins[i] then Pools.miniPins[i]:Hide() end
 	end
+	return pMap, px, py, view
 end
 
 function H.buildMinimapPins()
@@ -7553,8 +7763,12 @@ function H.buildMinimapPins()
 		acc = acc + (elapsed or 0)
 		if acc < 0.05 then return end
 		acc = 0
-		pcall(H.updateMinimapPins, false)
-		pcall(H.updateMinimapWay)
+		local okP, pMap, px, py, view = pcall(H.updateMinimapPins, false)
+		if okP then
+			pcall(H.updateMinimapWay, pMap, px, py, view)
+		else
+			pcall(H.updateMinimapWay)
+		end
 	end)
 
 	W.miniOverlay = overlay
@@ -8063,6 +8277,8 @@ function UI.refreshAll()
 		W.miniBtn:SetShown(ns.db.showMinimapButton ~= false)
 	end
 	S.miniDirty = true
+	S.miniPinRendered = false
+	S.miniWayLegs = nil
 	local wmOpen = WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()
 	if wmOpen then
 		positionMapButton()

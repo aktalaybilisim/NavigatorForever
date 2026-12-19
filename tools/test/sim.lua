@@ -4047,6 +4047,14 @@ end)()
 	class = "MAGE"
 	a = plan(1444, 0.5, 0.5)
 	expect(hasTeleport(a), "A Mage with a rune is told to teleport")
+	-- Same walkable zone: never advise Teleport or Hearthstone just to loop back via flight
+	local savedPMap, savedPX, savedPY = playerMapID, playerX, playerY
+	playerMapID, playerX, playerY = 1444, 0.0, 0.0 -- far corner of the same zone (>2000 yd from 0.5, 0.5)
+	stones, bind = 1, "Camp Mojache"
+	local sameZoneAdv = plan(1444, 0.5, 0.5)
+	expect(sameZoneAdv == nil, "Same walkable zone never advises Mage Teleport or Hearthstone (walks directly on map)")
+	stones, bind = 0, nil
+	playerMapID, playerX, playerY = savedPMap, savedPX, savedPY
 	runes = 0
 	expect(not hasTeleport(plan(1444, 0.5, 0.5)), "A Mage without a rune is not told to teleport")
 	C_Map.GetWorldPosFromMapPos = oldMapPos
@@ -5271,6 +5279,241 @@ end)();
 		s.Core.clearWaypoint(true)
 	end
 	GetBuildInfo, playerMapID, playerX, playerY, exploredState[1412] = old.build, old.map, old.x, old.y, old.explored
+end)();
+
+-- Hidden Passes & Unmarked Tunnels (Plaguemist Ravine routing fix + World Map/Minimap bonus pins + route pass badge)
+(function()
+	local old = { build = GetBuildInfo, map = playerMapID, x = playerX, y = playerY }
+	for _, build in ipairs({ { "1.60.1", 16001, false }, { "1.15.9", 11509, true } }) do
+		local label, isEra = build[3] and "Classic Era" or "WoW Forever", build[3]
+		GetBuildInfo = function() return build[1], "1", "", build[2] end
+		local s = newSession({ lang = "tr", showHiddenPasses = true, showMinimapPins = true })
+
+		-- 1. Plaguemist Ravine runtime graph patch cuts Hinterlands <-> WPL from ~4340 yd to ~1050 yd in both directions!
+		local south = { c = 0, x = 350, y = -2650 } -- Hinterlands north of Quel'Danil
+		local north = { c = 0, x = 1050, y = -2520 } -- WPL south shore of Darrowmere Lake
+		local ydSN = s.Roads.yards(south, north)
+		local ydNS = s.Roads.yards(north, south)
+		expect(ydSN and ydSN < 1800 and ydNS and ydNS < 1800,
+			label .. ": Plaguemist Ravine routes Hinterlands <-> WPL directly (" .. tostring(ydSN) .. " / " .. tostring(ydNS) .. " yd, not ~4340 yd detour)")
+
+		local waySN = s.Roads.way(south, north)
+		local wayNS = s.Roads.way(north, south)
+		expect(waySN and #waySN >= 3 and wayNS and #wayNS >= 3,
+			label .. ": Plaguemist Ravine builds full polyline in both directions")
+		local passSN = s.Roads.passesOnPath(waySN)
+		local passNS = s.Roads.passesOnPath(wayNS)
+		expect(passSN and passSN[1] and passSN[1].id == "plaguemist_ravine"
+			and passNS and passNS[1] and passNS[1].id == "plaguemist_ravine",
+			label .. ": Roads.passesOnPath detects Plaguemist Ravine in both directions")
+
+		-- 2. Existing unmarked tunnels are also detected on walked routes (Terrorweb Tunnel & The Talondeep Path)
+		local twWay = s.Roads.way({ c = 0, x = 2620, y = -2380 }, { c = 0, x = 3100, y = -2900 })
+		local twPasses = s.Roads.passesOnPath(twWay)
+		expect(twPasses and twPasses[1] and twPasses[1].id == "terrorweb_tunnel",
+			label .. ": Roads.passesOnPath detects Terrorweb Tunnel on EPL walk")
+
+		local tdWay = s.Roads.way({ c = 1, x = 2020, y = -770 }, { c = 1, x = 1420, y = -500 })
+		local tdPasses = s.Roads.passesOnPath(tdWay)
+		expect(tdPasses and tdPasses[1] and tdPasses[1].id == "talondeep_path",
+			label .. ": Roads.passesOnPath detects The Talondeep Path on Ashenvale -> Stonetalon walk")
+
+		-- 3. World Map pins render cleanly on The Hinterlands (1425), with tooltips & click-to-navigate toggle
+		WorldMapFrame:Show()
+		WorldMapFrame:SetMapID(1425)
+		runTimers()
+		local function visibleHiddenPins()
+			local out = {}
+			local ov = NavigatorForeverCanvasOverlay
+			for _, f in ipairs((ov and ov._children) or {}) do
+				if f._passEntry and f:IsShown() then out[#out + 1] = f end
+			end
+			return out
+		end
+		local hPins = visibleHiddenPins()
+		expect(#hPins == 2, label .. ": The Hinterlands shows 2 hidden pass pins (Plaguemist Ravine + Hillsbrad pass), got=" .. #hPins)
+		local plaguePin = nil
+		for _, p in ipairs(hPins) do
+			if p._passEntry.pass.id == "plaguemist_ravine" then plaguePin = p end
+		end
+		expect(plaguePin ~= nil, label .. ": Plaguemist Ravine pin present on The Hinterlands")
+		local function captureTooltip(pin)
+			local lines = {}
+			GameTooltip.AddLine = function(_, line) lines[#lines + 1] = tostring(line) end
+			GameTooltip.ClearLines = function() lines = {} end
+			pin._OnEnter(pin)
+			pin._OnLeave(pin)
+			GameTooltip.AddLine, GameTooltip.ClearLines = nil, nil
+			return table.concat(lines, "\n")
+		end
+		local tipText = captureTooltip(plaguePin)
+		expect(tipText:find("Plaguemist Ravine", 1, true) ~= nil and tipText:find("Western Plaguelands", 1, true) ~= nil,
+			label .. ": Plaguemist Ravine tooltip shows name and zone connection")
+
+		plaguePin._OnClick(plaguePin, "LeftButton")
+		expect(s.activeTarget and s.activeTarget.label == "Plaguemist Ravine" and s.activeTarget.mapID == 1425,
+			label .. ": Left-clicking Plaguemist Ravine pin sets 3D arrow to entrance")
+		plaguePin._OnClick(plaguePin, "LeftButton")
+		expect(s.activeTarget == nil, label .. ": Left-clicking active hidden pass pin again clears 3D arrow")
+
+		-- 4. Gated pass warning (Stonewrought Pass on Loch Modan 1432) & Forever-only filtering on Winterspring (1452)
+		WorldMapFrame:SetMapID(1432)
+		runTimers()
+		local lmPins = visibleHiddenPins()
+		expect(#lmPins == 1 and lmPins[1]._passEntry.pass.id == "stonewrought_pass",
+			label .. ": Loch Modan shows Stonewrought Pass pin")
+		local swTip = captureTooltip(lmPins[1])
+		expect(swTip:find("Key to Searing Gorge", 1, true) ~= nil,
+			label .. ": Stonewrought Pass tooltip displays Key to Searing Gorge warning")
+
+		WorldMapFrame:SetMapID(1452)
+		runTimers()
+		local wsPins = visibleHiddenPins()
+		local expectedWs = isEra and 1 or 2 -- Timbermaw only on Era; Timbermaw + Darkwhisper Gorge->Hyjal on Forever
+		expect(#wsPins == expectedWs,
+			label .. ": Winterspring shows " .. expectedWs .. " hidden pass pin(s) (got=" .. #wsPins .. ")")
+
+		-- 5. Toggle off/on hides World Map & Minimap hidden pass pins and reuses pooled frames (zero GC frame leak)
+		playerMapID, playerX, playerY = 1425, 0.243, 0.369
+		WorldMapFrame:SetMapID(1425)
+		s.UI.refreshAll()
+		runTimers()
+		local function visibleMiniHidden()
+			local n = 0
+			local mov = NavigatorForeverMinimapOverlay
+			for _, f in ipairs((mov and mov._children) or {}) do
+				if f._entry and f._entry.kind == "hiddenPass" and f:IsShown() then n = n + 1 end
+			end
+			return n
+		end
+		expect(visibleMiniHidden() >= 1, label .. ": Minimap displays nearby Plaguemist Ravine pin")
+		local framesBefore = #frames
+		s.db.showHiddenPasses = false
+		s.UI.refreshAll()
+		runTimers()
+		expect(#visibleHiddenPins() == 0 and visibleMiniHidden() == 0,
+			label .. ": Disabling showHiddenPasses hides both World Map and Minimap hidden pass pins")
+		s.db.showHiddenPasses = true
+		s.UI.refreshAll()
+		runTimers()
+		expect(#visibleHiddenPins() == 2 and #frames == framesBefore,
+			label .. ": Re-enabling showHiddenPasses restores pins reusing pooled frames (zero new frames)")
+
+		-- 6. Travel.formatPassLine localized output
+		expect(s.Travel.formatPassLine(passSN) == "Gizli geçit: Plaguemist Ravine",
+			label .. ": Travel.formatPassLine formats Turkish hidden pass badge")
+		expect(s.Travel.formatPassLine(twPasses) == "Tünel: Terrorweb Tunnel",
+			label .. ": Travel.formatPassLine formats Turkish tunnel badge")
+
+		-- 7. Zero-GC & Memory optimizations: unused overlay table released at login, Vector2D reused across calls
+		if isEra then
+			expect(s.MAP_OVERLAYS_FOREVER == nil and s.MAP_OVERLAYS_CLASSIC ~= nil,
+				label .. ": Unused Forever overlay table is released at login on Classic Era")
+		else
+			expect(s.MAP_OVERLAYS_CLASSIC == nil and s.MAP_OVERLAYS_FOREVER ~= nil,
+				label .. ": Unused Classic overlay table is released at login on WoW Forever")
+		end
+		local origVec = CreateVector2D
+		local vecCalls = 0
+		CreateVector2D = function(x, y) vecCalls = vecCalls + 1; return origVec(x, y) end
+		for i = 1, 20 do s.Core.getWorldPos(1425, 0.2 + i * 0.01, 0.4) end
+		CreateVector2D = origVec
+		expect(vecCalls <= 1, label .. ": Core.getWorldPos reuses a single Vector2D across 20 calls (allocs=" .. vecCalls .. ")")
+
+		WorldMapFrame:Hide()
+	end
+	GetBuildInfo, playerMapID, playerX, playerY = old.build, old.map, old.x, old.y
+end)();
+
+-- Major Capital Cities routing audit (all 6 capitals on both WoW Forever & Classic Era):
+-- Undercity underground gate + Sewers safeguard, Thunder Bluff 3 mesa bridges, Stormwind Harbor ramp (Forever),
+-- Orgrimmar The Drag, Darnassus Bank bridges, and Ironforge full coverage.
+(function()
+	local old = {
+		build = GetBuildInfo, world = C_Map.GetWorldPosFromMapPos, mapPos = C_Map.GetMapPosFromWorldPos,
+		vector = CreateVector2D, taxi = C_TaxiMap, map = playerMapID, x = playerX, y = playerY,
+	}
+	CreateVector2D = function(x, y) return { x = x, y = y } end
+	local cityMaps = {
+		[1458] = { 0, 1877.9, 873.2, 1237.8, -86.2 }, -- Undercity
+	}
+	C_Map.GetWorldPosFromMapPos = function(mapID, pos)
+		local m = cityMaps[mapID]
+		if not m then return old.world(mapID, pos) end
+		return m[1], CreateVector2D(m[2] - pos.y * (m[2] - m[4]), m[3] - pos.x * (m[3] - m[5]))
+	end
+	C_Map.GetMapPosFromWorldPos = function(c, pos, mapID)
+		local m = cityMaps[mapID]
+		if not m or m[1] ~= c then return old.mapPos(c, pos, mapID) end
+		return mapID, CreateVector2D((m[3] - pos.y) / (m[3] - m[5]), (m[2] - pos.x) / (m[2] - m[4]))
+	end
+	C_TaxiMap = nil
+
+	for _, build in ipairs({ { "1.60.1", 16001, false }, { "1.15.9", 11509, true } }) do
+		local label, isEra = build[3] and "Classic Era" or "WoW Forever", build[3]
+		GetBuildInfo = function() return build[1], "1", "", build[2] end
+		local s = newSession({ lang = "tr" })
+		local R, T = s.Roads, s.Travel
+
+		-- 1. Undercity: underground quarters route directly inside the city (no surface wall loop) and exit via Main Gate
+		local ucShot = R.way({ c = 0, x = 1589, y = 373 }, { c = 0, x = 1432, y = 404 })
+		expect(ucShot and #ucShot == 2 and ucShot[1].rest < 170,
+			label .. ": Undercity War Quarter -> Apothecarium stays straight inside city (" .. tostring(ucShot and math.floor(ucShot[1].rest)) .. " yd, not 828 yd)")
+		local ucTrade = R.way({ c = 0, x = 1564, y = 269 }, { c = 0, x = 1432, y = 404 })
+		expect(ucTrade and #ucTrade == 2 and ucTrade[1].rest < 200,
+			label .. ": Undercity Trade Quarter -> Apothecarium stays straight inside city (" .. tostring(ucTrade and math.floor(ucTrade[1].rest)) .. " yd, not 1088 yd)")
+		local ucBrill = R.way({ c = 0, x = 1564, y = 269 }, { c = 0, x = 2271, y = 277 })
+		expect(ucBrill and #ucBrill >= 3 and ucBrill[1].rest < 900,
+			label .. ": Undercity Trade Quarter -> Brill exits cleanly via Ruins Main Gate (" .. tostring(ucBrill and math.floor(ucBrill[1].rest)) .. " yd)")
+		-- Undercity Sewers same-city safeguard in Travel.lua (Sewers overlap the Tirisfal surface highway)
+		playerMapID, playerX, playerY = 1458, 0.24, 0.45
+		local sewLegs = T.getLegs({ mapID = 1458, nx = 0.489, ny = 0.696, label = "Apothecarium" })
+		expect(sewLegs and #sewLegs == 1 and sewLegs[1].path == nil,
+			label .. ": Undercity Sewers -> Apothecarium on map 1458 stays direct without jumping onto the surface road")
+
+		-- 2. Thunder Bluff: all 3 outer mesas route across their suspension bridges (never down the Mulgore lifts)
+		local tbHunter = R.way({ c = 1, x = -1254, y = 37 }, { c = 1, x = -1421, y = -89 })
+		expect(tbHunter and tbHunter[1].rest < 320,
+			label .. ": Thunder Bluff Lower Rise -> Hunter Rise crosses Hunter Rise bridge (" .. tostring(tbHunter and math.floor(tbHunter[1].rest)) .. " yd, not 598 yd)")
+		local tbHighHunter = R.way({ c = 1, x = -1212, y = -110 }, { c = 1, x = -1421, y = -89 })
+		expect(tbHighHunter and tbHighHunter[1].rest < 280,
+			label .. ": Thunder Bluff High Rise -> Hunter Rise crosses Hunter Rise bridge (" .. tostring(tbHighHunter and math.floor(tbHighHunter[1].rest)) .. " yd, not 753 yd)")
+		local tbElder = R.way({ c = 1, x = -1212, y = -110 }, { c = 1, x = -1052, y = -235 })
+		expect(tbElder and tbElder[1].rest < 300,
+			label .. ": Thunder Bluff High Rise -> Elder Rise crosses Elder Rise bridge (" .. tostring(tbElder and math.floor(tbElder[1].rest)) .. " yd, not 456 yd)")
+		local tbSpirit = R.way({ c = 1, x = -1198, y = 26 }, { c = 1, x = -1003, y = 266 })
+		expect(tbSpirit and tbSpirit[1].rest < 410,
+			label .. ": Thunder Bluff Central Spire -> Spirit Rise crosses Spirit Rise bridge (" .. tostring(tbSpirit and math.floor(tbSpirit[1].rest)) .. " yd, not 559 yd)")
+
+		-- 3. Stormwind City: Trade District -> Cathedral / Harbor (Forever ramp avoids 3.6-4.1 km Elwynn detour)
+		local swHarborT = R.way({ c = 0, x = -8830, y = 733 }, { c = 0, x = -8394, y = 1073 })
+		local swHarborS = R.way({ c = 0, x = -8830, y = 733 }, { c = 0, x = -8540, y = 1115 })
+		expect(swHarborT and swHarborT[1].rest < 850 and swHarborS and swHarborS[1].rest < 950,
+			label .. ": Stormwind Trade Bank -> Harbor routes via Cathedral ramp (" .. tostring(swHarborT and math.floor(swHarborT[1].rest)) .. " / " .. tostring(swHarborS and math.floor(swHarborS[1].rest)) .. " yd)")
+
+		-- 4. Orgrimmar: Valley of Strength & The Drag -> Valley of Honor route up The Drag (not west via Valley of Wisdom)
+		local orgHonor = R.way({ c = 1, x = 1628, y = -4382 }, { c = 1, x = 1993, y = -4719 })
+		local orgDragBS = R.way({ c = 1, x = 1787, y = -4466 }, { c = 1, x = 2048, y = -4800 })
+		expect(orgHonor and orgHonor[1].rest < 620 and orgDragBS and orgDragBS[1].rest < 500,
+			label .. ": Orgrimmar routes through The Drag to Valley of Honor (" .. tostring(orgHonor and math.floor(orgHonor[1].rest)) .. " / " .. tostring(orgDragBS and math.floor(orgDragBS[1].rest)) .. " yd)")
+
+		-- 5. Darnassus: Bank island crosses East & West bridges over dry links
+		local darEast = R.way({ c = 1, x = 9935, y = 2515 }, { c = 1, x = 9949, y = 2303 })
+		local darPort = R.way({ c = 1, x = 9935, y = 2515 }, { c = 1, x = 8799, y = 960 })
+		expect(darEast and darEast[1].rest < 260 and darPort and darPort[1].rest < 2300,
+			label .. ": Darnassus Bank crosses dry bridges to Warrior's Terrace & Rut'theran portal (" .. tostring(darEast and math.floor(darEast[1].rest)) .. " / " .. tostring(darPort and math.floor(darPort[1].rest)) .. " yd)")
+
+		-- 6. Ironforge: extreme inner wards stay direct inside the mountain and exit via Main Gate
+		local ifInner = R.way({ c = 0, x = -4633, y = -872 }, { c = 0, x = -4643, y = -1330 })
+		local ifOut = R.way({ c = 0, x = -4991, y = -1227 }, { c = 0, x = -5580, y = -490 })
+		expect(ifInner and #ifInner == 2 and ifOut and ifOut[1].rest < 1300,
+			label .. ": Ironforge extreme wards stay direct inside city and exit cleanly to Kharanos (" .. tostring(ifOut and math.floor(ifOut[1].rest)) .. " yd)")
+		expect(R.yards({ c = 0, x = 2271, y = 277 }, { c = 0, x = 1507, y = 576 }) < 1100,
+			label .. ": Tirisfal Glades surface highway west of Ruins of Lordaeron stays unobstructed")
+	end
+
+	GetBuildInfo, C_Map.GetWorldPosFromMapPos, C_Map.GetMapPosFromWorldPos = old.build, old.world, old.mapPos
+	CreateVector2D, C_TaxiMap, playerMapID, playerX, playerY = old.vector, old.taxi, old.map, old.x, old.y
 end)()
 
 print("SIM DONE")
