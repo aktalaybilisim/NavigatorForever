@@ -287,8 +287,8 @@ Okumak için göreve tıklayın. Sağ tıklayın, ok orayı göstersin.
   alanlarında ve teslim yerlerinde de çalışır.
 - **Haritanın altındaki çubuk** bölgenin seviyesini, gereken balıkçılık becerisini, görevlerin ve yerlerin ne kadarını
   bitirdiğinizi gösterir. Boyutunu Ayarlar'dan değiştirebilirsiniz.
-- **Yeşil oklar bölgeden çıkış yollarıdır:** yandaki bölgeye giden her yol, kapı, köprü ve asansör; 54 geçiş, Classic Era'da
-  47. Üstüne gelin, nereye gittiği ve oranın seviyeleri yazsın. Tıklayın, ok sizi oraya götürsün. Sağ tık yandaki bölgenin
+- **Yeşil oklar bölgeden çıkış yollarıdır:** yandaki bölgeye giden her yol, kapı, köprü ve asansör; 54 geçiş, Classic
+  Era'da 47. Üstüne gelin, nereye gittiği ve oranın seviyeleri yazsın. Tıklayın, ok sizi oraya götürsün. Sağ tık yandaki bölgenin
   haritasını açar.
 - **Minimap'te de aynı pinler vardır,** yuvarlak ya da kare. Birine tıklayın, oraya gidin.
 
