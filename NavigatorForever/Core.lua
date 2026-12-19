@@ -4843,12 +4843,6 @@ function Core.openDungeonJournal(name)
 			Core.print(L("Dungeon Journal açılamadı: ", "Could not open Dungeon Journal: ") .. tostring(err))
 		end
 	end
-	-- Release the unused client's static overlay table after login to keep live Lua memory lean
-	if ns.isForever then
-		ns.MAP_OVERLAYS_CLASSIC = nil
-	else
-		ns.MAP_OVERLAYS_FOREVER = nil
-	end
 	if C_Timer and C_Timer.After then C_Timer.After(0, run) else run() end
 	return true
 end

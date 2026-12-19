@@ -45,6 +45,14 @@ your own.
 **Your minimap shows the same dots around you.** They stand still on the ground while you walk along them, and those behind
 you go out. So you can follow the road without opening your map.
 
+![Through the city, over the bridge](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/19_cities.jpg)
+
+- **In the six capitals it knows the streets.** The way goes over the bridges, up the ramps and through the tunnels of
+  Orgrimmar, Thunder Bluff, Undercity, Stormwind, Ironforge and Darnassus. From outside, it leads in through the gate.
+- **It knows passes your map does not draw:** 14 of them, 12 on Classic Era. Each has a pin that says what it
+  links, on the zone's map and on the continent's.
+- **Right-click your minimap,** and the arrow points at that spot. On a Questie icon, it points at that quest.
+
 ## Every quest you have not done here
 
 ![Every quest you have not done here](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/02_quests.jpg)
@@ -69,8 +77,14 @@ Click a quest to read about it. Right-click it, and the arrow points there.
 - **The map itself is a menu.** Right-click a quest marker on it, and the arrow points there. Shift + click works on quest
   areas and turn-ins too.
 - **The bar below the map** shows the zone's level, the fishing skill it needs, and how much of its quests and places you
-  have done. Drag it where you like.
+  have done. You can make it larger or smaller in Settings.
 - **The Minimap has the same pins,** round or square. Click one to go there.
+
+![Where does this road lead?](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/21_entrances.jpg)
+
+**Green arrows show the ways out of the zone:** every road, gate, bridge and lift into the next one, 54 of them, 47 on
+Classic Era. Point at one to see where it leads and which levels wait there. Click it, and the arrow takes you there.
+Right-click opens the next zone's map.
 
 ## Know a quest before you take it
 
@@ -115,6 +129,11 @@ in, and they are listed there, with the zone they came from. So you finish them 
 
 The World Map shows the same way as a row of dots: gold on foot, blue in flight, green by zeppelin or boat. If you would
 rather find your own way, turn off **Directions** in Settings.
+
+![Know how long the flight takes](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/20_flights.jpg)
+
+**The flight map tells you the time.** Point at a place you can fly to: the estimated time stands under the price, with the
+stops on the way. Once you have flown there, it shows the time your own flight took.
 
 ![From Zephras Isle to anywhere](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/14_island.jpg)
 
@@ -242,6 +261,11 @@ Forever'da ve Classic Era'da iki kıta, bir de Zephras Isle.
   pininiz.
 - **Minimap'iniz aynı noktaları çevrenizde gösterir.** Siz yürürken yerde sabit dururlar, arkanızda kalanlar söner. Böylece
   haritayı açmadan yolu izlersiniz.
+- **Altı başkentte sokakları bilir.** Yol; Orgrimmar, Thunder Bluff, Undercity, Stormwind, Ironforge ve Darnassus'un
+  köprülerinden, rampalarından ve tünellerinden geçer. Dışarıdan gelirken kapıdan girer.
+- **Haritanızın çizmediği geçitleri bilir:** 14 geçit, Classic Era'da 12. Her birinin, nereyi nereye bağladığını söyleyen bir
+  pini vardır; bölge haritasında da kıta haritasında da.
+- **Minimap'inize sağ tıklayın,** ok o noktayı göstersin. Questie ikonunda o görevi gösterir.
 
 ### Burada yapmadığınız her görev
 
@@ -262,7 +286,10 @@ Okumak için göreve tıklayın. Sağ tıklayın, ok orayı göstersin.
 - **Haritanın kendisi de menüdür.** Üstündeki bir görev işaretine sağ tıklayın, ok orayı göstersin. Shift + tık görev
   alanlarında ve teslim yerlerinde de çalışır.
 - **Haritanın altındaki çubuk** bölgenin seviyesini, gereken balıkçılık becerisini, görevlerin ve yerlerin ne kadarını
-  bitirdiğinizi gösterir. İstediğiniz yere sürükleyin.
+  bitirdiğinizi gösterir. Boyutunu Ayarlar'dan değiştirebilirsiniz.
+- **Yeşil oklar bölgeden çıkış yollarıdır:** yandaki bölgeye giden her yol, kapı, köprü ve asansör; 54 geçiş, Classic Era'da
+  47. Üstüne gelin, nereye gittiği ve oranın seviyeleri yazsın. Tıklayın, ok sizi oraya götürsün. Sağ tık yandaki bölgenin
+  haritasını açar.
 - **Minimap'te de aynı pinler vardır,** yuvarlak ya da kare. Birine tıklayın, oraya gidin.
 
 ### Görevi almadan tanıyın
@@ -292,6 +319,8 @@ bölgenin haritasını açın, geldikleri bölgenin adıyla orada listelenirler.
 - **Yalnız açık kuşçularınızla uçurur:** her kıtada bir kuşçuyla bir kez konuşun, bu karakterin hangilerini açtığını öğrenir.
   Hedefin yakınındaki kuşçu daha kapalıysa sizi bölgeye gönderir: `Bölgeye git: Felwood`.
 - **Dünya Haritası aynı yolu noktalarla çizer:** yaya altın, uçuşta mavi, zeplin ya da gemide yeşil.
+- **Uçuş haritası süreyi söyler:** gidebileceğiniz bir yerin üstüne gelin, ücretin altında tahmini süre ve aktarma sayısı
+  yazar. Oraya bir kez uçtuktan sonra kendi uçuşunuzun süresini gösterir.
 - **Zephras Isle'dayken** ok sizi tarafınızın hava gemisine götürür: Alliance için Dalaran'a, Horde için Thunder Bluff'a.
   Adaya giden yol da aynı gemilerden geçer.
 

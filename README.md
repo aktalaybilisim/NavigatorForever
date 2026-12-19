@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Version 0.5.2 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
+Version 0.6.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
 
 Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that name, so from 0.3.0 the folder is `NavigatorForever` and the command is `/nf`.
 
@@ -71,7 +71,7 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 - **4 Selectable Custom Discovery Icon Styles** (switchable live in Settings or via `/nf icon`, zero `/reload` needed): **Compass** (blue-gold Logo Medallion, default — `DiscoveryPin.tga`), **Spyglass** (antique bronze — `DiscoverySpyglass.tga`), **Cyan** star, and **Gold** star (`DiscoveryStar.tga`), layered in the exact frame-level sweet spot (above map art & Questie, below player arrow & party dots).
 - **Authentic Fog of War Preserved by Default:** Keeps Blizzard's Fog of War intact (`revealFog = false`); hovering any discovery pin (and persistently for the active discovery target) draws a **pure flat alpha-masked translucent blue/emerald silhouette** (`WHITE8X8` + `MaskTexture`) so zero hidden terrain is spoiled. Optional full Fog of War reveal + 5 tint presets (`Blue`, `Sepia`, `Dark`, `Gold`, `None`) remain available in Settings.
 - **Auto-Next Explorer Tour:** Automatically guides you to the nearest remaining unexplored subzone each time you uncover an area.
-- **Quick Toggle on the Zone Info Plaque:** **Left-click** the discovery icon & progress (`16/26 (62%)`) on the bottom-right plaque to toggle discovery pins on or off instantly without opening Settings (the icon dims while hidden; no right-click needed).
+- **Quick Toggle on the Zone Info Plaque:** **Left-click** the discovery icon & progress (`16/26 (62%)`) on the plaque under the map to toggle discovery pins on or off instantly without opening Settings (the icon dims while hidden; no right-click needed).
 
 <p align="center"><img src="media/shot_discovery_toggle.png" alt="Quick show/hide discovery pins directly on the Zone Info Plaque"></p>
 
@@ -89,6 +89,7 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 ### 6. Minimap Pin Mirroring
 - Renders all enabled Navigator Forever World Map pins directly onto the **Minimap** (`NavigatorForeverMinimapOverlay`): Profession Trainers / Book Vendors / Spec Quest NPCs (with matching circular icon + `!`/Book corner badge), Discovery Points, Dungeons (when enabled), and Classic Era Flight Masters / custom waypoints.
 - Supports live `C_Minimap.GetViewRadius()` scaling (plus Classic Era indoor/outdoor zoom fallback), both **Square (FlareUI)** and **Round** minimap shapes (`GetMinimapShape()`), rotating minimaps, hover tooltips, click-to-navigate, and a Settings toggle (`showMinimapPins = true`).
+- **Right-click to go there (`minimapRightClickNav = true`):** a right-click on any spot of the Minimap points the 3D arrow at it, and on a Questie Minimap icon at that quest (again to clear it). Left-click still pings.
 - **The same clicks as on the World Map:** Left-click sets the 3D arrow and clears it on the active pin; `Shift+Left-click` on a discovery pin guides to the nearest undiscovered point. The pins sit above click layers other addons put on the Minimap (FlareUI's square minimap) and below minimap button drawers and menus.
 
 ### 7. True-3D Navigation Arrow HUD (9 Styles), Arrival Auto-Clear & Corpse Tracking
@@ -98,26 +99,36 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 - **Automatic Corpse Tracking (`trackCorpse = true`):** Automatically points a crimson arrow to your corpse on death (with cross-zone continent bearing fallback) and restores your previous waypoint upon resurrection.
 - **Travel advice for far targets (`travelAdvice = true`):** for a target far away or on the other continent the compass points to the first step of the quickest way (a flight master of your side, the zeppelin tower or boat dock, or your Hearthstone or a Mage teleport) and names it (`Flight: Orgrimmar > Gadgetzan`); the steps still ahead stand in a row below (`Flight > Boat > Flight`). The route is told once in chat and drawn on the World Map as a row of dots, with the game's own art at its stops: the flight master, the goblin zeppelin of the game's credits, the ship of your side (an Alliance galleon or a Horde dreadnaught) and the Hearthstone. Flights are advised only between flight masters this character has opened: it learns them when you talk to a flight master (once on each continent) and when you discover a new flight path. When the flight master near the target is still closed, the way ends with `Go to the zone: Felwood`, and the arrow takes you there.
 - **The way on foot follows the roads:** what you walk or ride is drawn along the real roads, valleys, bridges and tunnels, not as a straight line over the mountains. The arrow points a little ahead on the road, and the distance and time are the ones along it. The Minimap shows the same gold dots around you, standing still on the ground while you walk along them. The road network is our own, made from the terrain of the game itself, one for WoW Forever (with Zephras Isle) and one for Classic Era. Close to the target, and to your corpse, the arrow points straight.
+- **Through the capitals by their streets:** inside Orgrimmar, Thunder Bluff, Undercity, Stormwind City, Ironforge and Darnassus the way follows the streets, bridges, ramps and tunnels up to the target; from outside it leads in through the gate.
+- **Flight times (`showFlightTimes = true`):** on the flight map, a place you can fly to shows the estimated time under its price, with the stops on the way (`Est. flight: ~6m 37s (1 stop)`). After your first flight there, it shows the time that flight took. The estimates are our own, from the length of the flight paths in the game's files.
+- **Hidden passes and tunnels (`showHiddenPasses = true`):** 14 passes the World Map does not draw (12 on Classic Era) have a pin on the map and the Minimap that says what they link. Chat names the one your way goes through.
+- **Zone entrances (`showZoneEntrances = true`):** a green arrow on the zone's map marks each road, gate, bridge and lift into the next zone (54 crossings, 47 on Classic Era) and shows where it leads and the levels there.
 - **TomTom:** when TomTom is loaded, Navigator Forever asks once whether its own 3D compass or TomTom's arrow should show the way. With TomTom, every target (quests, discovery points, professions, dungeons, flights, map Shift-click, `/nf way`, corpse) becomes one TomTom waypoint and the compass stays hidden. Change it in Settings (`Use TomTom Arrow Instead of Compass`) or with `/nf arrow`.
 
 <p align="center"><img src="media/gallery/18_minimap.jpg" width="860" alt="The same way on the World Map and on the Minimap"></p>
 
+<p align="center"><img src="media/gallery/19_cities.jpg" width="860" alt="Through Thunder Bluff, over the bridge to The Elder Rise"></p>
+
+<p align="center"><img src="media/gallery/20_flights.jpg" width="860" alt="The flight map with the estimated flight time under the price"></p>
+
+<p align="center"><img src="media/gallery/21_entrances.jpg" width="860" alt="Orgrimmar with a green arrow at its main gate and the info bar under the map"></p>
+
 <p align="center"><img src="media/shot_corpse_3d.png" alt="Live in-game true-3D navigation arrow pointing to your corpse with distance and ETA"> <img src="media/arrows_3d_showcase.png" width="440" alt="All 8 true-3D perspective navigation arrow styles across 5 angles"></p>
 
-### 8. Draggable & Resizable Zone Info Plaque & World Data
-- Hand-painted 3-slice antique-bronze **Zone Info Plaque** (`InfoBar.tga`) at the bottom-right of the map showing:
+### 8. Zone Info Plaque & World Data
+- Hand-painted 3-slice antique-bronze **Zone Info Plaque** (`InfoBar.tga`) in the middle under the map (inside its bottom edge when the big map fills the screen), showing:
   - Level-colored **Quest Level Range** (with Alliance/Horde skews)
   - Live-colored **Fishing Skill Requirement** (minimum & 100% no-getaway + subzone caveats)
   - Per-zone **Quest Progress** (`completed/total`)
   - Per-zone **Exploration Progress** (`explored/total (%)`)
   - Live **Continent Hover** readout when moving the cursor across Kalimdor / Eastern Kingdoms / Azeroth.
-- **Drag** to reposition anywhere on the map (saved map-relative) and **resize (`70%–140%`)** in Settings or reset via `/nf reset`.
+- Its place is fixed; **resize it (`70%–140%`)** in Settings or reset via `/nf reset`.
 - Includes all **9 new WoW Forever 1.60.1 dungeons** (auto-deduplicated against Blizzard's native `DungeonEntrancePinTemplate` and `C_EncounterJournal`) plus full Classic Era Flight Masters, Coordinates bar, and Fade-While-Moving support.
 
 ### 9. Settings Tab: Turn Every Feature On or Off
 Everything above can be switched on or off in the **Settings** tab (gear button or `/nf settings`), which has its own search box:
 - **Exploration & Fog of War:** discovery pins, 4 discovery icon styles (`Compass`, `Spyglass`, `Cyan`, `Gold`), also show explored points, highlight area on hover, Auto-Next Explorer Tour, reveal unexplored fog, tint unexplored areas (`Blue`, `Sepia`, `Dark`, `Gold`, `None`).
-- **Map & Compass:** open the panel with the World Map, hide low-level quests, Zone Info Plaque, profession NPCs, only my learned professions, opposite-faction profession NPCs, Minimap pins, the Minimap button, dungeon & raid entrances, 3D Navigation HUD + 9 selectable arrow styles (8 true-3D + Compass), use TomTom arrow instead of compass (when TomTom is loaded), hide it in combat, auto-clear on arrival, directions (roads, flights, Hearthstone, boats), Right-click / Shift-click map navigation, corpse tracking.
+- **Map & Compass:** open the panel with the World Map, hide low-level quests, Zone Info Plaque, profession NPCs, only my learned professions, opposite-faction profession NPCs, Minimap pins, the Minimap button, dungeon & raid entrances, 3D Navigation HUD + 9 selectable arrow styles (8 true-3D + Compass), use TomTom arrow instead of compass (when TomTom is loaded), hide it in combat, auto-clear on arrival, directions (roads, flights, Hearthstone, boats), flight times on the flight map, Right-click / Shift-click map navigation, Right-click Minimap navigation, hidden passes, zone entrances, corpse tracking.
 - **Appearance & Tools:** map scale and Zone Info Plaque size (`70%–140%`) with reset, language (`EN / TR`), real Turkish letters or ASCII, and a status report in chat.
 
 <p align="center"><img src="media/shot_settings.png" width="74%" alt="Settings tab"> <img src="media/shot_settings_2.png" width="22%" alt="Settings tab, compass and appearance options"></p>
@@ -141,9 +152,12 @@ Everything above can be switched on or off in the **Settings** tab (gear button 
 | **Discovery pin (World Map)** | Left-click / Shift+Click | Set or clear 3D arrow / Guide to nearest unexplored point |
 | **Profession / Dungeon / Flight pin** | Left-click | Point 3D Navigation Arrow |
 | **Dungeon entrance, with Dungeon Journal loaded (Forever)** | Shift-click | Open that dungeon's page in Dungeon Journal |
+| **Minimap, any spot or Questie icon** | Right-click | Point 3D Navigation Arrow there (again on the icon: clear it) |
 | **3D Compass HUD** | Left-click / Shift+Click / Right-click / Alt+Drag | Open target map / Nearest discovery / Clear waypoint / Move HUD |
 | **Minimap button** | Left-click / Right-click / Shift+Left-click / Drag | Open the map and the panel / Nearest discovery / Hide the button / Move it around the Minimap |
-| **Zone Info Plaque** | Left-click / Shift+Click / Drag | Toggle panel / Nearest discovery / Move plaque |
+| **Zone Info Plaque** | Left-click / Shift+Click | Toggle panel / Nearest discovery |
+| **Zone entrance (green arrow)** | Left-click / Right-click | Set or clear 3D arrow / Open the next zone's map |
+| **Hidden pass** | Left-click | Set or clear 3D arrow (on a continent map: left-click opens its zone, right-click sets the arrow) |
 | **Plaque Discovery icon (`16/26`)** | Left-click | Toggle discovery points on / off (dims when hidden) |
 
 ### Slash Commands
@@ -167,13 +181,13 @@ Everything above can be switched on or off in the **Settings** tab (gear button 
 | `/nf lang tr\|en` | `/nf dil` | Switch between Turkish and English |
 | `/nf letters` | `/nf harf` | Toggle real Turkish letters (`ş ğ ı`) vs font-safe ASCII fallback (`s g i`) |
 | `/nf timer` | `/nf sure` | Timer test: made-up quest timers (1:30 and 45:00) on the first two quests of your Quest Log, to see the countdown and the timer window without a timed quest; run it again to stop |
-| `/nf reset` | `/nf sifirla` | Reset map scale, Zone Info Plaque scale/offset, and HUD position |
+| `/nf reset` | `/nf sifirla` | Reset map scale, Zone Info Plaque size, and HUD position |
 
 ---
 
 ## Installation
 
-1. Download the latest `NavigatorForever-0.5.2.zip` release (or install via CurseForge).
+1. Download the latest `NavigatorForever-0.6.0.zip` release (or install via CurseForge).
 2. Extract the `NavigatorForever` folder into your client's `Interface\AddOns\` directory:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`
@@ -196,7 +210,7 @@ npm install   # first time only
 npm test
 npm run globals
 
-# Package CurseForge / GitHub release zip (.release/NavigatorForever-0.5.2.zip)
+# Package CurseForge / GitHub release zip (.release/NavigatorForever-0.6.0.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 

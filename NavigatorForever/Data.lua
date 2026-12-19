@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.5.2"
+ns.VERSION = "0.6.0"
 ns.LOGO = "Interface\\AddOns\\NavigatorForever\\Media\\Logo"
 ns.ARROW_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\Arrow"
 ns.ARROW_GEM_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\ArrowGem"
@@ -113,6 +113,7 @@ ns.DEFAULTS = {
 	-- Additional map points (Forever natively renders coords, flights, dungeon entrances & mapFade; enable on Classic Era)
 	showDungeons = ns.isClassicEra,
 	showHiddenPasses = true,
+	showZoneEntrances = true,
 	showProfessions = true,
 	onlyMyProfessions = true,
 	showOtherFactionProfessions = false,
@@ -127,7 +128,9 @@ ns.DEFAULTS = {
 	hideHudInCombat = true,
 	autoClearOnArrival = true,
 	travelAdvice = true,
+	showFlightTimes = true,
 	rightClickQuestNav = true,
+	minimapRightClickNav = true,
 	trackCorpse = true,
 	showQuestTimers = true,
 	questTimerPoint = nil,
@@ -470,7 +473,7 @@ ns.HIDDEN_PASSES = {
 		linkEn = "The Hinterlands <-> Western Plaguelands",
 		descTr = "Quel'Danil kuzeyinden Darrowmere Gölü'ne direkt vadi geçidi (~3.3 km kısaltır).",
 		descEn = "Direct ravine trail from north of Quel'Danil straight to Darrowmere Lake (saves ~3.3 km).",
-		mx = 755, my = -2455, radius = 150,
+		mx = 755, my = -2455, radius = 150, contPos = { 0.524, 0.286 },
 		patch = {
 			a = { 718.8, -2489.6 },
 			b = { 797.9, -2422.9 },
@@ -489,10 +492,10 @@ ns.HIDDEN_PASSES = {
 		linkEn = "Thondroril River <-> Plaguewood / Stratholme",
 		descTr = "Doğu Plaguelands batısındaki nehir kıyısını kuzeydeki Plaguewood'a bağlayan yeraltı tüneli.",
 		descEn = "Underground tunnel linking western Thondroril River straight to northern Plaguewood.",
-		mx = 2885, my = -2617, radius = 240,
+		mx = 2885, my = -2617, radius = 240, contPos = { 0.529, 0.195 },
 		entries = {
-			{ mapID = 1423, nx = 0.045, ny = 0.334, sideTr = "Güney girişi (Plaguewood'a gider)",    sideEn = "South entrance (to Plaguewood)" },
-			{ mapID = 1423, nx = 0.123, ny = 0.229, sideTr = "Kuzey çıkışı (Thondroril'e gider)",    sideEn = "North exit (to Thondroril River)" },
+			{ mapID = 1423, nx = 0.045, ny = 0.334, era = { 0.068, 0.413 }, sideTr = "Güney girişi (Plaguewood'a gider)",    sideEn = "South entrance (to Plaguewood)" },
+			{ mapID = 1423, nx = 0.123, ny = 0.229, era = { 0.155, 0.296 }, sideTr = "Kuzey çıkışı (Thondroril'e gider)",    sideEn = "North exit (to Thondroril River)" },
 		},
 	},
 	{
@@ -502,7 +505,7 @@ ns.HIDDEN_PASSES = {
 		linkEn = "Hillsbrad / Alterac -> Ravenholdt Manor",
 		descTr = "Hillsbrad kuzeyindeki tepelerden Ravenholdt Malikanesi'ne çıkan gizli dağ tüneli.",
 		descEn = "Hidden mountain tunnel climbing from northern Hillsbrad up to Ravenholdt Manor.",
-		mx = 21, my = -1467, radius = 120,
+		mx = 21, my = -1467, radius = 120, contPos = { 0.496, 0.317 },
 		entries = {
 			{ mapID = 1424, nx = 0.781, ny = 0.192, sideTr = "Ravenholdt Malikanesi'ne tünel girişi", sideEn = "Tunnel entrance to Ravenholdt Manor" },
 			{ mapID = 1416, nx = 0.791, ny = 0.809, sideTr = "Ravenholdt Malikanesi'ne tünel girişi", sideEn = "Tunnel entrance to Ravenholdt Manor" },
@@ -515,7 +518,7 @@ ns.HIDDEN_PASSES = {
 		linkEn = "Hillsbrad Foothills <-> The Hinterlands",
 		descTr = "Haritada yolu çizili olmayan kuzeydoğu dağ patikası; iki bölgeyi doğrudan bağlar.",
 		descEn = "Unmarked mountain footpath directly connecting Hillsbrad Foothills and The Hinterlands.",
-		mx = 15, my = -1770, radius = 220,
+		mx = 15, my = -1770, radius = 220, contPos = { 0.505, 0.318 },
 		entries = {
 			{ mapID = 1424, nx = 0.840, ny = 0.325, sideTr = "The Hinterlands'e dağ patikası",       sideEn = "Mountain trail to The Hinterlands" },
 			{ mapID = 1425, nx = 0.090, ny = 0.445, sideTr = "Hillsbrad Foothills'e dağ patikası",   sideEn = "Mountain trail to Hillsbrad Foothills" },
@@ -528,7 +531,7 @@ ns.HIDDEN_PASSES = {
 		linkEn = "Arathi Highlands -> Faldir's Cove",
 		descTr = "Güneybatıdaki korsan koyuna ve görev zincirine inen gizli mağara geçidi.",
 		descEn = "Hidden cave passage leading down to the secluded southwestern cove and quest hub.",
-		mx = -1996, my = -1650, radius = 110,
+		mx = -1996, my = -1650, radius = 110, contPos = { 0.501, 0.403 },
 		entries = {
 			{ mapID = 1417, nx = 0.216, ny = 0.756, sideTr = "Faldir's Cove mağara girişi",          sideEn = "Cave passage to Faldir's Cove" },
 		},
@@ -542,7 +545,7 @@ ns.HIDDEN_PASSES = {
 		descEn = "Mountain pass directly linking southwestern Loch Modan and Searing Gorge.",
 		warnTr = "Kapı 'Key to Searing Gorge' anahtarı gerektirir.",
 		warnEn = "Gate requires 'Key to Searing Gorge'.",
-		mx = -6192, my = -2285, radius = 220,
+		mx = -6192, my = -2285, radius = 220, contPos = { 0.519, 0.582 },
 		entries = {
 			{ mapID = 1432, nx = 0.180, ny = 0.839, sideTr = "Searing Gorge'a geçit kapısı",         sideEn = "Gate passage to Searing Gorge" },
 			{ mapID = 1427, nx = 0.788, ny = 0.170, sideTr = "Loch Modan'a geçit kapısı",            sideEn = "Gate passage to Loch Modan" },
@@ -555,7 +558,7 @@ ns.HIDDEN_PASSES = {
 		linkEn = "Searing Gorge <-> Burning Steppes",
 		descTr = "Blackrock Dağı'nın içinden geçerek Searing Gorge ile Burning Steppes'i bağlar.",
 		descEn = "Interior passage through Blackrock Mountain linking Searing Gorge and Burning Steppes.",
-		mx = -7627, my = -1106, radius = 280,
+		mx = -7627, my = -1106, radius = 280, contPos = { 0.486, 0.643 },
 		entries = {
 			{ mapID = 1427, nx = 0.349, ny = 0.836, sideTr = "Burning Steppes'e dağ içi geçidi",     sideEn = "Mountain passage to Burning Steppes" },
 			{ mapID = 1428, nx = 0.288, ny = 0.450, sideTr = "Searing Gorge'a dağ içi geçidi",       sideEn = "Mountain passage to Searing Gorge" },
@@ -570,7 +573,7 @@ ns.HIDDEN_PASSES = {
 		linkEn = "Ashenvale <-> Stonetalon Mountains",
 		descTr = "Barrens'tan dolaşmadan Ashenvale ile Stonetalon'u bağlayan güvenli yeraltı geçidi.",
 		descEn = "Safe hidden mountain tunnel linking Ashenvale and Stonetalon without crossing The Barrens.",
-		mx = 1721, my = -646, radius = 240,
+		mx = 1721, my = -646, radius = 240, contPos = { 0.481, 0.452 },
 		entries = {
 			{ mapID = 1440, nx = 0.422, ny = 0.717, sideTr = "Stonetalon Mountains'e tünel girişi",  sideEn = "Tunnel entrance to Stonetalon Mountains" },
 			{ mapID = 1442, nx = 0.779, ny = 0.428, sideTr = "Ashenvale'e tünel çıkışı",             sideEn = "Tunnel exit to Ashenvale" },
@@ -583,7 +586,7 @@ ns.HIDDEN_PASSES = {
 		linkEn = "Sun Rock Retreat <-> Charred Vale",
 		descTr = "Sun Rock Retreat arkasındaki meşaleli gizli dağ köprüsü; Charred Vale ve Desolace'e kestirme.",
 		descEn = "Unmarked torch-lit ridge bridge behind Sun Rock Retreat straight toward Charred Vale & Desolace.",
-		mx = 925, my = 1008, radius = 120,
+		mx = 925, my = 1008, radius = 120, contPos = { 0.436, 0.484 },
 		entries = {
 			{ mapID = 1442, nx = 0.458, ny = 0.612, sideTr = "Charred Vale arka köprü patikası",     sideEn = "Hidden ridge bridge to Charred Vale" },
 		},
@@ -595,7 +598,7 @@ ns.HIDDEN_PASSES = {
 		linkEn = "Orgrimmar <-> Ashenvale / Azshara",
 		descTr = "Orgrimmar batı arka kapısından Southfury Nehri üzerinden Ashenvale ve Azshara'ya hızlı çıkış.",
 		descEn = "Western back exit of Orgrimmar across the Southfury River into Ashenvale and Azshara.",
-		mx = 2559, my = -3750, radius = 220,
+		mx = 2559, my = -3750, radius = 220, contPos = { 0.566, 0.417 },
 		entries = {
 			{ mapID = 1454, nx = 0.155, ny = 0.580, sideTr = "Ashenvale / Azshara arka kapısı",      sideEn = "Back gate to Ashenvale / Azshara" },
 			{ mapID = 1440, nx = 0.945, ny = 0.550, sideTr = "Orgrimmar arka kapısına geçiş",        sideEn = "Crossing to Orgrimmar back gate" },
@@ -611,7 +614,7 @@ ns.HIDDEN_PASSES = {
 		descEn = "Three-way Furbolg mountain tunnel connecting Felwood, Winterspring, and Moonglade.",
 		warnTr = "Timbermaw Hold itibarı Unfriendly veya üzeri olursa düşmanlar saldırmaz.",
 		warnEn = "Timbermaw Hold reputation Unfriendly+ avoids hostile furbolgs.",
-		mx = 7096, my = -2195, radius = 260,
+		mx = 7096, my = -2195, radius = 260, contPos = { 0.523, 0.232 },
 		entries = {
 			{ mapID = 1448, nx = 0.652, ny = 0.079, sideTr = "Winterspring & Moonglade tüneli",      sideEn = "Tunnel to Winterspring & Moonglade" },
 			{ mapID = 1452, nx = 0.277, ny = 0.340, sideTr = "Felwood & Moonglade tüneli",           sideEn = "Tunnel to Felwood & Moonglade" },
@@ -625,7 +628,7 @@ ns.HIDDEN_PASSES = {
 		linkEn = "Tanaris -> Lost Rigger Cove",
 		descTr = "Tanaris doğu kıyısındaki gizli korsan koyuna açılan tek kara mağara tüneli.",
 		descEn = "Only overland cave tunnel into the hidden pirate bay of Lost Rigger Cove.",
-		mx = -7810, my = -5000, radius = 110,
+		mx = -7810, my = -5000, radius = 110, contPos = { 0.600, 0.840 },
 		entries = {
 			{ mapID = 1446, nx = 0.688, ny = 0.417, sideTr = "Lost Rigger Cove mağara girişi",       sideEn = "Cave entrance to Lost Rigger Cove" },
 		},
@@ -637,7 +640,7 @@ ns.HIDDEN_PASSES = {
 		linkEn = "Winterspring <-> Mount Hyjal",
 		descTr = "Darkwhisper Gorge güneyinden Mount Hyjal'a çıkan dağ tüneli (WoW Forever).",
 		descEn = "Mountain tunnel climbing from Darkwhisper Gorge into Mount Hyjal (WoW Forever).",
-		mx = 4573, my = -3935, radius = 160,
+		mx = 4573, my = -3935, radius = 160, contPos = { 0.571, 0.335 },
 		entries = {
 			{ mapID = 1452, nx = 0.515, ny = 0.841, sideTr = "Mount Hyjal'a tünel girişi",           sideEn = "Tunnel entrance to Mount Hyjal" },
 			{ mapID = 2482, nx = 0.857, ny = 0.739, sideTr = "Winterspring'e tünel çıkışı",          sideEn = "Tunnel exit to Winterspring" },
@@ -650,13 +653,27 @@ ns.HIDDEN_PASSES = {
 		linkEn = "Desolace <-> Shen'dralas",
 		descTr = "Desolace güneyinden Shen'dralas'a açılan kanyon geçidi (WoW Forever).",
 		descEn = "Canyon pass linking southern Desolace directly to Shen'dralas (WoW Forever).",
-		mx = -2036, my = 1456, radius = 220,
+		mx = -2036, my = 1456, radius = 220, contPos = { 0.424, 0.605 },
 		entries = {
 			{ mapID = 1443, nx = 0.635, ny = 0.775, sideTr = "Shen'dralas'a güney geçidi",           sideEn = "South pass to Shen'dralas" },
 			{ mapID = 2652, nx = 0.240, ny = 0.220, sideTr = "Desolace'e kuzey geçidi",              sideEn = "North pass to Desolace" },
 		},
 	},
 }
+
+-- Eastern Plaguelands and Stormwind City have another map frame on WoW Forever: the same entrances, in its numbers
+if ns.isForever then
+	local FOREVER_PLACES = {
+		[1423] = { ["Stratholme (Main Gate)"] = { 0.261, 0.092 }, ["Stratholme (Service Gate)"] = { 0.415, 0.177 }, ["Naxxramas"] = { 0.342, 0.195 } },
+		[1453] = { ["The Stockade"] = { 0.524, 0.701 } },
+	}
+	for mapID, places in pairs(FOREVER_PLACES) do
+		for _, d in ipairs(ns.DUNGEONS[mapID]) do
+			local at = places[d[3]]
+			if at then d[1], d[2] = at[1], at[2] end
+		end
+	end
+end
 
 -- Pre-indexed lookups built once at load time (zero allocations during map/minimap refresh)
 ns.HIDDEN_PASSES_BY_MAP = {}
@@ -672,6 +689,7 @@ for i = 1, #ns.HIDDEN_PASSES do
 	if p.entries then
 		for j = 1, #p.entries do
 			local ent = p.entries[j]
+			if ns.isClassicEra and ent.era then ent.nx, ent.ny = ent.era[1], ent.era[2] end -- this zone's map has another frame there
 			local ml = ns.HIDDEN_PASSES_BY_MAP[ent.mapID]
 			if not ml then
 				ml = {}
@@ -679,5 +697,114 @@ for i = 1, #ns.HIDDEN_PASSES do
 			end
 			ml[#ml + 1] = { nx = ent.nx, ny = ent.ny, sideTr = ent.sideTr, sideEn = ent.sideEn, pass = p }
 		end
+		if p.contPos and p.entries[1] then
+			local cm = (p.c == 0) and 1415 or 1414
+			local cml = ns.HIDDEN_PASSES_BY_MAP[cm]
+			if not cml then
+				cml = {}
+				ns.HIDDEN_PASSES_BY_MAP[cm] = cml
+			end
+			local first = p.entries[1]
+			cml[#cml + 1] = {
+				nx = p.contPos[1], ny = p.contPos[2],
+				isContinent = true,
+				openMapID = first.mapID, openNx = first.nx, openNy = first.ny,
+				pass = p,
+			}
+		end
 	end
+end
+
+-- Verified overland Zone Entrances / Border Crossings (roads, bridges, gates, lifts, mountain ramps) extracted from
+-- CASC road graphs & UiMapAssignment for both WoW Forever (1.60.1) and Classic Era (1.15.9).
+-- Direction codes map to ARROW_TEX rotation radians (0 = N, -pi/2 = E, pi = S, +pi/2 = W).
+-- Two more numbers are the same place on Classic Era: its maps of Mulgore, Redridge Mountains, Eastern Plaguelands and
+-- Stormwind City have another frame.
+local DIR_ANGLE = {
+	N = 0, NE = -0.785, E = -1.571, SE = -2.356,
+	S = 3.142, SW = 2.356, W = 1.571, NW = 0.785,
+}
+ns.ZONE_ENTRANCES = {
+	-- Kalimdor (23 overland zone borders & capital gates/lifts)
+	{ a = { 1411, 0.457, 0.122, "N"  }, b = { 1454, 0.497, 0.956, "S"  }, tr = "Orgrimmar Ana Kapısı",      en = "Orgrimmar Main Gate" },
+	{ a = { 1411, 0.346, 0.470, "W"  }, b = { 1413, 0.633, 0.216, "E"  }, tr = "Southfury Nehri Köprüsü",   en = "Southfury River Bridge" },
+	{ a = { 1411, 0.350, 0.241, "W"  }, b = { 1413, 0.635, 0.097, "E"  }, tr = "Kuzey Durotar Geçidi",      en = "North Durotar Crossing" },
+	{ a = { 1413, 0.412, 0.586, "W"  }, b = { 1412, 0.655, 0.637, "E", 0.701, 0.605 }, tr = "Büyük Kapı (The Great Gate)", en = "The Great Gate" },
+	{ a = { 1412, 0.380, 0.414, "NW", 0.371, 0.338 }, b = { 1456, 0.359, 0.834, "S"  }, tr = "Thunder Bluff Batı Asansörü", en = "Thunder Bluff West Lift" },
+	{ a = { 1412, 0.446, 0.329, "N", 0.450, 0.236 }, b = { 1456, 0.748, 0.333, "E"  }, tr = "Thunder Bluff Doğu Asansörü", en = "Thunder Bluff East Lift" },
+	{ a = { 1413, 0.477, 0.036, "N"  }, b = { 1440, 0.679, 0.859, "S"  }, tr = "Mor'shan Sınır Kapısı",     en = "Mor'shan Rampart" },
+	{ a = { 1413, 0.347, 0.275, "NW" }, b = { 1442, 0.847, 0.960, "SE" }, tr = "Honor's Stand Geçidi",      en = "Honor's Stand Pass" },
+	{ a = { 1413, 0.503, 0.775, "E"  }, b = { 1445, 0.286, 0.454, "W"  }, tr = "Dustwallow Yolu",           en = "Dustwallow Road" },
+	{ a = { 1413, 0.441, 0.921, "S"  }, b = { 1441, 0.322, 0.219, "N"  }, tr = "Büyük Asansör (The Great Lift)", en = "The Great Lift" },
+	{ a = { 1438, 0.357, 0.544, "W"  }, b = { 1457, 0.889, 0.358, "E"  }, tr = "Darnassus Ana Kapısı",      en = "Darnassus Main Gate" },
+	{ a = { 1439, 0.423, 0.950, "S"  }, b = { 1440, 0.265, 0.127, "N"  }, tr = "Ashenvale Kuzey Yolu",      en = "Ashenvale North Road" },
+	{ a = { 1440, 0.565, 0.295, "N"  }, b = { 1448, 0.556, 0.938, "S"  }, tr = "Felwood Yolu",              en = "Felwood Road" },
+	{ a = { 1440, 0.952, 0.483, "E"  }, b = { 1447, 0.101, 0.746, "W"  }, tr = "Azshara Sınır Köprüsü",     en = "Azshara Border Bridge" },
+	{ a = { 1442, 0.298, 0.776, "S"  }, b = { 1443, 0.543, 0.032, "N"  }, tr = "Charred Vale Geçidi",       en = "Charred Vale Pass" },
+	{ a = { 1443, 0.422, 0.961, "S"  }, b = { 1444, 0.447, 0.032, "N"  }, tr = "Feralas Kuzey Yolu",        en = "Feralas North Road" },
+	-- Skywatcher Plateau, new on Forever: the high ground of Mulgore with a way to Stonetalon Mountains and one to Desolace
+	{ a = { 1412, 0.414, 0.131, "E"  }, b = { 1442, 0.679, 0.977, "W"  }, tr = "Malaka'jin Geçidi",         en = "Malaka'jin Pass",        foreverOnly = true },
+	{ a = { 1412, 0.311, 0.230, "W"  }, b = { 1443, 0.815, 0.377, "E"  }, tr = "Sargeron Geçidi",           en = "Sargeron Pass",          foreverOnly = true },
+	{ a = { 1443, 0.737, 0.937, "SE" }, b = { 2652, 0.540, 0.335, "NW" }, tr = "Shen'dralas Güney Yolu",    en = "Shen'dralas South Road", foreverOnly = true },
+	{ a = { 1444, 0.900, 0.424, "E"  }, b = { 1441, 0.087, 0.124, "W"  }, tr = "Thalanaar Yolu",            en = "Thalanaar Road" },
+	{ a = { 1441, 0.756, 0.965, "SE" }, b = { 1446, 0.513, 0.214, "N"  }, tr = "Shimmering Flats Rampası",  en = "Shimmering Flats Ramp" },
+	{ a = { 1446, 0.255, 0.547, "W"  }, b = { 1449, 0.678, 0.965, "SE" }, tr = "Un'Goro Doğu Rampası",      en = "Un'Goro East Ramp" },
+	{ a = { 1449, 0.258, 0.117, "NW" }, b = { 1451, 0.850, 0.128, "E"  }, tr = "Silithus Dağ Geçidi",       en = "Silithus Mountain Pass" },
+
+	-- Eastern Kingdoms (31 overland zone borders & capital gates)
+	{ a = { 1429, 0.317, 0.486, "NW" }, b = { 1453, 0.741, 0.923, "SE", 0.703, 0.877 }, tr = "Stormwind Ana Kapısı",      en = "Stormwind Gates" },
+	{ a = { 1429, 0.201, 0.806, "W"  }, b = { 1436, 0.623, 0.173, "E"  }, tr = "Westfall Köprüsü",          en = "Westfall River Bridge" },
+	{ a = { 1429, 0.616, 0.797, "S"  }, b = { 1431, 0.532, 0.040, "N"  }, tr = "Duskwood Kuzey Köprüsü",    en = "Duskwood North Bridge" },
+	{ a = { 1429, 0.927, 0.769, "E"  }, b = { 1433, 0.032, 0.790, "W", 0.083, 0.790 }, tr = "Redridge Batı Yolu",        en = "Redridge West Road" },
+	{ a = { 1436, 0.721, 0.688, "E"  }, b = { 1431, 0.126, 0.716, "W"  }, tr = "Duskwood Kapalı Köprü",     en = "Duskwood Covered Bridge" },
+	{ a = { 1431, 0.960, 0.102, "NE" }, b = { 1433, 0.036, 0.916, "SW", 0.087, 0.916 }, tr = "Three Corners Köprüsü",     en = "Three Corners Bridge" },
+	{ a = { 1431, 0.431, 0.869, "S"  }, b = { 1434, 0.400, 0.032, "N"  }, tr = "Stranglethorn Kuzey Yolu",  en = "Stranglethorn North Road" },
+	{ a = { 1431, 0.900, 0.421, "E"  }, b = { 1430, 0.305, 0.365, "W"  }, tr = "Deadwind Batı Yolu",        en = "Deadwind West Road" },
+	{ a = { 1430, 0.606, 0.396, "E"  }, b = { 1435, 0.055, 0.593, "W"  }, tr = "Swamp of Sorrows Yolu",     en = "Swamp of Sorrows Road" },
+	{ a = { 1435, 0.338, 0.685, "S"  }, b = { 1419, 0.524, 0.046, "N"  }, tr = "Blasted Lands Yolu",        en = "Blasted Lands Road" },
+	{ a = { 1433, 0.402, 0.089, "N", 0.453, 0.089 }, b = { 1428, 0.781, 0.857, "S"  }, tr = "Redridge Kuzey Geçidi",     en = "Redridge North Pass" },
+	{ a = { 1418, 0.032, 0.474, "W"  }, b = { 1427, 0.819, 0.386, "E"  }, tr = "Searing Gorge Doğu Geçidi", en = "Searing Gorge East Pass" },
+	{ a = { 1418, 0.508, 0.032, "N"  }, b = { 1432, 0.489, 0.774, "S"  }, tr = "Loch Modan Güney Geçidi",   en = "Loch Modan South Pass" },
+	{ a = { 1426, 0.533, 0.351, "N"  }, b = { 1455, 0.141, 0.873, "SW" }, tr = "Ironforge Ana Kapısı",      en = "Ironforge Main Gate" },
+	{ a = { 1426, 0.861, 0.298, "E"  }, b = { 1432, 0.161, 0.199, "W"  }, tr = "Kuzey Kapısı Tüneli",       en = "North Gate Pass Tunnel" },
+	{ a = { 1426, 0.873, 0.526, "E"  }, b = { 1432, 0.182, 0.607, "W"  }, tr = "Güney Kapısı Tüneli",       en = "South Gate Pass Tunnel" },
+	{ a = { 1432, 0.255, 0.052, "N"  }, b = { 1437, 0.558, 0.884, "S"  }, tr = "Dun Algaz Tünelleri",       en = "Dun Algaz Tunnels" },
+	{ a = { 1437, 0.502, 0.080, "N"  }, b = { 1417, 0.444, 0.931, "S"  }, tr = "Thandol Köprüsü",           en = "Thandol Span" },
+	{ a = { 1417, 0.215, 0.241, "W"  }, b = { 1424, 0.846, 0.521, "E"  }, tr = "Thoradin Suru",             en = "Thoradin's Wall" },
+	{ a = { 1424, 0.140, 0.476, "W"  }, b = { 1421, 0.674, 0.815, "E"  }, tr = "Silverpine Güney Yolu",     en = "Silverpine South Road" },
+	{ a = { 1424, 0.540, 0.112, "N"  }, b = { 1416, 0.516, 0.718, "S"  }, tr = "Alterac Yolu",              en = "Alterac Road" },
+	{ a = { 1424, 0.303, 0.272, "N"  }, b = { 1416, 0.245, 0.900, "S"  }, tr = "Dalaran Yolu",              en = "Dalaran Road" },
+	{ a = { 1421, 0.680, 0.042, "N"  }, b = { 1420, 0.539, 0.760, "S"  }, tr = "Silverpine Kuzey Yolu",     en = "Silverpine North Road" },
+	{ a = { 1420, 0.618, 0.652, "S"  }, b = { 1458, 0.660, 0.040, "N"  }, tr = "Undercity Ana Kapısı",      en = "Undercity Main Gate" },
+	{ a = { 1420, 0.860, 0.706, "E"  }, b = { 1422, 0.296, 0.578, "W"  }, tr = "Bulwark Geçidi",            en = "The Bulwark" },
+	{ a = { 1416, 0.804, 0.368, "NE" }, b = { 1422, 0.438, 0.891, "SW" }, tr = "Chillwind Geçidi",          en = "Chillwind Pass" },
+	{ a = { 1422, 0.704, 0.503, "E"  }, b = { 1423, 0.082, 0.616, "W", 0.109, 0.726 }, tr = "Thondroril Köprüsü",        en = "Thondroril River Bridge" },
+	{ a = { 1418, 0.537, 0.912, "S"  }, b = { 2548, 0.314, 0.289, "N"  }, tr = "Riverglades Kuzey Yolu",    en = "Riverglades North Road", foreverOnly = true },
+	{ a = { 1433, 0.664, 0.149, "NE" }, b = { 2548, 0.254, 0.719, "SW" }, tr = "Riverglades Batı Yolu",     en = "Riverglades West Road",  foreverOnly = true },
+	{ a = { 1428, 0.817, 0.817, "E"  }, b = { 2548, 0.158, 0.668, "W"  }, tr = "Riverglades Geçidi",        en = "Riverglades Ridge Road", foreverOnly = true },
+	{ a = { 1435, 0.730, 0.036, "N"  }, b = { 2548, 0.427, 0.953, "S"  }, tr = "Riverglades Güney Yolu",    en = "Riverglades South Road", foreverOnly = true },
+}
+
+-- Pre-indexed zone border lookup built once at load time (zero allocations during map refresh)
+ns.ZONE_ENTRANCES_BY_MAP = {}
+for i = 1, #ns.ZONE_ENTRANCES do
+	local z = ns.ZONE_ENTRANCES[i]
+	local a, b = z.a, z.b
+	local function addSide(fromSide, toSide)
+		local list = ns.ZONE_ENTRANCES_BY_MAP[fromSide[1]]
+		if not list then
+			list = {}
+			ns.ZONE_ENTRANCES_BY_MAP[fromSide[1]] = list
+		end
+		local era = ns.isClassicEra and fromSide[5]
+		list[#list + 1] = {
+			nx = era and fromSide[5] or fromSide[2], ny = era and fromSide[6] or fromSide[3],
+			rot = DIR_ANGLE[fromSide[4]] or 0,
+			toMapID = toSide[1],
+			tr = z.tr, en = z.en,
+			foreverOnly = z.foreverOnly and true or false,
+		}
+	end
+	addSide(a, b)
+	addSide(b, a)
 end

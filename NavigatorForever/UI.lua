@@ -67,6 +67,7 @@ local Pools = {
 	dungeons = {},
 	professions = {},
 	hiddenPasses = {},
+	zoneEntrances = {},
 	miniPins = {},
 	miniDots = {},
 	listRows = {},
@@ -952,7 +953,52 @@ function H.populateHiddenPassTooltip(owner, anchor, entry, mapID)
 	if warnTxt then
 		GameTooltip:AddLine(T(L("Uyarı: ", "Note: ") .. warnTxt), 1.0, 0.78, 0.28, true)
 	end
-	GameTooltip:AddLine(T(L("Konum: ", "Location: ") .. Core.getMapName(mapID) .. " (" .. Explore.formatCoords(entry.nx, entry.ny) .. ")"), 0.80, 0.84, 0.90)
+	if entry.isContinent and entry.openMapID then
+		GameTooltip:AddLine(T(L("Konum: ", "Location: ") .. Core.getMapName(entry.openMapID) .. " (" .. Explore.formatCoords(entry.openNx, entry.openNy) .. ")"), 0.80, 0.84, 0.90)
+	else
+		GameTooltip:AddLine(T(L("Konum: ", "Location: ") .. Core.getMapName(mapID) .. " (" .. Explore.formatCoords(entry.nx, entry.ny) .. ")"), 0.80, 0.84, 0.90)
+		local px, py = Core.getPlayerPosOnMap(mapID)
+		if px and py then
+			local ww, wh = Core.getMapWorldSize(mapID)
+			local yd = Explore.estimateYards(px, py, entry.nx, entry.ny, ww, wh)
+			if yd then
+				GameTooltip:AddLine(T(L("Mesafe: ~", "Distance: ~") .. (Explore.formatDistance(yd, ns.isTr()) or (tostring(yd) .. " yd"))), 0.75, 0.94, 0.75)
+			end
+		end
+	end
+	GameTooltip:AddLine(" ")
+	if entry.isContinent and entry.openMapID then
+		GameTooltip:AddLine(T(L("Sol tık: Bölge haritasını aç", "Left-click: Open zone map")), 0.65, 0.78, 0.92)
+		GameTooltip:AddLine(T(L("Sağ tık: 3D ok ve yol rotası koy", "Right-click: Set 3D arrow & road route")), 0.65, 0.78, 0.92)
+	else
+		GameTooltip:AddLine(T(L("Sol tık: 3D ok koy / Kaldır", "Left-click: Set / Clear 3D arrow")), 0.65, 0.78, 0.92)
+	end
+	GameTooltip:Show()
+end
+
+function H.populateZoneEntranceTooltip(owner, anchor, entry, mapID)
+	if not entry or not GameTooltip then return end
+	local destName = Core.getMapName(entry.toMapID)
+	local header = "-> " .. destName
+	local hr, hg, hb = C_TITLE[1], C_TITLE[2], C_TITLE[3]
+	local zInfo = ns.ZONE_INFO and ns.ZONE_INFO[entry.toMapID]
+	if zInfo then
+		local zMin, zMax = Explore.resolveZoneLevels(zInfo, Core.getPlayerFactionBit())
+		if zMin and zMax then
+			local lv = (zMin == zMax) and tostring(zMin) or (tostring(zMin) .. "-" .. tostring(zMax))
+			header = header .. " (Lv " .. lv .. ")"
+			hr, hg, hb = Explore.levelColor(zMin, zMax, Core.getPlayerLevel())
+		end
+	end
+	GameTooltip:SetOwner(owner, anchor or "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	GameTooltip:AddLine(T(header), hr, hg, hb)
+	local roadName = L(entry.tr, entry.en)
+	if roadName and roadName ~= "" then
+		GameTooltip:AddLine(T(roadName), C_PARCH[1], C_PARCH[2], C_PARCH[3])
+	end
+	local curName = Core.getMapName(mapID)
+	GameTooltip:AddLine(T(L("Bölge Girişi: ", "Zone Entrance: ") .. curName .. " -> " .. destName), 0.68, 0.86, 0.96)
 	local px, py = Core.getPlayerPosOnMap(mapID)
 	if px and py then
 		local ww, wh = Core.getMapWorldSize(mapID)
@@ -963,6 +1009,7 @@ function H.populateHiddenPassTooltip(owner, anchor, entry, mapID)
 	end
 	GameTooltip:AddLine(" ")
 	GameTooltip:AddLine(T(L("Sol tık: 3D ok koy / Kaldır", "Left-click: Set / Clear 3D arrow")), 0.65, 0.78, 0.92)
+	GameTooltip:AddLine(T(string.format(L("Sağ tık: %s haritasını aç", "Right-click: Open %s map"), destName)), 0.65, 0.78, 0.92)
 	GameTooltip:Show()
 end
 
@@ -1266,9 +1313,17 @@ function H.acquireHiddenPassPin(idx)
 		H.populateHiddenPassTooltip(self, "ANCHOR_RIGHT", self._passEntry, self._mapID)
 	end)
 	pin:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-	pin:SetScript("OnClick", function(self)
+	pin:SetScript("OnClick", function(self, btn)
 		local entry = self._passEntry
 		if not entry or not entry.pass then return end
+		if entry.isContinent and entry.openMapID then
+			if btn == "RightButton" then
+				Core.setWaypoint(entry.openMapID, entry.openNx, entry.openNy, entry.pass.name, nil)
+			else
+				Core.showMap(entry.openMapID)
+			end
+			return
+		end
 		local same = ns.activeTarget and ns.activeTarget.mapID == self._mapID
 			and not ns.activeTarget.isCorpse
 			and math.abs((ns.activeTarget.nx or -9) - entry.nx) < 0.005
@@ -1281,6 +1336,67 @@ function H.acquireHiddenPassPin(idx)
 	end)
 
 	Pools.hiddenPasses[idx] = pin
+	return pin
+end
+
+function H.acquireZoneEntrancePin(idx)
+	local pin = Pools.zoneEntrances[idx]
+	if pin then return pin end
+
+	pin = CreateFrame("Button", nil, W.overlay)
+	pin:SetSize(20, 20)
+	pin:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+	local arrow = pin:CreateTexture(nil, "ARTWORK")
+	arrow:SetSize(18, 20)
+	arrow:SetPoint("CENTER", pin, "CENTER", 0, 0)
+	if atlasExists("bags-greenarrow") and setAtlas(arrow, "bags-greenarrow", false) then
+		arrow:SetVertexColor(1.0, 1.0, 1.0, 1.0)
+	else
+		arrow:SetTexture(ns.ARROW_TEX or "Interface\\Minimap\\MinimapArrow")
+		arrow:SetVertexColor(0.24, 0.94, 0.38, 1.0)
+	end
+	pin._arrow = arrow
+
+	local hl = pin:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetSize(22, 24)
+	hl:SetPoint("CENTER", pin, "CENTER", 0, 0)
+	if atlasExists("bags-greenarrow") and setAtlas(hl, "bags-greenarrow", false) then
+		hl:SetBlendMode("ADD")
+		hl:SetVertexColor(0.55, 1.0, 0.60, 0.55)
+	else
+		hl:SetTexture(ns.ARROW_TEX or "Interface\\Minimap\\MinimapArrow")
+		hl:SetBlendMode("ADD")
+		hl:SetVertexColor(0.55, 1.0, 0.60, 0.55)
+	end
+	pin._hl = hl
+
+	pin:SetScript("OnEnter", function(self)
+		H.populateZoneEntranceTooltip(self, "ANCHOR_RIGHT", self._entrance, self._mapID)
+	end)
+	pin:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	pin:SetScript("OnClick", function(self, btn)
+		local entry = self._entrance
+		if not entry then return end
+		if btn == "RightButton" then
+			Core.showMap(entry.toMapID)
+			return
+		end
+		local same = ns.activeTarget and ns.activeTarget.mapID == self._mapID
+			and not ns.activeTarget.isCorpse
+			and math.abs((ns.activeTarget.nx or -9) - entry.nx) < 0.005
+			and math.abs((ns.activeTarget.ny or -9) - entry.ny) < 0.005
+		if same then
+			Core.clearWaypoint()
+		else
+			local destName = Core.getMapName(entry.toMapID)
+			local roadName = L(entry.tr, entry.en)
+			local label = (roadName and roadName ~= "") and (destName .. " (" .. roadName .. ")") or destName
+			Core.setWaypoint(self._mapID, entry.nx, entry.ny, label, nil)
+		end
+	end)
+
+	Pools.zoneEntrances[idx] = pin
 	return pin
 end
 
@@ -1583,6 +1699,7 @@ local function refreshCanvasPins()
 	hidePool(Pools.dungeons)
 	hidePool(Pools.professions)
 	hidePool(Pools.hiddenPasses)
+	hidePool(Pools.zoneEntrances)
 	hideHoverRegion()
 	hideActiveRegion()
 
@@ -1773,13 +1890,41 @@ local function refreshCanvasPins()
 		end
 	end
 
+	-- 4c. Zone Entrances / Border Roads (directional arrows to neighboring zones)
+	if ns.db.showZoneEntrances ~= false and ns.ZONE_ENTRANCES_BY_MAP then
+		local zeList = ns.ZONE_ENTRANCES_BY_MAP[mapID]
+		if zeList then
+			local zeCount = 0
+			for i = 1, #zeList do
+				local entry = zeList[i]
+				if (not entry.foreverOnly) or ns.isForever then
+					zeCount = zeCount + 1
+					local pin = H.acquireZoneEntrancePin(zeCount)
+					pin._entrance = entry
+					pin._mapID = mapID
+					pin:SetScale(pScale)
+					pin:SetFrameLevel(baseLvl + 4)
+					pin:ClearAllPoints()
+					pin:SetPoint("CENTER", W.overlay, "TOPLEFT", (entry.nx * cw) / pScale, -(entry.ny * ch) / pScale)
+					if pin._arrow and pin._arrow.SetRotation then
+						pin._arrow:SetRotation(entry.rot or 0)
+					end
+					if pin._hl and pin._hl.SetRotation then
+						pin._hl:SetRotation(entry.rot or 0)
+					end
+					pin:Show()
+				end
+			end
+		end
+	end
+
 	-- 5. The travel advice's route
 	pcall(H.drawRoute, mapID, cw, ch)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Zero-Clutter BOTTOMRIGHT Zone Info Pill (Quest Level + Fishing + Quest Count + Exploration %!)
--- Sits at BOTTOMRIGHT (-38, 6) of GetCanvasContainer() — never overlaps long top subzone titles!
+-- Integrated Bottom-Center Zone Info Bar (Quest Level + Fishing + Quest Count + Exploration %!)
+-- Bolted flush underneath GetCanvasContainer() — fixed integral part of WorldMapFrame, always centered!
 
 local function formatZoneInfoLine(mapID, includeName)
 	local info = Core.getZoneInfo(mapID)
@@ -1895,19 +2040,67 @@ local function updateZoneInfoBar(overrideMapID, isContinentHover)
 	bar:Show()
 end
 
+function H.placeCoordsBar()
+	local bar = W.coordsBar
+	if not bar then return end
+	bar:ClearAllPoints()
+	bar:SetPoint("BOTTOM", getCanvasContainer(), "BOTTOM", 0, S.coordsBarY or 6)
+end
+
 local function positionZoneInfoBar()
 	local bar = W.zoneBar
 	if not bar or not WorldMapFrame then return end
-	local parent = getCanvasContainer()
-	if not parent then return end
+	local host = getCanvasContainer()
+	if not host then return end
 	local sc = (ns.db and num(ns.db.infoBarScale)) or 1.0
 	if sc < 0.70 then sc = 0.70 elseif sc > 1.40 then sc = 1.40 end
+	-- Fixed window bezel component: clear any legacy dragged offset so it ALWAYS stays centered on the map
+	if ns.db and ns.db.infoBarOffset ~= nil then
+		ns.db.infoBarOffset = nil
+	end
 	bar:SetScale(sc)
-	local off = ns.db and ns.db.infoBarOffset
-	local ox = (type(off) == "table" and num(off[1])) or (ns.isClassicEra and -10 or -36)
-	local oy = (type(off) == "table" and num(off[2])) or 2
 	bar:ClearAllPoints()
-	bar:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", ox / sc, oy / sc)
+	local isMax = WorldMapFrame.IsMaximized and WorldMapFrame:IsMaximized()
+	local dockBelow = true
+	if isMax then
+		-- Big/maximized map: dock flush under the bottom bezel when there is screen room below;
+		-- if the maximized map fills the screen vertically (e.g. Classic Era fullscreen or high UI scale),
+		-- tuck cleanly inside the bottom-center edge so it never clips off-screen.
+		local hBottom = host.GetBottom and num(host:GetBottom())
+		if hBottom then
+			local hScale = (host.GetEffectiveScale and num(host:GetEffectiveScale())) or 1
+			local wfScale = (WorldMapFrame.GetEffectiveScale and num(WorldMapFrame:GetEffectiveScale())) or hScale
+			if hScale <= 0 then hScale = 1 end
+			if wfScale <= 0 then wfScale = hScale end
+			dockBelow = (hBottom * hScale) >= ((28 * sc + 6) * wfScale)
+		else
+			dockBelow = false
+		end
+	end
+	if dockBelow then
+		-- Dock flush underneath the bottom bronze bezel, always horizontally centered on the map canvas
+		bar:SetPoint("TOP", host, "BOTTOM", 0, -3 / sc)
+	else
+		-- Fullscreen maximized fallback: flush bottom-center inside the map canvas
+		bar:SetPoint("BOTTOM", host, "BOTTOM", 0, 2 / sc)
+	end
+	-- The coordinates bar (Classic Era) stands at the same edge: it makes room for this one
+	S.coordsBarY = (not dockBelow and ns.db and ns.db.showZoneInfoBar) and (2 + 28 * sc + 4) or 6
+	H.placeCoordsBar()
+end
+
+function H.runZoneBarPosition()
+	S.zoneBarPosPending = false
+	pcall(positionZoneInfoBar)
+end
+
+function H.scheduleZoneBarPosition()
+	positionZoneInfoBar()
+	if S.zoneBarPosPending then return end
+	if C_Timer and C_Timer.After then
+		S.zoneBarPosPending = true
+		C_Timer.After(0, H.runZoneBarPosition)
+	end
 end
 
 function UI.resetInfoBarPosition()
@@ -1916,15 +2109,14 @@ end
 
 local function buildZoneInfoBar()
 	if W.zoneBar or not WorldMapFrame then return end
-	local parent = getCanvasContainer()
-	local bar = CreateFrame("Button", "NavigatorForeverZoneInfoBar", parent)
+	-- Parent to WorldMapFrame (not ScrollContainer) so docking underneath the bottom bezel is never clipped!
+	-- Fixed window piece: never movable/draggable.
+	local bar = CreateFrame("Button", "NavigatorForeverZoneInfoBar", WorldMapFrame)
 	bar:SetSize(280, 28)
 	bar:SetFrameStrata("HIGH")
 	bar:SetFrameLevel(3010)
-	bar:SetMovable(true)
 	if bar.SetClampedToScreen then bar:SetClampedToScreen(true) end
 	bar:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	bar:RegisterForDrag("LeftButton")
 
 	local capW = 36
 	local capL = bar:CreateTexture(nil, "BACKGROUND")
@@ -1959,42 +2151,13 @@ local function buildZoneInfoBar()
 	bar._discMeasure = discMeasure
 
 	local function getBarTipAnchor()
-		local p = getCanvasContainer()
-		if p and p.GetTop and p.GetBottom and bar.GetTop and bar.GetBottom then
-			local pt, pb = num(p:GetTop()), num(p:GetBottom())
-			local bt, bb = num(bar:GetTop()), num(bar:GetBottom())
-			local pe = (p.GetEffectiveScale and num(p:GetEffectiveScale())) or 1
-			local be = (bar.GetEffectiveScale and num(bar:GetEffectiveScale())) or 1
-			if pt and pb and bt and bb and ((bt + bb) * 0.5 * be) > ((pt + pb) * 0.5 * pe) then
-				return "ANCHOR_BOTTOM"
-			end
-		end
-		return "ANCHOR_TOPLEFT"
+		return "ANCHOR_TOP"
 	end
 
-	local function finishBarDrag()
-		if bar.StopMovingOrSizing then bar:StopMovingOrSizing() end
-		local p = getCanvasContainer()
-		if ns.db and p and p.GetRight and p.GetBottom and bar.GetRight and bar.GetBottom then
-			local pr, pb = num(p:GetRight()), num(p:GetBottom())
-			local br, bb = num(bar:GetRight()), num(bar:GetBottom())
-			local pe = (p.GetEffectiveScale and num(p:GetEffectiveScale())) or 1
-			local be = (bar.GetEffectiveScale and num(bar:GetEffectiveScale())) or 1
-			if pr and pb and br and bb and pe > 0 then
-				ns.db.infoBarOffset = {
-					(br * be - pr * pe) / pe,
-					(bb * be - pb * pe) / pe,
-				}
-				positionZoneInfoBar()
-			end
-		end
-	end
-
-	-- Interactive Discovery segment right on the Zone Info Plaque: Left-click = Show, Right-click = Hide!
+	-- Interactive Discovery segment right on the Zone Info Plaque: Left-click toggles discovery points!
 	local discBtn = CreateFrame("Button", nil, bar)
 	discBtn:SetFrameLevel((bar:GetFrameLevel() or 3010) + 4)
 	discBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	discBtn:RegisterForDrag("LeftButton")
 	discBtn:Hide()
 	local discHl = discBtn:CreateTexture(nil, "HIGHLIGHT")
 	discHl:SetAllPoints(discBtn)
@@ -2043,10 +2206,6 @@ local function buildZoneInfoBar()
 
 	discBtn:SetScript("OnMouseDown", function() tintBar(0.86, 0.82, 0.78) end)
 	discBtn:SetScript("OnMouseUp", function() tintBar(1, 1, 1) end)
-	discBtn:SetScript("OnDragStart", function()
-		if bar.StartMoving then bar:StartMoving() end
-	end)
-	discBtn:SetScript("OnDragStop", finishBarDrag)
 	discBtn:SetScript("OnClick", function(self, btn)
 		if not ns.db or btn ~= "LeftButton" then return end
 		ns.db.showDiscovery = not (ns.db.showDiscovery ~= false)
@@ -2067,10 +2226,6 @@ local function buildZoneInfoBar()
 
 	bar:SetScript("OnMouseDown", function() tintBar(0.86, 0.82, 0.78) end)
 	bar:SetScript("OnMouseUp", function() tintBar(1, 1, 1) end)
-	bar:SetScript("OnDragStart", function(self)
-		if self.StartMoving then self:StartMoving() end
-	end)
-	bar:SetScript("OnDragStop", finishBarDrag)
 	bar:SetScript("OnClick", function(_, btn)
 		if btn ~= "LeftButton" then return end
 		if IsShiftKeyDown and IsShiftKeyDown() then
@@ -2144,7 +2299,7 @@ local function buildZoneInfoBar()
 		end
 
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddLine(T(L("Sol tık: Menü | Shift+Tık: En yakın | Sürükle: Taşı", "Left-click: Menu | Shift-click: Nearest | Drag: Move")), 0.65, 0.75, 0.85)
+		GameTooltip:AddLine(T(L("Sol tık: Menü | Shift+Tık: En yakın", "Left-click: Menu | Shift-click: Nearest")), 0.65, 0.75, 0.85)
 		if analysis or ns.CONTINENT_MAPS[mapID] then
 			GameTooltip:AddLine(T(L("Keşif simgesi: Sol tık Aç / Gizle", "Discovery icon: Left-click Toggle")), 0.78, 0.90, 0.78)
 		end
@@ -5353,6 +5508,7 @@ local function buildSettingsHolder(parent)
 	addCheck("showMinimapButton",           L("Minimap Düğmesini Göster", "Show the Minimap Button"))
 	addCheck("showDungeons",                L("Zindan ve Raid Girişleri", "Dungeon & Raid Entrances"))
 	addCheck("showHiddenPasses",            L("Gizli Geçitler & Tüneller (Bonus)", "Hidden Passes & Tunnels (Bonus)"))
+	addCheck("showZoneEntrances",           L("Bölge Girişleri & Sınır Yolları", "Zone Entrances & Border Roads"))
 	addCheck("showTrackerHUD",              L("3D Navigasyon Oku (Pusula)", "3D Navigation Arrow HUD"))
 
 	-- 3D Navigation Arrow style picker (8 true-3D sprite-sheet arrows + classic Compass Ring, live-switchable!)
@@ -5465,7 +5621,9 @@ local function buildSettingsHolder(parent)
 	addCheck("hideHudInCombat",             L("Savaşta Navigasyon Okunu Gizle", "Hide Navigation Arrow in Combat"))
 	addCheck("autoClearOnArrival",          L("Hedefe Gelince 3D Oku Otomatik Kaldır", "Auto-Clear 3D Arrow on Arrival"))
 	addCheck("travelAdvice",                L("Yol Tarifi (Yollar, Kuşçu, Hearthstone, Zeplin)", "Directions (Roads, Flights, Hearthstone, Boats)"))
+	addCheck("showFlightTimes",             L("Uçuş Haritasında Tahmini Uçuş Süresi", "Show Flight Duration on Flight Map"))
 	addCheck("rightClickQuestNav",          L("Haritada Görev/Pin Sağ Tık & Shift+Tık Navigasyon", "Right-Click / Shift-Click Map Quests to Navigate"))
+	addCheck("minimapRightClickNav",        L("Minimap'te Sağ Tıkla Navigasyon (Nokta & Questie)", "Right-Click Minimap to Navigate (Spot & Questie)"))
 	addCheck("trackCorpse",                 L("Ölünce Cesedi Göster", "Track Corpse on Death"))
 	addCheck("showQuestTimers",             L("Görev Sürelerini Ekranda Göster", "Show Quest Timers on Screen"))
 	if ns.isClassicEra then
@@ -6284,7 +6442,6 @@ local function buildCoordsBar()
 	local parent = getCanvasContainer()
 	local bar = CreateFrame("Frame", nil, parent, BD)
 	bar:SetSize(270, 22)
-	bar:SetPoint("BOTTOM", parent, "BOTTOM", 0, 6)
 	bar:SetFrameStrata("HIGH")
 	bar:SetFrameLevel(3010)
 	styleTranslucentPill(bar)
@@ -6331,6 +6488,7 @@ local function buildCoordsBar()
 	end)
 
 	W.coordsBar = bar
+	H.placeCoordsBar()
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -6961,6 +7119,9 @@ end
 
 function UI.setCombatState(inCombat)
 	S.inCombat = inCombat == true
+	if not S.inCombat and S.miniClickPending then
+		H.syncMinimapRightClick()
+	end
 	updateTrackerHUDVisibility()
 end
 
@@ -6976,6 +7137,7 @@ function UI.applyMapScale()
 	else
 		WorldMapFrame:SetScale(ns.db.mapScale or 1.0)
 	end
+	H.scheduleZoneBarPosition()
 end
 
 local function buildFadeWatcher()
@@ -7371,7 +7533,7 @@ function H.rebuildMinimapEntries(mapID)
 		local hpList = ns.HIDDEN_PASSES_BY_MAP[mapID]
 		for i = 1, #hpList do
 			local entry = hpList[i]
-			if entry.pass and ((not entry.pass.foreverOnly) or ns.isForever) then
+			if entry.pass and not entry.isContinent and ((not entry.pass.foreverOnly) or ns.isForever) then
 				entries[#entries + 1] = {
 					kind = "hiddenPass",
 					mapID = mapID,
@@ -7521,6 +7683,21 @@ function H.styleMinimapPin(pin, e, baseLvl)
 	end
 end
 
+-- Classic Era's own buttons at the edge of the minimap that answer a right-click (group finder, battleground queue,
+-- tracking) lie partly under the overlay, which would take that click: they go above it
+H.MINIMAP_BUTTONS = { "LFGMinimapFrame", "MiniMapBattlefieldFrame", "MiniMapTracking" }
+function H.raiseMinimapButtons()
+	local level = W.miniOverlay and W.miniOverlay._lastLvl
+	if not level or not ns.isClassicEra then return end
+	for i = 1, #H.MINIMAP_BUTTONS do
+		local b = _G[H.MINIMAP_BUTTONS[i]]
+		local now = type(b) == "table" and b.SetFrameLevel and b.GetFrameLevel and num(b:GetFrameLevel())
+		if now and now <= level and not (InCombatLockdown and InCombatLockdown() and b.IsProtected and b:IsProtected()) then
+			b:SetFrameLevel(level + 1)
+		end
+	end
+end
+
 -- What the minimap shows now: its pixels per yard, how it is turned, its edge and the frame level for what is drawn on
 -- it; nil when that cannot be told
 function H.readMinimapView()
@@ -7551,6 +7728,7 @@ function H.readMinimapView()
 	if W.miniOverlay._lastLvl ~= view.level then
 		W.miniOverlay:SetFrameLevel(view.level)
 		W.miniOverlay._lastLvl = view.level
+		H.raiseMinimapButtons()
 	end
 	return view
 end
@@ -7749,6 +7927,112 @@ function H.updateMinimapPins(forceRebuild)
 	return pMap, px, py, view
 end
 
+-- Inverse of H.onMinimap: converts a screen cursor position over Minimap into (mapID, nx, ny), or nil outside the map.
+function H.minimapCursorToMapPos(cursorX, cursorY)
+	if not Minimap or (Minimap.IsShown and not Minimap:IsShown()) then return nil end
+	local mx, my = num(cursorX), num(cursorY)
+	if (not mx or not my) and GetCursorPosition then
+		local okG, gx, gy = pcall(GetCursorPosition)
+		if okG then mx, my = num(gx), num(gy) end
+	end
+	if not mx or not my then return nil end
+	local sc = (Minimap.GetEffectiveScale and num(Minimap:GetEffectiveScale())) or 1
+	if sc <= 0 then return nil end
+	local cx, cy = nil, nil
+	if Minimap.GetCenter then
+		local okC, x, y = pcall(Minimap.GetCenter, Minimap)
+		if okC then cx, cy = num(x), num(y) end
+	end
+	if not cx or not cy then return nil end
+
+	local view = H.readMinimapView()
+	if not view or not view.pxPerYd or view.pxPerYd <= 0 then return nil end
+	local mw = (Minimap.GetWidth and num(Minimap:GetWidth())) or 140
+	local mh = (Minimap.GetHeight and num(Minimap:GetHeight())) or 140
+	local ox, oy = (mx / sc) - cx, (my / sc) - cy
+	if view.square then
+		if math.abs(ox) > mw * 0.5 or math.abs(oy) > mh * 0.5 then return nil end
+	else
+		local r = math.min(mw, mh) * 0.5
+		if ox * ox + oy * oy > r * r then return nil end
+	end
+
+	local pMap, px, py = Core.getPlayerMapAndPos()
+	if not pMap or not px or not py then return nil end
+	local ww, wh = Core.getMapWorldSize(pMap)
+	if not ww or not wh or ww <= 0 or wh <= 0 then return nil end
+
+	local ux, uy = ox / view.pxPerYd, oy / view.pxPerYd
+	local east = ux * view.cosF - uy * view.sinF
+	local north = ux * view.sinF + uy * view.cosF
+	local nx = px + east / ww
+	local ny = py - north / wh
+	-- Beyond the edge of this map, as at a city's gate: the place on the map next to it
+	if nx < 0 or nx > 1 or ny < 0 or ny > 1 then
+		local far, fx, fy = nil, nil, nil
+		if ns.Travel and ns.Travel.spotBeyond then far, fx, fy = ns.Travel.spotBeyond(pMap, px, py, north, east) end
+		return far, fx, fy
+	end
+	if nx < 0.002 then nx = 0.002 elseif nx > 0.998 then nx = 0.998 end
+	if ny < 0.002 then ny = 0.002 elseif ny > 0.998 then ny = 0.998 end
+	return pMap, nx, ny
+end
+
+-- Plain Right-Click on Minimap: prefers a hovered Questie minimap icon (toggleable), else navigates to the clicked spot.
+function H.onMinimapRightClick(cursorX, cursorY)
+	if not ns.db or ns.db.minimapRightClickNav == false then return false end
+	if (IsShiftKeyDown and IsShiftKeyDown()) or (IsControlKeyDown and IsControlKeyDown()) or (IsAltKeyDown and IsAltKeyDown()) then
+		return false
+	end
+
+	local pMap = Core.getPlayerMapAndPos()
+	local qMap, qx, qy, qLabel = H.findHoveredQuestieTarget(pMap, true)
+	if qMap and qx and qy then
+		local same = ns.activeTarget and ns.activeTarget.mapID == qMap
+			and not ns.activeTarget.isCorpse
+			and math.abs((ns.activeTarget.nx or -9) - qx) < 0.005
+			and math.abs((ns.activeTarget.ny or -9) - qy) < 0.005
+		if same then
+			Core.clearWaypoint()
+		else
+			Core.setWaypoint(qMap, qx, qy, qLabel, nil)
+		end
+		return true
+	end
+
+	local mapID, nx, ny = H.minimapCursorToMapPos(cursorX, cursorY)
+	if not mapID then return false end
+	local label = Core.getMapName(mapID) or L("Minimap Noktası", "Minimap Point")
+	Core.setWaypoint(mapID, nx, ny, label, nil)
+	return true
+end
+
+-- Enables RightButton-only capture on W.miniOverlay (sits at Minimap+12, above both Blizzard Minimap & FlareUI surface)
+-- while letting LeftButton pings, MiddleButton menus, mouse wheel zoom, and all hover tooltips pass straight through.
+function H.syncMinimapRightClick()
+	local overlay = W.miniOverlay
+	if not overlay then return end
+	H.raiseMinimapButtons()
+	local on = (not ns.db) or ns.db.minimapRightClickNav ~= false
+	if overlay.SetPassThroughButtons and overlay.SetMouseClickEnabled and overlay.SetMouseMotionEnabled then
+		overlay:SetMouseMotionEnabled(false)
+		if overlay.EnableMouseWheel then overlay:EnableMouseWheel(false) end
+		-- The game blocks SetPropagateMouseMotion and SetPassThroughButtons in combat: called once, outside of it
+		if not S.miniPassSet then
+			if InCombatLockdown and InCombatLockdown() then
+				overlay:SetMouseClickEnabled(false)
+				S.miniClickPending = true
+				return
+			end
+			if overlay.SetPropagateMouseMotion then pcall(overlay.SetPropagateMouseMotion, overlay, true) end
+			pcall(overlay.SetPassThroughButtons, overlay, "LeftButton", "MiddleButton", "Button4", "Button5")
+			S.miniPassSet = true
+		end
+		S.miniClickPending = nil
+		overlay:SetMouseClickEnabled(on)
+	end
+end
+
 function H.buildMinimapPins()
 	if W.miniOverlay or not Minimap then return end
 	local overlay = CreateFrame("Frame", "NavigatorForeverMinimapOverlay", Minimap)
@@ -7757,6 +8041,43 @@ function H.buildMinimapPins()
 	overlay:SetFrameLevel(initLvl)
 	overlay._lastLvl = initLvl
 	if overlay.EnableMouse then overlay:EnableMouse(false) end
+
+	local function onMiniDown(_, btn)
+		if btn ~= "RightButton" then return end
+		if GetCursorPosition then
+			local okG, gx, gy = pcall(GetCursorPosition)
+			if okG then S.miniDownX, S.miniDownY = num(gx), num(gy) end
+		end
+		S.miniDownT = (GetTime and GetTime()) or 0
+	end
+	local function onMiniUp(_, btn)
+		if btn ~= "RightButton" then return end
+		local dx, dy, dt = 0, 0, 0
+		if S.miniDownX and S.miniDownY and GetCursorPosition then
+			local okG, gx, gy = pcall(GetCursorPosition)
+			if okG and num(gx) and num(gy) then
+				local sc = (Minimap.GetEffectiveScale and num(Minimap:GetEffectiveScale())) or 1
+				if sc <= 0 then sc = 1 end
+				dx = math.abs(gx - S.miniDownX) / sc
+				dy = math.abs(gy - S.miniDownY) / sc
+			end
+		end
+		if S.miniDownT and S.miniDownT > 0 and GetTime then
+			dt = (GetTime() or 0) - S.miniDownT
+		end
+		S.miniDownX, S.miniDownY, S.miniDownT = nil, nil, nil
+		-- Ignore drags / long holds so accidental drags never place a waypoint
+		if dx > 6 or dy > 6 or dt > 0.45 then return end
+		pcall(H.onMinimapRightClick)
+	end
+
+	if overlay.SetPassThroughButtons and overlay.SetMouseClickEnabled and overlay.SetMouseMotionEnabled then
+		overlay:SetScript("OnMouseDown", onMiniDown)
+		overlay:SetScript("OnMouseUp", onMiniUp)
+	elseif Minimap.HookScript then
+		pcall(Minimap.HookScript, Minimap, "OnMouseDown", onMiniDown)
+		pcall(Minimap.HookScript, Minimap, "OnMouseUp", onMiniUp)
+	end
 
 	local acc = 0
 	overlay:SetScript("OnUpdate", function(_, elapsed)
@@ -7772,6 +8093,7 @@ function H.buildMinimapPins()
 	end)
 
 	W.miniOverlay = overlay
+	H.syncMinimapRightClick()
 	S.miniDirty = true
 	pcall(H.updateMinimapPins, true)
 end
@@ -7962,10 +8284,15 @@ local function isPinUnderCursor(pin)
 	return false
 end
 
-function H.extractQuestieIconTarget(f, mapID)
+function H.extractQuestieIconTarget(f, mapID, wantMinimap)
 	local tf = type(f)
 	if tf ~= "table" and tf ~= "userdata" then return nil end
-	if f.miniMapIcon or f.hidden or type(f.data) ~= "table" then return nil end
+	if f.hidden or type(f.data) ~= "table" then return nil end
+	if wantMinimap then
+		if not f.miniMapIcon then return nil end
+	elseif f.miniMapIcon then
+		return nil
+	end
 	if f.IsShown and not f:IsShown() then return nil end
 	if f.IsVisible and not f:IsVisible() then return nil end
 	local fx, fy = num(f.x), num(f.y)
@@ -8003,14 +8330,14 @@ function H.extractQuestieIconTarget(f, mapID)
 	return targetMap, tx, ty, label
 end
 
-function H.findHoveredQuestieTarget(mapID)
+function H.findHoveredQuestieTarget(mapID, wantMinimap)
 	-- Fast O(1) check via WoW's mouse focus stack first
 	local getFoci = _G.GetMouseFoci
 	if type(getFoci) == "function" then
 		local okF, foci = pcall(getFoci)
 		if okF and type(foci) == "table" then
 			for i = 1, #foci do
-				local tm, tx, ty, lbl = H.extractQuestieIconTarget(foci[i], mapID)
+				local tm, tx, ty, lbl = H.extractQuestieIconTarget(foci[i], mapID, wantMinimap)
 				if tm then return tm, tx, ty, lbl end
 			end
 		end
@@ -8019,13 +8346,13 @@ function H.findHoveredQuestieTarget(mapID)
 		if type(getFocus) == "function" then
 			local okF, focus = pcall(getFocus)
 			if okF and focus then
-				local tm, tx, ty, lbl = H.extractQuestieIconTarget(focus, mapID)
+				local tm, tx, ty, lbl = H.extractQuestieIconTarget(focus, mapID, wantMinimap)
 				if tm then return tm, tx, ty, lbl end
 			end
 		end
 	end
 
-	-- Fallback scan over QuestieMap's active world-map icon tables
+	-- Fallback scan over QuestieMap's active icon tables (world map or minimap depending on wantMinimap)
 	local qLoader = _G.QuestieLoader
 	if not qLoader or not qLoader.ImportModule then return nil end
 	local okM, QMap = pcall(qLoader.ImportModule, qLoader, "QuestieMap")
@@ -8033,7 +8360,7 @@ function H.findHoveredQuestieTarget(mapID)
 
 	local function checkFrameRef(ref)
 		local f = (type(ref) == "string") and _G[ref] or ref
-		return H.extractQuestieIconTarget(f, mapID)
+		return H.extractQuestieIconTarget(f, mapID, wantMinimap)
 	end
 
 	if type(QMap.questIdFrames) == "table" then
@@ -8276,6 +8603,7 @@ function UI.refreshAll()
 		positionMinimapButton()
 		W.miniBtn:SetShown(ns.db.showMinimapButton ~= false)
 	end
+	H.syncMinimapRightClick()
 	S.miniDirty = true
 	S.miniPinRendered = false
 	S.miniWayLegs = nil
@@ -8512,10 +8840,53 @@ function H.autoOpenPanelWithMap()
 	setActiveTab(tab)
 end
 
+-- Append estimated or measured flight duration under Blizzard's cost line in the Flight Map (TaxiFrame) tooltip.
+function H.appendTaxiTooltipDuration(slot)
+	if not ns.db or ns.db.showFlightTimes == false then return end
+	if not (GameTooltip and GameTooltip.IsShown and GameTooltip:IsShown()) then return end
+	if not (ns.Travel and ns.Travel.getTaxiSlotDuration and ns.Travel.formatDuration) then return end
+	if type(slot) ~= "number" or ns.isSecret(slot) or slot <= 0 then return end
+	local sec, exact, stops = ns.Travel.getTaxiSlotDuration(slot)
+	if not sec then return end
+	local durText = ns.Travel.formatDuration(sec, ns.isTr(), exact)
+	if not durText then return end
+	local prefix = exact and L("Uçuş süresi: ", "Flight time: ") or L("Tahmini uçuş: ", "Est. flight: ")
+	local line = prefix .. durText
+	if type(stops) == "number" and stops > 0 then
+		line = line .. string.format(L(" (%d aktarma)", stops == 1 and " (%d stop)" or " (%d stops)"), stops)
+	end
+	GameTooltip:AddLine(T(line), 0.55, 0.88, 1.0)
+	GameTooltip:Show()
+end
+
+function H.hookTaxiTooltip()
+	if not S.taxiHooked and hooksecurefunc and type(TaxiNodeOnButtonEnter) == "function" then
+		S.taxiHooked = true
+		pcall(hooksecurefunc, "TaxiNodeOnButtonEnter", function(button)
+			if not button or not button.GetID then return end
+			local ok, slot = pcall(button.GetID, button)
+			if ok then pcall(H.appendTaxiTooltipDuration, slot) end
+		end)
+	end
+	if not S.flightMapPinHooked and hooksecurefunc and type(FlightMap_FlightPointPinMixin) == "table"
+		and type(FlightMap_FlightPointPinMixin.OnMouseEnter) == "function" then
+		S.flightMapPinHooked = true
+		pcall(hooksecurefunc, FlightMap_FlightPointPinMixin, "OnMouseEnter", function(pin)
+			local slot = pin and pin.taxiNodeData and pin.taxiNodeData.slotIndex
+			if slot then pcall(H.appendTaxiTooltipDuration, slot) end
+		end)
+	end
+end
+
+function UI.onTaxiMapOpened()
+	H.hookTaxiTooltip()
+end
+
 function UI.init()
 	if S.worldMapHooked then return end
 	S.worldMapHooked = true
 
+	H.hookTaxiTooltip()
 	buildTrackerHUD()
 	buildQuestTimerFrame()
 	buildMinimapButton()
@@ -8580,8 +8951,10 @@ function UI.init()
 				end
 				W.menu:Hide()
 			end
+			H.scheduleZoneBarPosition()
 		end)
 		WorldMapFrame.QuestLog:HookScript("OnShow", function()
+			H.scheduleZoneBarPosition()
 			local function syncOnQuestLogShow()
 				if ns.isClassicEra then return end
 				if not WorldMapFrame or not WorldMapFrame.IsShown or not WorldMapFrame:IsShown() then return end
@@ -8610,12 +8983,21 @@ function UI.init()
 					else
 						pcall(positionMenu)
 					end
+					pcall(positionZoneInfoBar)
 				end)
 			end
 		end)
 	end
 
+	local canvasHost = getCanvasContainer()
+	if canvasHost and canvasHost.HookScript then
+		canvasHost:HookScript("OnSizeChanged", H.scheduleZoneBarPosition)
+	end
+
 	if hooksecurefunc then
+		if WorldMapFrame.SynchronizeDisplayState then
+			hooksecurefunc(WorldMapFrame, "SynchronizeDisplayState", H.scheduleZoneBarPosition)
+		end
 		if WorldMapFrame.OnMapChanged then
 			hooksecurefunc(WorldMapFrame, "OnMapChanged", function()
 				S.contBatchGen = (S.contBatchGen or 0) + 1
@@ -8634,6 +9016,7 @@ function UI.init()
 		if WorldMapFrame.Maximize then
 			hooksecurefunc(WorldMapFrame, "Maximize", function()
 				UI.applyMapScale()
+				H.scheduleZoneBarPosition()
 				if not ns.isClassicEra and W.menu and W.menu:IsShown() then
 					S.reopenWithQuestLog = true
 					W.menu:Hide()
@@ -8646,6 +9029,7 @@ function UI.init()
 		if WorldMapFrame.Minimize then
 			hooksecurefunc(WorldMapFrame, "Minimize", function()
 				UI.applyMapScale()
+				H.scheduleZoneBarPosition()
 				local function syncAfterMin()
 					if not WorldMapFrame or not WorldMapFrame.IsShown or not WorldMapFrame:IsShown() then return end
 					if not ns.isClassicEra and S.reopenWithQuestLog and WorldMapFrame.QuestLog and WorldMapFrame.QuestLog:IsShown() then
@@ -8657,6 +9041,7 @@ function UI.init()
 					elseif W.menu and W.menu:IsShown() then
 						positionMenu()
 					end
+					positionZoneInfoBar()
 				end
 				if C_Timer and C_Timer.After then
 					C_Timer.After(0, function() pcall(syncAfterMin) end)

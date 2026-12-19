@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Sürüm 0.5.2 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.6.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 0.2.3'e kadar adı **Map Forever** idi. CurseForge'da bu adı başka bir eklenti kullandığı için 0.3.0'dan itibaren klasör `NavigatorForever`, komut `/nf`.
 
@@ -69,7 +69,7 @@ Sürüm 0.5.2 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 - **4 Seçilebilir Özel Keşif İkonu** (Ayarlar sekmesinden veya `/nf ikon` ile `/reload` gerekmeden anında değiştirilebilir): **Pusula** (mavi-altın Logo Madalyonu, varsayılan — `DiscoveryPin.tga`), **Dürbün** (antika bronz — `DiscoverySpyglass.tga`), **Mavi** yıldız ve **Altın** yıldız (`DiscoveryStar.tga`); harita ve Questie'nin üstünde, oyuncu oku ve parti noktalarının altında doğru katmanda görünür.
 - **Orijinal Harita Sisi Korunur:** Varsayılan olarak Blizzard'ın keşif sisi bozulmaz (`revealFog = false`). Bir keşif noktasının üzerine gelindiğinde (ve aktif hedefte kalıcı olarak) kapalı araziyi açmadan yalnızca bölgenin gerçek sınırını gösteren **düz saydam mavi/yeşil silüet** çizilir. İstenirse Ayarlar'dan 5 renk tonuyla (*Mavi*, *Sepya*, *Koyu*, *Altın*, *Doğal*) tam sis kaldırma açılabilir.
 - **Otomatik Keşif Turu:** Bir alt bölge açıldığı anda seni kalan en yakın keşif noktasına otomatik yönlendirir.
-- **Bölge Bilgi Çubuğundan Hızlı Aç/Gizle:** Sağ alttaki çubuktaki keşif simgesine ve sayacına (`16/26 (62%)`) **tek sol tıkla** keşif pinlerini anında açıp gizleyebilirsin (gizliyken simge ve yüzde soluklaşır; sağ tık gerektirmez).
+- **Bölge Bilgi Çubuğundan Hızlı Aç/Gizle:** Haritanın altındaki çubukta keşif simgesine ve sayacına (`16/26 (62%)`) **tek sol tıkla** keşif pinlerini anında açıp gizleyebilirsin (gizliyken simge ve yüzde soluklaşır; sağ tık gerektirmez).
 
 <p align="center"><img src="media/shot_discovery_toggle.png" alt="Bölge Bilgi Çubuğundan sol tıkla keşif noktalarını göster, sağ tıkla gizle"></p>
 
@@ -87,6 +87,7 @@ Sürüm 0.5.2 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 ### 6. Minimap Pin Desteği
 - Dünya Haritası'nda açık olan tüm Navigator Forever pinleri (**Meslek kitap satıcıları, 225+ görev/uzmanlık verenler ve eğitmenler**, **Keşif Noktaları**, açıksa **Zindanlar**, Classic Era'da **Uçuş Noktaları**) artık **Minimap'te de** birebir görünür.
 - Canlı zoom yarıçapı (`C_Minimap.GetViewRadius()` + Classic Era zoom tablosu), **Kare (FlareUI)** ve **Yuvarlak** minimap şekli, dönen minimap, tooltip ve tıklayınca 3D ok desteği sunar.
+- **Sağ tıkla, oraya git (`minimapRightClickNav = true`):** Minimap'in herhangi bir noktasına sağ tıklayınca 3D ok orayı, Questie'nin Minimap ikonunda o görevi gösterir (ikonda ikinci sağ tık kaldırır). Sol tık yine ping atar.
 - **Dünya Haritası'ndakiyle aynı tıklamalar:** Sol tık 3D oku kurar, etkin pinde kaldırır; keşif pininde `Shift+Sol Tık` en yakın keşfedilmemiş noktaya yönlendirir. Pinler, başka eklentilerin Minimap üzerine koyduğu tıklama katmanlarının (FlareUI'nin kare minimap'i) üstünde, minimap düğme çekmecelerinin ve menülerinin altında durur.
 
 ### 7. Tam 3D Navigasyon Oku (9 Stil), Varışta Otomatik Temizleme & Ceset Takibi
@@ -96,21 +97,31 @@ Sürüm 0.5.2 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 - **Otomatik Ceset Takibi (`trackCorpse = true`):** Ölünce kızıl pusula okuyla cesedini gösterir (kıta içi bölgeler arası dahil), canlanınca eski hedefine geri döner.
 - **Uzak hedefe yol tarifi (`travelAdvice = true`):** uzaktaki ya da öbür kıtadaki hedef için pusula en çabuk yolun ilk adımını gösterir (tarafının bir kuşçusu, zeplin kulesi ya da gemi iskelesi, Hearthstone ya da Mage teleportu) ve adını yazar (`Kuşçu: Orgrimmar > Gadgetzan`); kalan adımlar altında sıralanır (`Kuşçu > Gemi > Kuşçu`). Yol sohbete bir kez yazılır, Dünya Haritası'nda nokta dizisi olarak, duraklarında oyunun kendi resimleriyle çizilir: kuşçu, oyunun jeneriğindeki goblin zeplini, tarafının gemisi (Alliance kalyonu ya da Horde dretnotu) ve Hearthstone. Uçuş yalnızca bu karakterin açtığı kuşçular arasında önerilir: onları bir kuşçuyla konuştuğunda (her kıtada bir kez) ve yeni bir uçuş yolu keşfettiğinde öğrenir. Hedefin yakınındaki kuşçu daha kapalıysa yol `Bölgeye git: Felwood` adımıyla biter ve ok seni oraya götürür.
 - **Yaya yol, yolları izler:** yürüyeceğiniz ya da binekle gideceğiniz kısım dağların üstünden düz çizgiyle değil; gerçek yollar, vadiler, köprüler ve tüneller boyunca çizilir. Ok yolun biraz ilerisini gösterir, mesafe ve süre de yol boyuncadır. Minimap de aynı altın noktaları çevrenizde gösterir; siz yürürken yerde sabit dururlar. Yol ağı bizimdir, oyunun kendi arazisinden çıkarıldı: biri WoW Forever (Zephras Isle dahil), biri Classic Era için. Hedefe yaklaşınca ve cesedinize giderken ok düz gösterir.
+- **Başkentlerde sokak sokak:** Orgrimmar, Thunder Bluff, Undercity, Stormwind City, Ironforge ve Darnassus'un içinde yol, hedefe kadar sokakları, köprüleri, rampaları ve tünelleri izler; dışarıdan gelirken kapıdan girer.
+- **Uçuş süreleri (`showFlightTimes = true`):** uçuş haritasında gidebileceğin bir yerin ücretinin altında tahmini süre ve aktarma sayısı yazar (`Tahmini uçuş: ~6 dk 37 sn (1 aktarma)`). Oraya ilk uçuşundan sonra o uçuşun süresi görünür. Tahminler bizimdir, oyunun dosyalarındaki uçuş yollarının uzunluğundan hesaplandı.
+- **Gizli geçitler ve tüneller (`showHiddenPasses = true`):** Dünya Haritası'nın çizmediği 14 geçidin (Classic Era'da 12) haritada ve Minimap'te, nereyi nereye bağladığını söyleyen bir pini var. Yolun birinden geçiyorsa adı sohbette yazar.
+- **Bölge girişleri (`showZoneEntrances = true`):** bölge haritasında yeşil bir ok, yandaki bölgeye giden her yolu, kapıyı, köprüyü ve asansörü gösterir (54 geçiş, Classic Era'da 47); nereye gittiğini ve oranın seviyelerini yazar.
 - **TomTom:** TomTom yüklüyse Navigator Forever bir kez sorar: yolu kendi 3D pusulası mı göstersin, TomTom'un oku mu? TomTom seçilince her hedef (görevler, keşif noktaları, meslekler, zindanlar, uçuşlar, harita Shift+Tık, `/nf way`, ceset) tek bir TomTom hedefi olur ve pusula gizli kalır. Ayarlar'dan (`Pusula Yerine TomTom Okunu Kullan`) ya da `/nf ok` ile değiştirilir.
 
 <p align="center"><img src="media/gallery/18_minimap.jpg" width="860" alt="Aynı yol Dünya Haritası'nda ve Minimap'te"></p>
 
+<p align="center"><img src="media/gallery/19_cities.jpg" width="860" alt="Thunder Bluff'ın içinden, köprüden The Elder Rise'a"></p>
+
+<p align="center"><img src="media/gallery/20_flights.jpg" width="860" alt="Uçuş haritasında ücretin altında tahmini uçuş süresi"></p>
+
+<p align="center"><img src="media/gallery/21_entrances.jpg" width="860" alt="Orgrimmar: ana kapıda yeşil ok, haritanın altında bilgi çubuğu"></p>
+
 <p align="center"><img src="media/shot_corpse_3d.png" alt="Oyun içi gerçek 3D navigasyon oku ile ceset takibi, mesafe ve ETA"> <img src="media/arrows_3d_showcase.png" width="440" alt="8 farklı gerçek 3D perspektifli navigasyon oku stili"></p>
 
-### 8. Taşınabilir ve Ölçeklenebilir Bölge Bilgi Çubuğu
-- Haritanın sağ altında antika bronz plaka (`InfoBar.tga`) üzerinde **Görev Seviyesi**, canlı balıkçılık becerine göre renkli **Balıkçılık Seviyesi**, **Görev Sayısı** ve **Keşif %** bilgisini gösterir; kıta haritasında fareyle bölgelerin üzerine gelince o bölgenin özetini anlık yansıtır.
-- Sürükleyerek istediğin yere taşıyabilir, Ayarlar'dan **`%70–%140`** arası büyütüp küçültebilir, `/nf sifirla` ile varsayılana döndürebilirsin.
+### 8. Bölge Bilgi Çubuğu
+- Haritanın altında, ortada (büyük harita ekranı kaplıyorsa alt kenarın içinde) antika bronz plaka (`InfoBar.tga`) üzerinde **Görev Seviyesi**, canlı balıkçılık becerine göre renkli **Balıkçılık Seviyesi**, **Görev Sayısı** ve **Keşif %** bilgisini gösterir; kıta haritasında fareyle bölgelerin üzerine gelince o bölgenin özetini anlık yansıtır.
+- Yeri sabittir; Ayarlar'dan **`%70–%140`** arası büyütüp küçültebilir, `/nf sifirla` ile varsayılana döndürebilirsin.
 - **9 yeni WoW Forever 1.60.1 zindanı** (Blizzard'ın kendi çizdiği zindan girişleriyle çiftlenmez); Classic Era'da ayrıca uçuş noktaları, koordinat çubuğu ve hareket ederken haritayı soldurma.
 
 ### 9. Ayarlar Sekmesi: Her Özelliği Aç veya Kapat
 Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) açılıp kapatılabilir; sekmenin kendi arama kutusu vardır:
 - **Keşif ve Harita Sisi:** keşif pinleri, 4 keşif ikonu (*Pusula*, *Dürbün*, *Mavi*, *Altın*), keşfedilmiş noktaları da göster, üzerine gelince alanı vurgula, Otomatik Keşif Turu, keşfedilmemiş sisi kaldır, keşfedilmemiş alanları renklendir (*Mavi*, *Sepya*, *Koyu*, *Altın*, *Doğal*).
-- **Harita ve Pusula:** paneli haritayla birlikte aç, düşük seviye görevleri gizle, Bölge Bilgi Çubuğu, meslek NPC'leri, yalnızca öğrendiğim meslekler, karşı fraksiyonun meslek NPC'leri, Minimap pinleri, Minimap düğmesi, zindan ve raid girişleri, 3D Navigasyon oku + 9 seçilebilir ok stili (8 tam 3D + Pusula), pusula yerine TomTom okunu kullan (TomTom yüklüyse), savaşta gizle, varışta otomatik temizle, yol tarifi (yollar, kuşçu, Hearthstone, zeplin), haritada Sağ Tık & Shift+Tık navigasyonu, ceset takibi.
+- **Harita ve Pusula:** paneli haritayla birlikte aç, düşük seviye görevleri gizle, Bölge Bilgi Çubuğu, meslek NPC'leri, yalnızca öğrendiğim meslekler, karşı fraksiyonun meslek NPC'leri, Minimap pinleri, Minimap düğmesi, zindan ve raid girişleri, 3D Navigasyon oku + 9 seçilebilir ok stili (8 tam 3D + Pusula), pusula yerine TomTom okunu kullan (TomTom yüklüyse), savaşta gizle, varışta otomatik temizle, yol tarifi (yollar, kuşçu, Hearthstone, zeplin), uçuş haritasında uçuş süresi, haritada Sağ Tık & Shift+Tık navigasyonu, Minimap'te sağ tık navigasyonu, gizli geçitler, bölge girişleri, ceset takibi.
 - **Görünüm ve Araçlar:** harita ölçeği ve Bilgi Çubuğu boyutu (`%70–%140`) ile sıfırlama, dil (`TR / EN`), gerçek Türkçe harfler veya ASCII ve sohbete durum raporu.
 
 <p align="center"><img src="media/shot_settings.png" width="74%" alt="Ayarlar sekmesi"> <img src="media/shot_settings_2.png" width="22%" alt="Ayarlar sekmesi, pusula ve görünüm seçenekleri"></p>
@@ -133,9 +144,12 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 | **Keşif pini (Dünya Haritası)** | Sol tık / Shift+Tık | 3D ok koy veya kaldır / En yakın keşif noktasına yönlendir |
 | **Meslek / Zindan / Uçuş pini** | Sol tık | 3D ok koy |
 | **Zindan girişi, Dungeon Journal yüklüyse (Forever)** | Shift+Tık | O zindanın Dungeon Journal sayfasını aç |
+| **Minimap, herhangi bir nokta ya da Questie ikonu** | Sağ tık | 3D oku oraya çevir (ikonda ikinci kez: kaldır) |
 | **3D Navigasyon Oku (HUD)** | Sol tık / Shift+Tık / Sağ tık / Alt+Sürükle | Hedef haritası / En yakın keşif / Temizle / Taşı |
 | **Minimap düğmesi** | Sol tık / Sağ tık / Shift+Sol Tık / Sürükle | Haritayı ve paneli aç / En yakın keşif / Düğmeyi gizle / Minimap'in kenarında taşı |
-| **Bölge Bilgi Çubuğu** | Sol tık / Shift+Tık / Sürükle | Paneli aç-kapa / En yakın keşif / Çubuğu taşı |
+| **Bölge Bilgi Çubuğu** | Sol tık / Shift+Tık | Paneli aç-kapa / En yakın keşif |
+| **Bölge girişi (yeşil ok)** | Sol tık / Sağ tık | 3D ok koy veya kaldır / Yandaki bölgenin haritasını aç |
+| **Gizli geçit** | Sol tık | 3D ok koy veya kaldır (kıta haritasında sol tık bölgesini açar, sağ tık oku koyar) |
 | **Çubuktaki Keşif simgesi (`16/26`)** | Sol tık | Keşif noktalarını aç / gizle (gizliyken soluklaşır) |
 
 ---
@@ -168,7 +182,7 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 
 ## Kurulum
 
-1. Güncel `NavigatorForever-0.5.2.zip` dosyasını indir (veya CurseForge üzerinden kur).
+1. Güncel `NavigatorForever-0.6.0.zip` dosyasını indir (veya CurseForge üzerinden kur).
 2. `NavigatorForever` klasörünü oyun dizinindeki `Interface\AddOns\` içine çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`

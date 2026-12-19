@@ -24,15 +24,13 @@ local MIN_DIRECT = 800 -- yards: nearer targets get no advice
 local MIN_GAIN = 60    -- advice only when it saves at least this many seconds...
 local MIN_RATIO = 0.8  -- ...and takes at most this share of the direct way
 local REFRESH = 3      -- seconds between two plans for the same target
-local MIN_WALK = 150   -- yards: a way on foot this short needs no road
-local AHEAD = 45       -- yards: the arrow points this far ahead on the road
-local OFF_WAY = 120    -- yards off the road: the way is drawn anew at once
+local MIN_WALK = 150   -- yards: a way on foot this short needs no road outdoors
+local AHEAD = 45       -- yards: the arrow points this far ahead on an outdoor road
+local AHEAD_CITY = 22  -- yards: tighter lookahead inside major capital cities for bridges and hallways
+local OFF_WAY = 120    -- yards off an outdoor road: the way is drawn anew at once
+local OFF_WAY_CITY = 45 -- yards off a city street: replan quickly on side-street turns
 local AT_MASTER = 100  -- yards: a flight path learnt this near a flight master is that one's
 local HEARTHSTONE, RUNE = 6948, 17031 -- Hearthstone, Rune of Teleportation
-
--- Underground cities whose map overlaps surface roads (Ironforge inside the mountain, Undercity & its Sewers beneath
--- Tirisfal): within the same city map, route straight instead of through surface terrain landmarks.
-local UNDERGROUND_CITIES = { [1455] = true, [1458] = true }
 
 -- Mage teleports: spell, side, city map, landing (nx, ny) on dry ground inside the city
 local TELEPORTS = {
@@ -53,7 +51,7 @@ local TRANSPORTS = {
 	{ kind = "boat", side = "Alliance", { 1437, 0.047, 0.638, "Menethil Harbor" }, { 1445, 0.717, 0.567, "Theramore" } },
 	{ kind = "boat", side = "Alliance", { 1437, 0.045, 0.567, "Menethil Harbor" }, { 1439, 0.323, 0.441, "Auberdine" } },
 	{ kind = "boat", side = "Alliance", { 2521, 0.658, 0.838, "Zephras Isle" }, { 1416, 0.128, 0.512, "Dalaran" } },
-	{ kind = "boat", side = "Horde", { 2521, 0.578, 0.810, "Zephras Isle" }, { 1412, 0.343, 0.261, "Thunder Bluff" } },
+	{ kind = "boat", side = "Horde", { 2521, 0.578, 0.810, "Zephras Isle" }, { 1412, 0.339, 0.249, "Thunder Bluff" } },
 }
 
 -- Entries of the game's flight point table (TaxiNodes, both clients) that are no flight master for everyone: zeppelin
@@ -61,12 +59,17 @@ local TRANSPORTS = {
 -- id, because their names are in the client's language.
 local NOT_A_FLIGHT = {}
 for _, id in ipairs({ 1, 3, 9, 15, 24, 34, 35, 36, 46, 47, 50, 51, 54, 57, 62, 63, 78, 84, 85, 86, 87,
-	2913, 2914, 2930, 3205, 3206, 3207, 3208, 3260, 3261, 3262 }) do
+	2913, 2914, 2930, 3205, 3206, 3207, 3208, 3260, 3261, 3262, 3361 }) do
 	NOT_A_FLIGHT[id] = true
 end
 
 local state = { sig = nil, advice = nil, time = 0, printed = nil, topSpeed = nil }
 local nodeCache = {}
+local taxiSession = { open = false, currentSlot = nil, currentNode = nil, slotToNode = {}, slotName = {}, openNodes = {}, nodePos = {} }
+local activeFlight = nil -- { fromID, toID, destPt, clickedAt, startedAt }
+local flightPollTicker = nil
+-- Reusable Dijkstra scratch tables for multi-hop flight duration lookup (zero hot-path GC)
+local fDist, fHops, fExact, fDone = {}, {}, {}, {}
 
 local function now() return (GetTime and GetTime()) or 0 end
 local function isSecret(v) return ns.isSecret(v) end
@@ -104,7 +107,7 @@ end
 local function point(mapID, nx, ny, kind, label)
 	local c, x, y = Core.getWorldPos(mapID, nx, ny)
 	if not c then return nil end
-	return { c = c, x = x, y = y, kind = kind, label = label }
+	return { c = c, x = x, y = y, mapID = mapID, kind = kind, label = label }
 end
 
 local function distance(a, b)
@@ -232,10 +235,371 @@ local function closedMaster(from, T)
 	return (node and not node.open and nodeD < d / 2) and node or nil
 end
 
--- The flight master window is open: remember which flight points this character knows
+-- Shared across characters per client flavor ("forever" | "era"): measured flight durations depend only on the route
+local function learnedFlightTable(create)
+	if not ns.db then return nil end
+	local flavor = ns.isForever and "forever" or "era"
+	local all = ns.db.flightTimes
+	if type(all) ~= "table" then
+		if not create then return nil end
+		all = {}
+		ns.db.flightTimes = all
+	end
+	local tbl = all[flavor]
+	if type(tbl) ~= "table" then
+		if not create then return nil end
+		tbl = {}
+		all[flavor] = tbl
+	end
+	return tbl
+end
+
+local function flightPairKey(fromID, toID)
+	return tostring(fromID) .. ":" .. tostring(toID)
+end
+
+-- Human-readable flight duration: "2 dk 15 sn" / "2m 15s" (exact) or "~2 dk 15 sn" / "~2m 15s" (estimated).
+function Travel.formatDuration(sec, isTr, exact)
+	if type(sec) ~= "number" or sec <= 0 then return nil end
+	local s = math.max(1, math.floor(sec + 0.5))
+	local prefix = exact and "" or "~"
+	if s < 60 then
+		return isTr and string.format("%s%d sn", prefix, s) or string.format("%s%ds", prefix, s)
+	end
+	local mins = math.floor(s / 60)
+	local rem = s % 60
+	if rem == 0 then
+		return isTr and string.format("%s%d dk", prefix, mins) or string.format("%s%dm", prefix, mins)
+	end
+	return isTr and string.format("%s%d dk %d sn", prefix, mins, rem) or string.format("%s%dm %ds", prefix, mins, rem)
+end
+
+-- Shortest flight duration over ns.FLIGHT_PATHS (direct or multi-hop Dijkstra, zero per-call table allocations).
+local function dijkstraFlight(fromID, toID, openNodes, learned)
+	local graph = ns.FLIGHT_PATHS
+	if not graph or not graph[fromID] then return nil, false, nil end
+	for k in pairs(fDist) do fDist[k], fHops[k], fExact[k], fDone[k] = nil, nil, nil, nil end
+	fDist[fromID], fHops[fromID], fExact[fromID] = 0, 0, true
+	while true do
+		local u, du = nil, math.huge
+		for id, d in pairs(fDist) do
+			if not fDone[id] and d < du then u, du = id, d end
+		end
+		if not u or u == toID then break end
+		fDone[u] = true
+		local edges = graph[u]
+		if edges then
+			local hu = fHops[u]
+			local eu = fExact[u]
+			for v, baseSec in pairs(edges) do
+				if not fDone[v] and (not openNodes or v == toID or openNodes[v]) then
+					local lsec = learned and learned[flightPairKey(u, v)]
+					local w = (type(lsec) == "number" and lsec > 0) and lsec or baseSec
+					local nd = du + w
+					local old = fDist[v]
+					if not old or nd < old then
+						fDist[v] = nd
+						fHops[v] = hu + 1
+						fExact[v] = eu and (type(lsec) == "number" and lsec > 0)
+					end
+				end
+			end
+		end
+	end
+	local best = fDist[toID]
+	if not best then return nil, false, nil end
+	local stops = math.max(0, (fHops[toID] or 1) - 1)
+	return best, fExact[toID] == true, stops
+end
+
+-- Estimated or measured flight duration between two TaxiNode IDs: returns (seconds, isExact, stops).
+function Travel.estimateFlightDuration(fromID, toID, openNodes, fallbackDist)
+	if type(fromID) == "number" and type(toID) == "number" and fromID > 0 and toID > 0 and fromID ~= toID then
+		local learned = learnedFlightTable(false)
+		local lsec = learned and learned[flightPairKey(fromID, toID)]
+		if type(lsec) == "number" and lsec > 0 then
+			return lsec, true, nil
+		end
+		local graph = ns.FLIGHT_PATHS
+		local direct = graph and graph[fromID] and graph[fromID][toID]
+		if type(direct) == "number" and direct > 0 then
+			return direct, false, 0
+		end
+		if openNodes then
+			local sec, ex, stops = dijkstraFlight(fromID, toID, openNodes, learned)
+			if sec then return sec, ex, stops end
+		end
+		local sec, ex, stops = dijkstraFlight(fromID, toID, nil, learned)
+		if sec then return sec, ex, stops end
+	end
+	if type(fallbackDist) == "number" and fallbackDist > 0 then
+		return math.max(10, math.floor(fallbackDist * FLY_BEND / FLY_SPEED + 15 + 0.5)), false, nil
+	end
+	return nil, false, nil
+end
+
+local function nodeWorldPos(nodeID)
+	if type(nodeID) ~= "number" then return nil end
+	for i = 1, #CONTINENT_MAPS do
+		local nodes = sideNodes(CONTINENT_MAPS[i])
+		for j = 1, #nodes do
+			if nodes[j].nodeID == nodeID then return nodes[j] end
+		end
+	end
+	return nil
+end
+
+local function clearTaxiSession()
+	taxiSession.open = false
+	taxiSession.currentSlot = nil
+	taxiSession.currentNode = nil
+	for k in pairs(taxiSession.slotToNode) do taxiSession.slotToNode[k] = nil end
+	for k in pairs(taxiSession.slotName) do taxiSession.slotName[k] = nil end
+	for k in pairs(taxiSession.openNodes) do taxiSession.openNodes[k] = nil end
+	for k in pairs(taxiSession.nodePos) do taxiSession.nodePos[k] = nil end
+end
+
+local function refreshTaxiSession()
+	clearTaxiSession()
+	local nSlots = call(NumTaxiNodes)
+	if type(nSlots) ~= "number" or nSlots <= 0 then return false end
+	local reachable = (Enum and Enum.FlightPathState and Enum.FlightPathState.Reachable) or 1
+	local current = (Enum and Enum.FlightPathState and Enum.FlightPathState.Current) or 0
+	local byName = {}
+	local slotToNode = taxiSession.slotToNode
+	local openNodes = taxiSession.openNodes
+	local nodePos = taxiSession.nodePos
+
+	if C_TaxiMap and C_TaxiMap.GetAllTaxiNodes then
+		for i = 1, #CONTINENT_MAPS do
+			local cm = CONTINENT_MAPS[i]
+			local nodes = call(C_TaxiMap.GetAllTaxiNodes, cm)
+			if type(nodes) == "table" and #nodes > 0 then
+				local hasHere = false
+				for j = 1, #nodes do
+					local n = nodes[j]
+					if type(n) == "table" and n.state == current then hasHere = true break end
+				end
+				if hasHere or not next(byName) then
+					if hasHere then
+						for k in pairs(byName) do byName[k] = nil end
+						for k in pairs(slotToNode) do slotToNode[k] = nil end
+						for k in pairs(openNodes) do openNodes[k] = nil end
+						for k in pairs(nodePos) do nodePos[k] = nil end
+					end
+					for j = 1, #nodes do
+						local n = nodes[j]
+						if type(n) == "table" and type(n.nodeID) == "number" and not isSecret(n.nodeID) then
+							if type(n.slotIndex) == "number" and not isSecret(n.slotIndex) and n.slotIndex > 0 then
+								slotToNode[n.slotIndex] = n.nodeID
+							end
+							if type(n.name) == "string" and not isSecret(n.name) and not byName[n.name] then
+								byName[n.name] = n.nodeID
+							end
+							if n.state == reachable or n.state == current then
+								openNodes[n.nodeID] = true
+							end
+							local nx, ny = Core.readXY(n.position)
+							if nx and ny then
+								nodePos[n.nodeID] = point(cm, nx, ny)
+							end
+						end
+					end
+					if hasHere then break end
+				end
+			end
+		end
+	end
+
+	-- Fallback name lookup from sideNodes if GetAllTaxiNodes returned nothing
+	if not next(byName) then
+		for i = 1, #CONTINENT_MAPS do
+			local nodes = sideNodes(CONTINENT_MAPS[i])
+			for j = 1, #nodes do
+				if nodes[j].fullName and not byName[nodes[j].fullName] then
+					byName[nodes[j].fullName] = nodes[j].nodeID
+				end
+			end
+		end
+	end
+
+	for slot = 1, nSlots do
+		local t = call(TaxiNodeGetType, slot)
+		local sName = call(TaxiNodeName, slot)
+		if type(sName) == "string" then
+			taxiSession.slotName[slot] = sName
+			if not slotToNode[slot] and byName[sName] then
+				slotToNode[slot] = byName[sName]
+			end
+		end
+		local nid = slotToNode[slot]
+		if t == "CURRENT" then
+			taxiSession.currentSlot = slot
+			taxiSession.currentNode = nid
+			if nid then openNodes[nid] = true end
+		elseif t == "REACHABLE" and nid then
+			openNodes[nid] = true
+		end
+	end
+	taxiSession.open = taxiSession.currentSlot ~= nil
+	return taxiSession.open
+end
+
+-- Exact or estimated flight duration for a Flight Map slot (hovered in TaxiFrame): returns (seconds, isExact, stops).
+function Travel.getTaxiSlotDuration(slot)
+	if type(slot) ~= "number" or isSecret(slot) or slot <= 0 then return nil, false, nil end
+	local t = call(TaxiNodeGetType, slot)
+	if t ~= "REACHABLE" then return nil, false, nil end
+	if not taxiSession.open or not taxiSession.currentSlot then
+		refreshTaxiSession()
+	end
+	local fromID = taxiSession.currentNode
+	local toID = taxiSession.slotToNode[slot]
+	local numRoutes = call(GetNumRoutes, slot)
+	local stops = (type(numRoutes) == "number" and numRoutes >= 1) and (numRoutes - 1) or nil
+	local learned = learnedFlightTable(false)
+
+	-- 1. Whole-trip exact learned duration (measured directly on a previous flight)
+	if fromID and toID then
+		local lsec = learned and learned[flightPairKey(fromID, toID)]
+		if type(lsec) == "number" and lsec > 0 then
+			return lsec, true, stops
+		end
+	end
+
+	-- 2. Hop-by-hop exact route from Blizzard's TaxiGetNodeSlot (matches server multi-hop chain 1:1)
+	if type(numRoutes) == "number" and numRoutes >= 1 and type(TaxiGetNodeSlot) == "function" then
+		local graph = ns.FLIGHT_PATHS
+		local sumSec, allKnown, allLearned = 0, true, true
+		for i = 1, numRoutes do
+			local uSlot = call(TaxiGetNodeSlot, slot, i, true)
+			local vSlot = call(TaxiGetNodeSlot, slot, i, false)
+			local uID = uSlot and taxiSession.slotToNode[uSlot]
+			local vID = vSlot and taxiSession.slotToNode[vSlot]
+			if uID and vID then
+				local hLearned = learned and learned[flightPairKey(uID, vID)]
+				if type(hLearned) == "number" and hLearned > 0 then
+					sumSec = sumSec + hLearned
+				else
+					local hBase = graph and graph[uID] and graph[uID][vID]
+					if type(hBase) == "number" and hBase > 0 then
+						sumSec = sumSec + hBase
+						allLearned = false
+					else
+						allKnown = false
+						break
+					end
+				end
+			else
+				allKnown = false
+				break
+			end
+		end
+		if allKnown and sumSec > 0 then
+			return sumSec, allLearned, numRoutes - 1
+		end
+	end
+
+	-- 3. Graph Dijkstra over FlightData.lua (restricted to currently known nodes), with world-distance fallback
+	local fallbackDist = nil
+	if fromID and toID then
+		local pFrom = taxiSession.nodePos[fromID] or nodeWorldPos(fromID)
+		local pTo = taxiSession.nodePos[toID] or nodeWorldPos(toID)
+		if pFrom and pTo and pFrom.c == pTo.c then
+			fallbackDist = distance(pFrom, pTo)
+		end
+	end
+	local sec, exact, dStops = Travel.estimateFlightDuration(fromID, toID, taxiSession.openNodes, fallbackDist)
+	if sec then
+		return sec, exact, stops or dStops
+	end
+	return nil, false, nil
+end
+
+local function stopFlightPoll()
+	if flightPollTicker and flightPollTicker.Cancel then
+		pcall(flightPollTicker.Cancel, flightPollTicker)
+	end
+	flightPollTicker = nil
+end
+
+local function finishActiveFlight()
+	local af = activeFlight
+	if not af then
+		stopFlightPoll()
+		return
+	end
+	if not af.startedAt then
+		-- Never boarded within 10s (e.g. insufficient money or cancelled)
+		if now() - af.clickedAt > 10 then
+			activeFlight = nil
+			stopFlightPoll()
+		end
+		return
+	end
+	local elapsed = math.floor(now() - af.startedAt + 0.5)
+	activeFlight = nil
+	stopFlightPoll()
+	if elapsed < 5 or elapsed > 1800 then return end
+	if call(UnitIsDeadOrGhost, "player") or call(IsInInstance) then return end
+	-- Only a flight that is seen to end at its destination is kept: one may get off early ("Request Stop") on the way
+	local pMap, px, py = Core.getPlayerMapAndPos()
+	local here = pMap and px and point(pMap, px, py)
+	if not (here and af.destPt and here.c == af.destPt.c and distance(here, af.destPt) <= 260) then return end
+	local tbl = learnedFlightTable(true)
+	if tbl then
+		tbl[flightPairKey(af.fromID, af.toID)] = elapsed
+		Travel.invalidate()
+	end
+end
+
+local function checkActiveFlight()
+	local af = activeFlight
+	if not af then
+		stopFlightPoll()
+		return
+	end
+	local onTaxi = call(UnitOnTaxi, "player") == true
+	if onTaxi then
+		if not af.startedAt then af.startedAt = now() end
+	else
+		if af.startedAt then
+			finishActiveFlight()
+		elseif now() - af.clickedAt > 10 then
+			activeFlight = nil
+			stopFlightPoll()
+		end
+	end
+end
+
+-- Called via hooksecurefunc("TakeTaxiNode", ...) when the player clicks a flight master destination.
+function Travel.onTakeTaxiNode(slot)
+	if type(slot) ~= "number" or isSecret(slot) or slot <= 0 then return end
+	if not taxiSession.currentNode then refreshTaxiSession() end
+	local fromID = taxiSession.currentNode
+	local toID = taxiSession.slotToNode[slot]
+	if not fromID or not toID or fromID == toID then return end
+	activeFlight = {
+		fromID = fromID,
+		toID = toID,
+		destPt = taxiSession.nodePos[toID] or nodeWorldPos(toID),
+		clickedAt = now(),
+		startedAt = call(UnitOnTaxi, "player") == true and now() or nil,
+	}
+	stopFlightPoll()
+	if C_Timer and C_Timer.NewTicker then
+		flightPollTicker = C_Timer.NewTicker(0.25, checkActiveFlight)
+	end
+end
+
+-- The flight master window is open: remember which flight points this character knows and map slot -> nodeID
 function Travel.onTaxiMapOpened()
 	local rec = charRecord()
-	if not rec or not (C_TaxiMap and C_TaxiMap.GetAllTaxiNodes) then return end
+	if not rec or not (C_TaxiMap and C_TaxiMap.GetAllTaxiNodes) then
+		refreshTaxiSession()
+		if ns.UI and ns.UI.onTaxiMapOpened then pcall(ns.UI.onTaxiMapOpened) end
+		return
+	end
 	local reachable = (Enum and Enum.FlightPathState and Enum.FlightPathState.Reachable) or 1
 	local current = (Enum and Enum.FlightPathState and Enum.FlightPathState.Current) or 0
 	for i = 1, #CONTINENT_MAPS do
@@ -260,6 +624,8 @@ function Travel.onTaxiMapOpened()
 			rec.taxiMaps[cm] = true
 		end
 	end
+	refreshTaxiSession()
+	if ns.UI and ns.UI.onTaxiMapOpened then pcall(ns.UI.onTaxiMapOpened) end
 	Travel.invalidate()
 end
 
@@ -368,6 +734,11 @@ end
 local function cheapestWay(pts, P, T, speed)
 	local n = #pts
 	local best, prev, mode, done = {}, {}, {}, {}
+	local searched = 0
+	local open = {} -- a flight stops over only at flight masters this character knows
+	for i = 1, n do
+		if pts[i].kind == "flight" and pts[i].nodeID then open[pts[i].nodeID] = true end
+	end
 	for i = 1, n do best[i] = math.huge end
 	best[1] = 0
 	local tIndex = 2
@@ -379,6 +750,10 @@ local function cheapestWay(pts, P, T, speed)
 		if not u or u == tIndex then break end
 		done[u] = true
 		local a = pts[u]
+		if a.kind == "flight" then -- a flight search to each of the others follows: eight times that is work for one frame
+			searched = searched + 1
+			if searched % 8 == 0 and Roads.pause then Roads.pause() end
+		end
 		for v = 2, n do
 			if not done[v] then
 				local b = pts[v]
@@ -386,7 +761,8 @@ local function cheapestWay(pts, P, T, speed)
 				if b.cast then
 					if u == 1 then cost, how = b.cast, b.kind end
 				elseif a.c == b.c and a.kind == "flight" and b.kind == "flight" then
-					cost, how = distance(a, b) * FLY_BEND / FLY_SPEED + FLY_EXTRA, "fly"
+					local fsec = Travel.estimateFlightDuration(a.nodeID, b.nodeID, open, nil)
+					cost, how = fsec and (fsec + 5) or (distance(a, b) * FLY_BEND / FLY_SPEED + FLY_EXTRA), "fly"
 				elseif a.c == b.c then
 					local yards = walk(a, b)
 					if yards then cost, how = yards / speed, "walk" end
@@ -540,7 +916,7 @@ function Travel.plan(target)
 	local speed = Travel.groundSpeed()
 	local direct, yards = nil, nil
 	if P.c == T.c then
-		yards = (pMap == target.mapID and UNDERGROUND_CITIES[pMap]) and distance(P, T) or walk(P, T)
+		yards = walk(P, T)
 		if yards and yards < MIN_DIRECT then return nil end
 		direct = yards and yards / speed
 	end
@@ -573,7 +949,7 @@ local function plainWay(target)
 	local T = P and point(target.mapID, target.nx, target.ny, "target", target.label)
 	if not T or P.c ~= T.c then return nil end
 	local leg = { from = P, to = T, mode = "walk" }
-	if distance(P, T) >= MIN_WALK and not (pMap == target.mapID and UNDERGROUND_CITIES[pMap]) then
+	if distance(P, T) >= MIN_WALK or (Roads.inCity and (Roads.inCity(P) or Roads.inCity(T))) then
 		leg.path = Roads.way(P, T)
 		if not leg.path then return nil end
 	end
@@ -666,6 +1042,20 @@ local function work(j)
 	return true
 end
 
+-- Whether a pass is not yet named in chat for this target: the list only gets shorter on the way, which is no news
+local function anyNewPass(passes)
+	local told, new = state.toldPasses, false
+	if not told then
+		told = {}
+		state.toldPasses = told
+	end
+	for i = 1, #passes do
+		local id = passes[i].id
+		if not told[id] then told[id], new = true, true end
+	end
+	return new
+end
+
 -- A job is done: its way is the way now
 local function takeOver(j)
 	local sig, advice = j.sig, j.advice
@@ -688,8 +1078,7 @@ local function takeOver(j)
 				"%s: I do not know all of your open flight masters yet. Talk to one there once (the nearest: %s), and the way is drawn anew with the open ones."),
 				Core.getMapName(unread.map), unread.node.label))
 		end
-	elseif (not advice) and j.passes and j.passSig ~= state.printedPass then
-		state.printedPass = j.passSig
+	elseif (not advice) and j.passes and anyNewPass(j.passes) then
 		local p = j.passes[1]
 		local line = Travel.formatPassLine(j.passes)
 		if p and #j.passes == 1 then
@@ -729,7 +1118,7 @@ function Travel.getAdvice(target)
 	if not ns.db or ns.db.travelAdvice == false or not target then return nil end
 	local sig = sigOf(target)
 	if state.sig ~= sig then
-		state.sig, state.time, state.printed, state.printedPass, state.advice, state.legs, state.passes, state.passSig = sig, 0, nil, nil, nil, nil, nil, nil
+		state.sig, state.time, state.printed, state.toldPasses, state.advice, state.legs, state.passes, state.passSig = sig, 0, nil, nil, nil, nil, nil, nil
 		state.planMap, state.planPx, state.planPy, state.planTaxi, state.planSpeed = nil, nil, nil, nil, nil
 		job = nil
 	end
@@ -777,8 +1166,9 @@ function Travel.roadHeading(target, facing)
 	if not path or not pMap or not px then return nil end
 	local c, x, y = Core.getWorldPos(pMap, px, py)
 	if not c or c ~= path.c then return nil end
-	local ax, ay, left, off = Roads.follow(path, x, y, AHEAD)
-	if off > OFF_WAY and not job and now() - state.time >= 1 then Travel.invalidate() end
+	local inCity = ns.CITY_ROADS and ns.CITY_ROADS[pMap] ~= nil
+	local ax, ay, left, off = Roads.follow(path, x, y, inCity and AHEAD_CITY or AHEAD)
+	if off > (inCity and OFF_WAY_CITY or OFF_WAY) and not job and now() - state.time >= 1 then Travel.invalidate() end
 	return Explore.worldAngle(ax - x, ay - y, facing), math.floor(left + 0.5)
 end
 
@@ -877,23 +1267,64 @@ function Travel.mapPos(p, mapID)
 	return Core.readXY(pos)
 end
 
+-- The map and the place on it of a spot so many yards north and east of a point, for a spot the point's own map does not
+-- reach (a city's map ends at its gate): the zone there, else the continent; nil when that cannot be told
+function Travel.spotBeyond(mapID, nx, ny, north, east)
+	local p = point(mapID, nx, ny)
+	if not p then return nil end
+	p.x, p.y = p.x + north, p.y - east
+	for i = 1, #CONTINENT_MAPS do
+		local cm = CONTINENT_MAPS[i]
+		local cx, cy = Travel.mapPos(p, cm)
+		if cx and cy and cx > 0 and cx < 1 and cy > 0 and cy < 1 then
+			local hit = call(C_Map and C_Map.GetMapInfoAtPosition, cm, cx, cy)
+			local zone = type(hit) == "table" and hit.mapID or nil
+			if type(zone) == "number" and not isSecret(zone) and zone ~= cm then
+				local zx, zy = Travel.mapPos(p, zone)
+				if zx and zy and zx > 0 and zx < 1 and zy > 0 and zy < 1 then return zone, zx, zy end
+			end
+			return cm, cx, cy
+		end
+	end
+	return nil
+end
+
 -- Events and a slow tick: the advice also reaches chat (and the map) when TomTom's arrow is used instead of ours
 local frame = CreateFrame("Frame")
-for _, ev in ipairs({ "TAXIMAP_OPENED", "UI_INFO_MESSAGE", "HEARTHSTONE_BOUND", "PLAYER_ENTERING_WORLD",
-	"ZONE_CHANGED_NEW_AREA" }) do
+for _, ev in ipairs({ "TAXIMAP_OPENED", "TAXIMAP_CLOSED", "UI_INFO_MESSAGE", "HEARTHSTONE_BOUND",
+	"PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED" }) do
 	pcall(frame.RegisterEvent, frame, ev)
 end
 frame:SetScript("OnEvent", function(_, event, _, message)
 	if event == "TAXIMAP_OPENED" then
 		pcall(Travel.onTaxiMapOpened)
+	elseif event == "TAXIMAP_CLOSED" then
+		taxiSession.open = false
+	elseif event == "PLAYER_CONTROL_LOST" then
+		if activeFlight and not activeFlight.startedAt and call(UnitOnTaxi, "player") == true then
+			activeFlight.startedAt = now()
+		end
+	elseif event == "PLAYER_CONTROL_GAINED" then
+		if activeFlight and activeFlight.startedAt and call(UnitOnTaxi, "player") ~= true then
+			pcall(finishActiveFlight)
+		end
 	elseif event == "UI_INFO_MESSAGE" then
 		if not isSecret(message) and message ~= nil and message == ERR_NEWTAXIPATH then pcall(Travel.onNewFlightPath) end
 	elseif event == "HEARTHSTONE_BOUND" then
 		pcall(Travel.onHearthstoneBound)
 	else
+		if event == "PLAYER_ENTERING_WORLD" and activeFlight and call(UnitOnTaxi, "player") ~= true then
+			activeFlight = nil
+			stopFlightPoll()
+		end
 		Travel.invalidate()
 	end
 end)
+if hooksecurefunc and type(TakeTaxiNode) == "function" then
+	pcall(hooksecurefunc, "TakeTaxiNode", function(slot)
+		pcall(Travel.onTakeTaxiNode, slot)
+	end)
+end
 if C_Timer and C_Timer.NewTicker then
 	C_Timer.NewTicker(REFRESH, function()
 		local spd = call(GetUnitSpeed, "player")

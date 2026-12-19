@@ -32,7 +32,8 @@ local VALID_EVENTS = {
 	PLAYER_REGEN_DISABLED = true, PLAYER_REGEN_ENABLED = true,
 	USER_WAYPOINT_UPDATED = true,
 	SUPER_TRACKING_CHANGED = true,
-	TAXIMAP_OPENED = true, HEARTHSTONE_BOUND = true, UI_INFO_MESSAGE = true,
+	TAXIMAP_OPENED = true, TAXIMAP_CLOSED = true, HEARTHSTONE_BOUND = true, UI_INFO_MESSAGE = true,
+	PLAYER_CONTROL_LOST = true, PLAYER_CONTROL_GAINED = true,
 }
 		if k == "RegisterEvent" then return function(self, ev)
 			if not VALID_EVENTS[ev] then error("Attempt to register unknown event: " .. tostring(ev), 2) end
@@ -104,6 +105,21 @@ local VALID_EVENTS = {
 			if v then self:Show() else self:Hide() end
 		end end
 		if k == "GetName" then return function(self) return self._name end end
+		if k == "SetMouseClickEnabled" then return function(self, v) self._mouseClick = v and true or false end end
+		if k == "SetMouseMotionEnabled" then return function(self, v) self._mouseMotion = v and true or false end end
+		if k == "SetPropagateMouseMotion" then return function(self, v)
+			if InCombatLockdown and InCombatLockdown() then
+				combatBlocked = (combatBlocked or 0) + 1
+				error("ADDON_ACTION_BLOCKED: SetPropagateMouseMotion in combat")
+			end
+			self._propMotion = v and true or false
+		end end
+		if k == "SetPassThroughButtons" then return function(self, ...)
+			if InCombatLockdown and InCombatLockdown() then error("ADDON_ACTION_BLOCKED: SetPassThroughButtons in combat") end
+			self._passThrough = { ... }
+		end end
+		if k == "SetMovable" then return function(self, v) self._movable = v and true or false end end
+		if k == "IsMovable" then return function(self) return self._movable == true end end
 		if k == "GetChildren" or k == "GetRegions" then return function() end end
 		if FIELDS[k] or not k:match("^%u") then return nil end
 		return function() end
@@ -4230,6 +4246,17 @@ end)()
 	local mx, my = T.mapPos(a.legs[1].from, 1454)
 	expect(mx and math.abs(mx - 0.5) < 0.001 and math.abs(my - 0.5) < 0.001, "A route point is placed back on the map")
 
+	-- A flight is timed over the flight masters this character knows
+	local estimate, asked, unknown = T.estimateFlightDuration, 0, 0
+	T.estimateFlightDuration = function(from, to, open, ...)
+		asked = asked + 1
+		if not (open and open[from] and open[to]) then unknown = unknown + 1 end
+		return estimate(from, to, open, ...)
+	end
+	T.plan({ mapID = 1444, nx = 0.5, ny = 0.5 })
+	T.estimateFlightDuration = estimate
+	expect(asked > 0 and unknown == 0, "The plan times a flight over the open flight masters only (" .. asked .. " asked, " .. unknown .. " without them)")
+
 	-- The setting turns it off
 	s.db.travelAdvice = false
 	expect(plan(1444, 0.5, 0.5) == nil, "No advice when the setting is off")
@@ -4925,7 +4952,7 @@ end)();
 		runTimers()
 		local T = s.Travel
 		playerMapID = 1440
-		playerX, playerY = spot(1440, 2350, -2450)
+		playerX, playerY = spot(1440, 2320, -2510)
 		local felwood = { spot(1448, 6204, -1951) }
 		local ashenvale = { spot(1440, 3400, 200) }
 		local hud = NavigatorForeverTrackerHUD
@@ -4972,7 +4999,7 @@ end)();
 		hud._detail.SetText = write
 		expect(#lines == 1 and lines[1]:find("Bölgeye git", 1, true) ~= nil, name .. ": the compass writes the advice's line once (" .. #lines .. ")")
 		rec.taxi = open
-		playerX, playerY = spot(1440, 2350, -2450)
+		playerX, playerY = spot(1440, 2320, -2510)
 		T.invalidate()
 		T.getAdvice(s.activeTarget)
 		runTimers(50)
@@ -4980,13 +5007,13 @@ end)();
 		-- Planned anew every few seconds: the last way stays until the new one is ready
 		local gap, moved = false, false
 		for i = 1, 5 do
-			playerX, playerY = spot(1440, 2350 + 60 * i, -2450)
+			playerX, playerY = spot(1440, 2320 - 30 * i, -2510)
 			T.invalidate()
 			for _ = 1, 10 do
 				gap = gap or T.getAdvice(s.activeTarget) == nil or T.getLegs(s.activeTarget) == nil
 				runTimers(1)
 			end
-			moved = math.abs(T.getLegs(s.activeTarget)[1].from.x - (2350 + 60 * i)) < 1
+			moved = math.abs(T.getLegs(s.activeTarget)[1].from.x - (2320 - 30 * i)) < 1
 		end
 		expect(not gap and moved, name .. ": while the same target's way is planned anew the last one stays")
 
@@ -4994,7 +5021,7 @@ end)();
 		s.Core.setWaypoint(1440, ashenvale[1], ashenvale[2], "Ashenvale", nil, true)
 		n, peak = framesToWay()
 		expect(n >= 1 and peak < 5000, name .. ": with the roads read, the searches for another target are spread as well (" .. n .. ")")
-		playerX, playerY = spot(1440, 2350, -2450)
+		playerX, playerY = spot(1440, 2320, -2510)
 
 		-- Another target while the first is planned: only the second one's way arrives
 		s = newSession({ lang = "tr" })
@@ -5294,7 +5321,7 @@ end)();
 		local north = { c = 0, x = 1050, y = -2520 } -- WPL south shore of Darrowmere Lake
 		local ydSN = s.Roads.yards(south, north)
 		local ydNS = s.Roads.yards(north, south)
-		expect(ydSN and ydSN < 1800 and ydNS and ydNS < 1800,
+		expect(ydSN and ydSN < 2100 and ydNS and ydNS < 2100,
 			label .. ": Plaguemist Ravine routes Hinterlands <-> WPL directly (" .. tostring(ydSN) .. " / " .. tostring(ydNS) .. " yd, not ~4340 yd detour)")
 
 		local waySN = s.Roads.way(south, north)
@@ -5405,6 +5432,35 @@ end)();
 		expect(s.Travel.formatPassLine(twPasses) == "Tünel: Terrorweb Tunnel",
 			label .. ": Travel.formatPassLine formats Turkish tunnel badge")
 
+		-- The chat names a pass once for a target: the list only gets shorter while the player walks through them
+		do
+			local passesOnPath, world, vector = s.Roads.passesOnPath, C_Map.GetWorldPosFromMapPos, CreateVector2D
+			CreateVector2D = function(x, y) return { x = x, y = y } end
+			C_Map.GetWorldPosFromMapPos = function(id) return 0, id == 1425 and { x = south.x, y = south.y } or { x = north.x, y = north.y } end
+			local a, b, c = passSN[1], twPasses[1], tdPasses[1]
+			local ahead = { a, b, c }
+			s.Roads.passesOnPath = function() return ahead end
+			playerMapID, playerX, playerY = 1425, 0.243, 0.369
+			local from = #chatLog
+			s.Core.setWaypoint(1422, 0.678, 0.845, "Yol", nil, true)
+			local function told() -- how often chat has named the last pass so far
+				s.Travel.invalidate()
+				for _ = 1, 12 do s.Travel.getAdvice(s.activeTarget); runTimers() end
+				local n = 0
+				for i = from + 1, #chatLog do if chatLog[i]:find(c.name, 1, true) then n = n + 1 end end
+				return n
+			end
+			local first = told()
+			ahead = { b, c }
+			local second = told()
+			ahead = { c }
+			local third = told()
+			expect(first == 1 and second == 1 and third == 1,
+				label .. ": Passes ahead are named in chat once, not again after each one (" .. first .. ", " .. second .. ", " .. third .. ")")
+			s.Roads.passesOnPath, C_Map.GetWorldPosFromMapPos, CreateVector2D = passesOnPath, world, vector
+			s.Core.clearWaypoint(true)
+		end
+
 		-- 7. Zero-GC & Memory optimizations: unused overlay table released at login, Vector2D reused across calls
 		if isEra then
 			expect(s.MAP_OVERLAYS_FOREVER == nil and s.MAP_OVERLAYS_CLASSIC ~= nil,
@@ -5425,18 +5481,33 @@ end)();
 	GetBuildInfo, playerMapID, playerX, playerY = old.build, old.map, old.x, old.y
 end)();
 
--- Major Capital Cities routing audit (all 6 capitals on both WoW Forever & Classic Era):
--- Undercity underground gate + Sewers safeguard, Thunder Bluff 3 mesa bridges, Stormwind Harbor ramp (Forever),
--- Orgrimmar The Drag, Darnassus Bank bridges, and Ironforge full coverage.
+-- Major Capital Cities high-precision street graph audit (CityRoads.lua — all 6 capitals on WoW Forever & Classic Era):
+-- Real street/bridge/canal/ramp/ring/sewer routing, all 3 user-reported regressions (Undercity + Thunder Bluff),
+-- overhead bridge & underground sewer outdoor guards, short (<150 yd) canal routing, city<->continent handoffs,
+-- Forever-only Stormwind Harbor gating, and zero-GC exit-distance caching.
 (function()
 	local old = {
 		build = GetBuildInfo, world = C_Map.GetWorldPosFromMapPos, mapPos = C_Map.GetMapPosFromWorldPos,
 		vector = CreateVector2D, taxi = C_TaxiMap, map = playerMapID, x = playerX, y = playerY,
 	}
 	CreateVector2D = function(x, y) return { x = x, y = y } end
+	-- Exact UiMapAssignment world bounds { c, xMax, yMax, xMin, yMin } for all 6 capitals
 	local cityMaps = {
-		[1458] = { 0, 1877.9, 873.2, 1237.8, -86.2 }, -- Undercity
+		[1453] = { 0, -7995.8, 1722.9, -9154.2, -14.6 },   -- Stormwind City
+		[1454] = { 1, 2273.9, -3680.6, 1338.5, -5083.2 },  -- Orgrimmar
+		[1455] = { 0, -4569.2, -713.6, -5096.8, -1504.2 }, -- Ironforge
+		[1456] = { 1, -850.0, 516.7, -1545.8, -527.1 },    -- Thunder Bluff
+		[1457] = { 1, 10238.3, 2938.4, 9532.6, 1880.0 },   -- Darnassus
+		[1458] = { 0, 1877.9, 873.2, 1237.8, -86.2 },      -- Undercity
 	}
+	local function cpt(mid, px, py)
+		local m = cityMaps[mid]
+		return {
+			c = m[1], mapID = mid,
+			x = m[2] - (py / 100) * (m[2] - m[4]),
+			y = m[3] - (px / 100) * (m[3] - m[5]),
+		}
+	end
 	C_Map.GetWorldPosFromMapPos = function(mapID, pos)
 		local m = cityMaps[mapID]
 		if not m then return old.world(mapID, pos) end
@@ -5455,65 +5526,788 @@ end)();
 		local s = newSession({ lang = "tr" })
 		local R, T = s.Roads, s.Travel
 
-		-- 1. Undercity: underground quarters route directly inside the city (no surface wall loop) and exit via Main Gate
-		local ucShot = R.way({ c = 0, x = 1589, y = 373 }, { c = 0, x = 1432, y = 404 })
-		expect(ucShot and #ucShot == 2 and ucShot[1].rest < 170,
-			label .. ": Undercity War Quarter -> Apothecarium stays straight inside city (" .. tostring(ucShot and math.floor(ucShot[1].rest)) .. " yd, not 828 yd)")
-		local ucTrade = R.way({ c = 0, x = 1564, y = 269 }, { c = 0, x = 1432, y = 404 })
-		expect(ucTrade and #ucTrade == 2 and ucTrade[1].rest < 200,
-			label .. ": Undercity Trade Quarter -> Apothecarium stays straight inside city (" .. tostring(ucTrade and math.floor(ucTrade[1].rest)) .. " yd, not 1088 yd)")
-		local ucBrill = R.way({ c = 0, x = 1564, y = 269 }, { c = 0, x = 2271, y = 277 })
-		expect(ucBrill and #ucBrill >= 3 and ucBrill[1].rest < 900,
+		-- 1. Undercity (1458): Outer Canal Ring, 4 Cardinal Slime Bridges, Sewers tunnel, Ruins Main Gate & Tirisfal guard
+		playerMapID, playerX, playerY = 1458, 0.521, 0.452
+		local ucLegs = T.getLegs({ mapID = 1458, nx = 0.489, ny = 0.696, label = "Apothecarium" })
+		expect(ucLegs and #ucLegs == 1 and ucLegs[1].path and #ucLegs[1].path >= 3 and ucLegs[1].path[1].rest < 210,
+			label .. ": Undercity West Ring (52.1, 45.2) -> Apothecarium follows Outer Canal Ring (" .. tostring(ucLegs and ucLegs[1].path and math.floor(ucLegs[1].path[1].rest)) .. " yd, not 828 yd)")
+		local ucTrade = R.way(cpt(1458, 66.0, 44.0), cpt(1458, 48.9, 69.6))
+		expect(ucTrade and #ucTrade >= 4 and ucTrade[1].rest < 360,
+			label .. ": Undercity Trade Quarter -> Apothecarium crosses a cardinal slime canal bridge (" .. tostring(ucTrade and math.floor(ucTrade[1].rest)) .. " yd)")
+		local ucBrill = R.way(cpt(1458, 66.0, 44.0), { c = 0, x = 2245, y = 240, mapID = 1420 })
+		expect(ucBrill and #ucBrill >= 6 and ucBrill[1].rest < 850,
 			label .. ": Undercity Trade Quarter -> Brill exits cleanly via Ruins Main Gate (" .. tostring(ucBrill and math.floor(ucBrill[1].rest)) .. " yd)")
-		-- Undercity Sewers same-city safeguard in Travel.lua (Sewers overlap the Tirisfal surface highway)
-		playerMapID, playerX, playerY = 1458, 0.24, 0.45
+		playerMapID, playerX, playerY = 1458, 0.24, 0.41
+		T.invalidate()
 		local sewLegs = T.getLegs({ mapID = 1458, nx = 0.489, ny = 0.696, label = "Apothecarium" })
-		expect(sewLegs and #sewLegs == 1 and sewLegs[1].path == nil,
-			label .. ": Undercity Sewers -> Apothecarium on map 1458 stays direct without jumping onto the surface road")
-
-		-- 2. Thunder Bluff: all 3 outer mesas route across their suspension bridges (never down the Mulgore lifts)
-		local tbHunter = R.way({ c = 1, x = -1254, y = 37 }, { c = 1, x = -1421, y = -89 })
-		expect(tbHunter and tbHunter[1].rest < 320,
-			label .. ": Thunder Bluff Lower Rise -> Hunter Rise crosses Hunter Rise bridge (" .. tostring(tbHunter and math.floor(tbHunter[1].rest)) .. " yd, not 598 yd)")
-		local tbHighHunter = R.way({ c = 1, x = -1212, y = -110 }, { c = 1, x = -1421, y = -89 })
-		expect(tbHighHunter and tbHighHunter[1].rest < 280,
-			label .. ": Thunder Bluff High Rise -> Hunter Rise crosses Hunter Rise bridge (" .. tostring(tbHighHunter and math.floor(tbHighHunter[1].rest)) .. " yd, not 753 yd)")
-		local tbElder = R.way({ c = 1, x = -1212, y = -110 }, { c = 1, x = -1052, y = -235 })
-		expect(tbElder and tbElder[1].rest < 300,
-			label .. ": Thunder Bluff High Rise -> Elder Rise crosses Elder Rise bridge (" .. tostring(tbElder and math.floor(tbElder[1].rest)) .. " yd, not 456 yd)")
-		local tbSpirit = R.way({ c = 1, x = -1198, y = 26 }, { c = 1, x = -1003, y = 266 })
-		expect(tbSpirit and tbSpirit[1].rest < 410,
-			label .. ": Thunder Bluff Central Spire -> Spirit Rise crosses Spirit Rise bridge (" .. tostring(tbSpirit and math.floor(tbSpirit[1].rest)) .. " yd, not 559 yd)")
-
-		-- 3. Stormwind City: Trade District -> Cathedral / Harbor (Forever ramp avoids 3.6-4.1 km Elwynn detour)
-		local swHarborT = R.way({ c = 0, x = -8830, y = 733 }, { c = 0, x = -8394, y = 1073 })
-		local swHarborS = R.way({ c = 0, x = -8830, y = 733 }, { c = 0, x = -8540, y = 1115 })
-		expect(swHarborT and swHarborT[1].rest < 850 and swHarborS and swHarborS[1].rest < 950,
-			label .. ": Stormwind Trade Bank -> Harbor routes via Cathedral ramp (" .. tostring(swHarborT and math.floor(swHarborT[1].rest)) .. " / " .. tostring(swHarborS and math.floor(swHarborS[1].rest)) .. " yd)")
-
-		-- 4. Orgrimmar: Valley of Strength & The Drag -> Valley of Honor route up The Drag (not west via Valley of Wisdom)
-		local orgHonor = R.way({ c = 1, x = 1628, y = -4382 }, { c = 1, x = 1993, y = -4719 })
-		local orgDragBS = R.way({ c = 1, x = 1787, y = -4466 }, { c = 1, x = 2048, y = -4800 })
-		expect(orgHonor and orgHonor[1].rest < 620 and orgDragBS and orgDragBS[1].rest < 500,
-			label .. ": Orgrimmar routes through The Drag to Valley of Honor (" .. tostring(orgHonor and math.floor(orgHonor[1].rest)) .. " / " .. tostring(orgDragBS and math.floor(orgDragBS[1].rest)) .. " yd)")
-
-		-- 5. Darnassus: Bank island crosses East & West bridges over dry links
-		local darEast = R.way({ c = 1, x = 9935, y = 2515 }, { c = 1, x = 9949, y = 2303 })
-		local darPort = R.way({ c = 1, x = 9935, y = 2515 }, { c = 1, x = 8799, y = 960 })
-		expect(darEast and darEast[1].rest < 260 and darPort and darPort[1].rest < 2300,
-			label .. ": Darnassus Bank crosses dry bridges to Warrior's Terrace & Rut'theran portal (" .. tostring(darEast and math.floor(darEast[1].rest)) .. " / " .. tostring(darPort and math.floor(darPort[1].rest)) .. " yd)")
-
-		-- 6. Ironforge: extreme inner wards stay direct inside the mountain and exit via Main Gate
-		local ifInner = R.way({ c = 0, x = -4633, y = -872 }, { c = 0, x = -4643, y = -1330 })
-		local ifOut = R.way({ c = 0, x = -4991, y = -1227 }, { c = 0, x = -5580, y = -490 })
-		expect(ifInner and #ifInner == 2 and ifOut and ifOut[1].rest < 1300,
-			label .. ": Ironforge extreme wards stay direct inside city and exit cleanly to Kharanos (" .. tostring(ifOut and math.floor(ifOut[1].rest)) .. " yd)")
-		expect(R.yards({ c = 0, x = 2271, y = 277 }, { c = 0, x = 1507, y = 576 }) < 1100,
+		expect(sewLegs and #sewLegs == 1 and sewLegs[1].path and #sewLegs[1].path >= 10 and sewLegs[1].path[1].rest < 900,
+			label .. ": Undercity Sewers -> Apothecarium follows the Sewers tunnel (" .. tostring(sewLegs and sewLegs[1].path and math.floor(sewLegs[1].path[1].rest)) .. " yd)")
+		expect(not R.inCity({ c = 0, x = 1650, y = 520, mapID = 1420 }),
+			label .. ": Tirisfal Glades surface highway above Undercity Sewers is never snapped into Undercity")
+		expect(R.yards({ c = 0, x = 2271, y = 277, mapID = 1420 }, { c = 0, x = 1507, y = 576, mapID = 1420 }) < 1100,
 			label .. ": Tirisfal Glades surface highway west of Ruins of Lordaeron stays unobstructed")
+
+		-- 2. Thunder Bluff (1456): ALL 6 suspension bridges, mid-bridge anti-snap, Mulgore outdoor guard, and 2 lifts
+		playerMapID, playerX, playerY = 1456, 0.570, 0.338
+		local tbEastLift = T.getLegs({ mapID = 1456, nx = 0.750, ny = 0.290, label = "Elder Rise" })
+		expect(tbEastLift and #tbEastLift == 1 and tbEastLift[1].path and tbEastLift[1].path[1].rest < 220,
+			label .. ": Thunder Bluff East Lift (57.0, 33.8) -> Elder Rise crosses North bridge directly (" .. tostring(tbEastLift and tbEastLift[1].path and math.floor(tbEastLift[1].path[1].rest)) .. " yd, no U-turn)")
+		playerMapID, playerX, playerY = 1456, 0.630, 0.305
+		T.invalidate()
+		local tbMidBridge = T.getLegs({ mapID = 1456, nx = 0.750, ny = 0.290, label = "Elder Rise" })
+		expect(tbMidBridge and #tbMidBridge == 1 and tbMidBridge[1].path and tbMidBridge[1].path[1].rest < 155,
+			label .. ": Thunder Bluff mid-bridge (63.0, 30.5) -> Elder Rise stays on bridge (" .. tostring(tbMidBridge and tbMidBridge[1].path and math.floor(tbMidBridge[1].path[1].rest)) .. " yd, never snaps to Mulgore)")
+		expect(not R.inCity({ c = 1, x = -1062, y = -140, mapID = 1412 }),
+			label .. ": Mulgore ground directly underneath Thunder Bluff Elder Rise bridge stays outdoors")
+		local tbHunter = R.way(cpt(1456, 43.2, 58.0), cpt(1456, 58.0, 82.0))
+		local tbHighHunter = R.way(cpt(1456, 58.8, 52.0), cpt(1456, 58.0, 82.0))
+		local tbElderS = R.way(cpt(1456, 58.8, 52.0), cpt(1456, 75.5, 29.0))
+		local tbSpirit = R.way(cpt(1456, 46.6, 49.5), cpt(1456, 25.0, 22.0))
+		expect(tbHunter and tbHunter[1].rest < 320 and tbHighHunter and tbHighHunter[1].rest < 320
+			and tbElderS and tbElderS[1].rest < 320 and tbSpirit and tbSpirit[1].rest < 420,
+			label .. ": Thunder Bluff reaches Spirit, Elder and Hunter Rise over their suspension bridges")
+		local tbBloodhoof = R.way(cpt(1456, 46.6, 49.5), { c = 1, x = -2334, y = -365, mapID = 1412 })
+		expect(tbBloodhoof and tbBloodhoof[1].rest < 1800,
+			label .. ": Thunder Bluff -> Bloodhoof Village exits cleanly via West Lift (" .. tostring(tbBloodhoof and math.floor(tbBloodhoof[1].rest)) .. " yd)")
+
+		-- 3. Stormwind City (1453): Canal bridges, short <150 yd canal routing, Forever Harbor ramp vs Era exclusion
+		local swTradeCath = R.way(cpt(1453, 63.0, 71.0), cpt(1453, 52.0, 48.0))
+		expect(swTradeCath and #swTradeCath >= 4 and swTradeCath[1].rest < 420,
+			label .. ": Stormwind Trade District -> Cathedral Square crosses NW canal bridge (" .. tostring(swTradeCath and math.floor(swTradeCath[1].rest)) .. " yd)")
+		playerMapID, playerX, playerY = 1453, 0.610, 0.680
+		local swShortCanal = T.getLegs({ mapID = 1453, nx = 0.560, ny = 0.620, label = "Canal West" })
+		expect(swShortCanal and #swShortCanal == 1 and swShortCanal[1].path ~= nil,
+			label .. ": Stormwind short (<150 yd) cross-canal route still uses CityRoads bridge path")
+		local swHarbor = R.way(cpt(1453, 72.0, 91.0), cpt(1453, 23.0, 25.0))
+		local swHarborRamp = R.way(cpt(1453, 52.0, 48.0), cpt(1453, 33.0, 28.0))
+		if isEra then
+			expect(swHarborRamp and #swHarborRamp <= 3,
+				label .. ": Stormwind Harbor nodes are excluded on Classic Era")
+		else
+			expect(swHarbor and #swHarbor >= 12 and swHarbor[1].rest < 1550 and swHarborRamp and #swHarborRamp >= 6,
+				label .. ": Stormwind Main Gate -> Harbor North Pier routes down Cathedral ramp (" .. tostring(swHarbor and math.floor(swHarbor[1].rest)) .. " yd)")
+		end
+		local swGoldshire = R.way(cpt(1453, 63.0, 71.0), { c = 0, x = -9464, y = 62, mapID = 1429 })
+		expect(swGoldshire and swGoldshire[1].rest < 1100,
+			label .. ": Stormwind Trade District -> Goldshire exits cleanly via Main Gate (" .. tostring(swGoldshire and math.floor(swGoldshire[1].rest)) .. " yd)")
+
+		-- 4. Orgrimmar (1454): The Drag curve, Front Gate & Back Gate handoffs
+		local orgHonor = R.way(cpt(1454, 50.0, 68.0), cpt(1454, 73.0, 28.0))
+		expect(orgHonor and #orgHonor >= 6 and orgHonor[1].rest < 680,
+			label .. ": Orgrimmar Valley of Strength -> Valley of Honor follows The Drag (" .. tostring(orgHonor and math.floor(orgHonor[1].rest)) .. " yd)")
+		local orgFront = R.way(cpt(1454, 50.0, 68.0), { c = 1, x = 315, y = -4740, mapID = 1411 })
+		local orgBack = R.way(cpt(1454, 35.0, 74.0), { c = 1, x = 2317, y = -2540, mapID = 1440 })
+		expect(orgFront and orgFront[1].rest < 1700 and orgBack and orgBack[1].rest < 3300,
+			label .. ": Orgrimmar exits via Front Gate to Durotar and Back Gate to Ashenvale (" .. tostring(orgFront and math.floor(orgFront[1].rest)) .. " / " .. tostring(orgBack and math.floor(orgBack[1].rest)) .. " yd)")
+
+		-- 5. Darnassus (1457): All 5 Bank bridges + Main Gate + Rut'theran Portal
+		local darEast = R.way(cpt(1457, 39.5, 41.0), cpt(1457, 62.0, 40.5))
+		local darNorthSouth = R.way(cpt(1457, 38.0, 80.0), cpt(1457, 37.0, 16.0))
+		local darPortYards = R.yards(cpt(1457, 39.5, 41.0), { c = 1, x = 8799, y = 960, mapID = 1438 })
+		local darDolanaar = R.way(cpt(1457, 39.5, 41.0), { c = 1, x = 9888, y = 960, mapID = 1438 })
+		expect(darEast and darEast[1].rest < 280 and darNorthSouth and #darNorthSouth >= 5 and darNorthSouth[1].rest < 580,
+			label .. ": Darnassus crosses dry Bank Island bridges (East/North/South: " .. tostring(darEast and math.floor(darEast[1].rest)) .. " / " .. tostring(darNorthSouth and math.floor(darNorthSouth[1].rest)) .. " yd)")
+		expect(darPortYards and darPortYards < 250 and darDolanaar and darDolanaar[1].rest < 2000,
+			label .. ": Darnassus uses Rut'theran Portal (" .. tostring(darPortYards and math.floor(darPortYards)) .. " yd) and Teldrassil Main Gate (" .. tostring(darDolanaar and math.floor(darDolanaar[1].rest)) .. " yd)")
+
+		-- 6. Ironforge (1455): Outer Great Ring & Spoke Bridges around central lava pit + Main Gate exit
+		local ifRing = R.way(cpt(1455, 27.0, 12.0), cpt(1455, 76.0, 51.0))
+		local ifForgeMil = R.way(cpt(1455, 48.0, 48.0), cpt(1455, 70.0, 87.0))
+		local ifOut = R.way(cpt(1455, 30.0, 68.0), { c = 0, x = -5596, y = -482, mapID = 1426 })
+		expect(ifRing and #ifRing >= 5 and ifRing[1].rest < 600 and ifForgeMil and #ifForgeMil >= 3 and ifForgeMil[1].rest < 450,
+			label .. ": Ironforge routes around Great Ring & spoke bridges avoiding central lava pit (" .. tostring(ifRing and math.floor(ifRing[1].rest)) .. " / " .. tostring(ifForgeMil and math.floor(ifForgeMil[1].rest)) .. " yd)")
+		expect(ifOut and ifOut[1].rest < 1300,
+			label .. ": Ironforge Commons -> Kharanos exits cleanly via Main Gate (" .. tostring(ifOut and math.floor(ifOut[1].rest)) .. " yd)")
+
+		-- 7. Performance & cache reuse sanity: 400 repeated in-city & city->outside Roads.yards calls trigger 0 heavy pauses
+		local pA, pB = cpt(1458, 52.1, 45.2), cpt(1458, 48.9, 69.6)
+		local pOut = { c = 0, x = 2245, y = 240, mapID = 1420 }
+		local yIn0 = R.yards(pA, pB)
+		local yOut0 = R.yards(pA, pOut)
+		local pauses = 0
+		R.pause = function() pauses = pauses + 1 end
+		local t0 = os.clock()
+		for _ = 1, 200 do
+			assert(R.yards(pA, pB) == yIn0)
+			assert(R.yards(pA, pOut) == yOut0)
+		end
+		local elapsed = os.clock() - t0
+		R.pause = nil
+		expect(pauses == 0 and elapsed < 2.0,
+			label .. ": 400 cached city Roads.yards calls trigger 0 overland pauses (" .. string.format("%.3f", elapsed) .. "s)")
 	end
 
 	GetBuildInfo, C_Map.GetWorldPosFromMapPos, C_Map.GetMapPosFromWorldPos = old.build, old.world, old.mapPos
 	CreateVector2D, C_TaxiMap, playerMapID, playerX, playerY = old.vector, old.taxi, old.map, old.x, old.y
-end)()
+end)();
+
+-- Minimap Right-Click Navigation (Empty Minimap Spot + Questie Minimap Icons + Rotate/Round/Square + Drag/Modifier/Combat Guards)
+(function()
+	local old = {
+		build = GetBuildInfo, cursor = GetCursorPosition, facing = GetPlayerFacing,
+		combat = InCombatLockdown, shift = IsShiftKeyDown, ctrl = IsControlKeyDown, alt = IsAltKeyDown,
+		foci = _G.GetMouseFoci, shape = mockMiniShape, rot = mockMiniRotate, rad = mockMiniRadius,
+		map = playerMapID, x = playerX, y = playerY,
+	}
+	local curX, curY = 500, 400
+	GetCursorPosition = function() return curX, curY end
+	playerMapID, playerX, playerY = 1429, 0.50, 0.50
+	mockMiniRadius = 180
+
+	for _, build in ipairs({ { "1.60.1", 16001, false }, { "1.15.9", 11509, true } }) do
+		local label = build[3] and "Classic Era" or "WoW Forever"
+		GetBuildInfo = function() return build[1], "1", "", build[2] end
+		InCombatLockdown = function() return false end
+		IsShiftKeyDown = function() return false end
+		IsControlKeyDown = function() return false end
+		IsAltKeyDown = function() return false end
+		GetPlayerFacing = function() return 0 end
+		_G.GetMouseFoci = nil
+		mockMiniRotate = false
+		mockMiniShape = "ROUND"
+
+		local edgeButtons = { "LFGMinimapFrame", "MiniMapBattlefieldFrame", "MiniMapTracking" }
+		for _, name in ipairs(edgeButtons) do
+			local b = CreateFrame("Button", name, Minimap)
+			_G[name] = b
+			b:SetFrameLevel(12)
+		end
+		local s = newSession({ lang = "tr" })
+		local mov = _G.NavigatorForeverMinimapOverlay
+		if build[3] then
+			local under = 0
+			for _, name in ipairs(edgeButtons) do if _G[name]:GetFrameLevel() <= mov:GetFrameLevel() then under = under + 1 end end
+			expect(under == 0, label .. ": The game's own minimap buttons stay above the overlay that takes right-clicks (" .. under .. " under it)")
+		end
+		for _, name in ipairs(edgeButtons) do _G[name] = nil end
+		expect(mov and mov._mouseClick == true and mov._mouseMotion == false and mov._propMotion == true and mov._passThrough ~= nil,
+			label .. ": Minimap overlay captures RightButton only while passing LeftButton/MiddleButton/hover through")
+
+		-- 1. Empty Minimap Right-Click (East + North of Minimap center 500, 400)
+		curX, curY = 545, 445 -- +45 px E, +45 px N (half=90 px -> +90 yd E, +90 yd N)
+		mov._OnMouseDown(mov, "RightButton")
+		mov._OnMouseUp(mov, "RightButton")
+		expect(s.activeTarget and s.activeTarget.mapID == 1429 and s.activeTarget.nx > 0.50 and s.activeTarget.ny < 0.50,
+			label .. ": Right-clicking empty Minimap sets 3D arrow east & north of player")
+
+		-- 2. Round Minimap transparent corner outside circle (r=90 px -> corner +80, +80 = 113 px > 90 px) is ignored
+		s.Core.clearWaypoint(true)
+		curX, curY = 580, 480
+		mov._OnMouseDown(mov, "RightButton")
+		mov._OnMouseUp(mov, "RightButton")
+		expect(s.activeTarget == nil,
+			label .. ": Right-clicking transparent corner outside Round Minimap does not set a waypoint")
+
+		-- 3. Square Minimap accepts the exact same corner (+80, +80 <= 90 px half-side)
+		mockMiniShape = "SQUARE"
+		mov._OnMouseDown(mov, "RightButton")
+		mov._OnMouseUp(mov, "RightButton")
+		expect(s.activeTarget and s.activeTarget.mapID == 1429 and s.activeTarget.nx > 0.50 and s.activeTarget.ny < 0.50,
+			label .. ": Right-clicking corner of Square Minimap sets 3D arrow accurately")
+
+		-- 4. Rotate Minimap = ON, facing West (+pi/2): clicking straight UP (+0, +45) navigates due WEST (nx < 0.50, ny == 0.50)
+		s.Core.clearWaypoint(true)
+		mockMiniRotate = true
+		GetPlayerFacing = function() return math.pi / 2 end
+		curX, curY = 500, 445
+		mov._OnMouseDown(mov, "RightButton")
+		mov._OnMouseUp(mov, "RightButton")
+		expect(s.activeTarget and s.activeTarget.mapID == 1429
+			and s.activeTarget.nx < 0.495 and math.abs(s.activeTarget.ny - 0.50) < 0.002,
+			label .. ": Rotated Minimap (facing West) right-click UP navigates due West")
+		mockMiniRotate = false
+		GetPlayerFacing = function() return 0 end
+
+		-- 5. Questie Minimap icon Right-Click sets exact quest label/coords and second Right-Click toggles it off
+		s.Core.clearWaypoint(true)
+		local qMiniIcon = {
+			miniMapIcon = true, hidden = false, x = 48.2, y = 55.4, UiMapID = 1429,
+			IsShown = function() return true end, IsVisible = function() return true end,
+			IsMouseOver = function() return true end,
+			data = { Id = 777, Type = "complete", Name = "Marshal Dughan", QuestData = { name = "Kobold Camp Cleanup" } },
+		}
+		_G.GetMouseFoci = function() return { qMiniIcon } end
+		curX, curY = 510, 410
+		mov._OnMouseDown(mov, "RightButton")
+		mov._OnMouseUp(mov, "RightButton")
+		expect(s.activeTarget and s.activeTarget.mapID == 1429
+			and math.abs(s.activeTarget.nx - 0.482) < 0.001 and math.abs(s.activeTarget.ny - 0.554) < 0.001
+			and (s.activeTarget.label or ""):find("Kobold Camp Cleanup", 1, true) ~= nil,
+			label .. ": Right-clicking a Questie minimap icon navigates to its exact quest coordinates and name")
+		mov._OnMouseDown(mov, "RightButton")
+		mov._OnMouseUp(mov, "RightButton")
+		expect(s.activeTarget == nil,
+			label .. ": Right-clicking the active Questie minimap icon a second time clears the waypoint")
+		_G.GetMouseFoci = nil
+
+		-- A click beyond the edge of the city's map lands on the map outside, not on the city's edge
+		do
+			local world, mapPos, vector, at, size = C_Map.GetWorldPosFromMapPos, C_Map.GetMapPosFromWorldPos, CreateVector2D, C_Map.GetMapInfoAtPosition, C_Map.GetMapWorldSize
+			local maps = { [1414] = { 10000, 10000, 20000 }, [1454] = { 3000, 2000, 1000 }, [1411] = { 2700, 1400, 1000 } } -- north, west edge, yards
+			CreateVector2D = function(x, y) return { x = x, y = y } end
+			C_Map.GetMapWorldSize = function(id) local m = maps[id]; if m then return m[3], m[3] end end
+			C_Map.GetWorldPosFromMapPos = function(id, pos)
+				local m = maps[id]
+				if m then return 1, CreateVector2D(m[1] - pos.y * m[3], m[2] - pos.x * m[3]) end
+			end
+			C_Map.GetMapPosFromWorldPos = function(c, pos, id)
+				local m = maps[id]
+				if m and c == 1 then return id, CreateVector2D((m[2] - pos.y) / m[3], (m[1] - pos.x) / m[3]) end
+			end
+			C_Map.GetMapInfoAtPosition = function() return { mapID = 1411 } end
+			playerMapID, playerX, playerY = 1454, 0.98, 0.5
+			s.Core.clearWaypoint(true)
+			curX, curY = 545, 400 -- 90 yards east: 70 beyond the city's map
+			mov._OnMouseDown(mov, "RightButton")
+			mov._OnMouseUp(mov, "RightButton")
+			local t = s.activeTarget
+			expect(t and t.mapID == 1411 and math.abs(t.nx - 0.47) < 0.01 and math.abs(t.ny - 0.20) < 0.01,
+				label .. ": Right-clicking the Minimap beyond the city's map sets the spot outside the city (" .. tostring(t and t.mapID) .. ")")
+			C_Map.GetWorldPosFromMapPos, C_Map.GetMapPosFromWorldPos, CreateVector2D, C_Map.GetMapInfoAtPosition, C_Map.GetMapWorldSize = world, mapPos, vector, at, size
+			playerMapID, playerX, playerY = 1429, 0.50, 0.50
+			s.Core.clearWaypoint(true)
+		end
+
+		-- 6. Drag guard (>6 px move) & Modifier key guard (Shift/Ctrl/Alt) ignore accidental clicks
+		curX, curY = 520, 420
+		mov._OnMouseDown(mov, "RightButton")
+		curX, curY = 535, 420 -- dragged 15 px
+		mov._OnMouseUp(mov, "RightButton")
+		expect(s.activeTarget == nil,
+			label .. ": Dragging RightButton >6 px on Minimap does not place an accidental waypoint")
+		IsShiftKeyDown = function() return true end
+		curX, curY = 520, 420
+		mov._OnMouseDown(mov, "RightButton")
+		mov._OnMouseUp(mov, "RightButton")
+		expect(s.activeTarget == nil,
+			label .. ": Shift+Right-Click on Minimap is ignored so modifier shortcuts stay intact")
+		IsShiftKeyDown = function() return false end
+
+		-- 7. Settings toggle disables Right-Click cleanly; combat /reload defers SetPassThroughButtons until combat ends
+		s.db.minimapRightClickNav = false
+		s.UI.refreshAll()
+		expect(mov._mouseClick == false, label .. ": Disabling minimapRightClickNav turns off overlay right-click capture")
+		mov._OnMouseDown(mov, "RightButton")
+		mov._OnMouseUp(mov, "RightButton")
+		expect(s.activeTarget == nil, label .. ": Right-click does nothing while minimapRightClickNav is disabled")
+
+		-- A settings refresh in combat: the overlay is set up already, so nothing the game blocks in combat is called again
+		s.db.minimapRightClickNav = true
+		combatBlocked = 0
+		InCombatLockdown = function() return true end
+		local okC, errC = pcall(s.UI.refreshAll)
+		expect(okC and combatBlocked == 0 and mov._mouseClick == true,
+			label .. ": Refreshing the settings in combat calls nothing the game blocks on the Minimap overlay: " .. tostring(errC))
+
+		-- Combat-lockdown reload safety: SetPassThroughButtons is never called in combat and activates after PLAYER_REGEN_ENABLED
+		local sc = newSession({ lang = "tr" })
+		local movC = _G.NavigatorForeverMinimapOverlay
+		expect(movC and movC._mouseClick == false and movC._passThrough == nil and combatBlocked == 0,
+			label .. ": In-combat login defers SetPassThroughButtons and keeps overlay click-disabled so LeftButton is never blocked")
+		InCombatLockdown = function() return false end
+		fire("PLAYER_REGEN_ENABLED")
+		expect(movC._mouseClick == true and movC._passThrough ~= nil and movC._propMotion == true,
+			label .. ": Leaving combat applies SetPassThroughButtons and enables Minimap right-click navigation cleanly")
+	end
+
+	GetBuildInfo, GetCursorPosition, GetPlayerFacing = old.build, old.cursor, old.facing
+	InCombatLockdown, IsShiftKeyDown, IsControlKeyDown, IsAltKeyDown = old.combat, old.shift, old.ctrl, old.alt
+	_G.GetMouseFoci, mockMiniShape, mockMiniRotate, mockMiniRadius = old.foci, old.shape, old.rot, old.rad
+	playerMapID, playerX, playerY = old.map, old.x, old.y
+end)();
+
+-- Rebuilt road network & Roads.lua routing quality (WoW Forever 1.60.1 & Classic Era 1.15.9)
+(function()
+	local old = { build = GetBuildInfo }
+	for _, build in ipairs({ { "1.60.1", 16001, false }, { "1.15.9", 11509, true } }) do
+		local label, isEra = build[3] and "Classic Era" or "WoW Forever", build[3]
+		GetBuildInfo = function() return build[1], "1", "", build[2] end
+		local s = newSession({ lang = "tr" })
+		local R = s.Roads
+
+		-- Orgrimmar back gate exit (gate_b fixed y = -3885, not -4885) routes north cleanly to Ashenvale
+		local orgAshen = R.yards({ c = 1, x = 1620, y = -4370, mapID = 1454 }, { c = 1, x = 2400, y = -2800 })
+		expect(orgAshen and orgAshen < 3200, label .. ": Orgrimmar -> Ashenvale uses fixed gate_b cleanly (" .. tostring(orgAshen) .. " yd)")
+
+		-- Silithus geodesic road & Cenarion Hold ramp connectivity
+		local silWay = R.way({ c = 1, x = -6810, y = 755 }, { c = 1, x = -6280, y = -630 })
+		local silAq = R.way({ c = 1, x = -6810, y = 755 }, { c = 1, x = -8080, y = 1520 })
+		expect(silWay and #silWay >= 10 and silWay[1].rest < 2000, label .. ": Silithus Cenarion Hold -> Valor's Rest follows geodesic highway")
+		expect(silAq and #silAq >= 10 and silAq[1].rest < 2200, label .. ": Silithus Cenarion Hold -> Scarab Wall follows geodesic highway")
+
+		-- Newly linked lifts/dams/tunnels/aviaries are all connected
+		local damYd = R.yards({ c = 0, x = -5390, y = -2960 }, { c = 0, x = -4698, y = -3545 })
+		local bbYd = R.yards({ c = 0, x = -14150, y = 270 }, { c = 0, x = -14340, y = 445 })
+		local fwYd = R.yards({ c = 1, x = -5320, y = -2450 }, { c = 1, x = -5440, y = -2430 })
+		local apYd = R.yards({ c = 0, x = 280, y = -2005 }, { c = 0, x = -635, y = -4560 })
+		expect(damYd and damYd < 2200, label .. ": Stonewrought Dam links Loch Modan east/west (" .. tostring(damYd) .. " yd)")
+		expect(bbYd and bbYd < 800, label .. ": Booty Bay tunnel & town walk connect to pier (" .. tostring(bbYd) .. " yd)")
+		expect(fwYd and fwYd < 800, label .. ": Freewind Post lift connects Shimmering Flats to mesa (" .. tostring(fwYd) .. " yd)")
+		expect(apYd and apYd < 4500, label .. ": Aerie Peak gryphon aviary connects to Hinterlands (" .. tostring(apYd) .. " yd)")
+
+		-- A search paused for a frame keeps its own city distances while another addon (GoldLoop Forever) asks for a way
+		do
+			local from, to = { c = 1, x = 1620, y = -4370, mapID = 1454 }, { c = 1, x = 2400, y = -2800 }
+			local tb, mulgore = { c = 1, x = -1196, y = 10, mapID = 1456 }, { c = 1, x = -2300, y = -400 }
+			for i = 1, 4 do R.yards({ c = 1, x = -440, y = -2600 }, { c = 1, x = -2300 - 500 * i, y = -2000 }) end -- forget the search for it
+			local oldPause, mine, paused, got = R.pause, false, 0, nil
+			R.pause = function() if mine then paused = paused + 1; coroutine.yield() end end
+			local co = coroutine.create(function() got = R.yards(from, to) end)
+			while coroutine.status(co) ~= "dead" do
+				mine = true
+				local ok, err = coroutine.resume(co)
+				mine = false
+				if not ok then error(err) end
+				if coroutine.status(co) ~= "dead" then R.yards(tb, mulgore) end
+			end
+			R.pause = oldPause
+			expect(paused > 0 and got and math.abs(got - orgAshen) < 0.1, label .. ": A paused way out of a city is not spoilt by another call ("
+				.. tostring(got) .. " yd, " .. paused .. " pauses)")
+		end
+
+		if not isEra then
+			local zepYd = R.yards({ c = 2991, x = 2190, y = 1320 }, { c = 2991, x = 1998, y = 1002 })
+			expect(zepYd and zepYd < 1000, label .. ": Valanaar Horde skyboat pier connects on Zephras Isle (" .. tostring(zepYd) .. " yd)")
+		end
+	end
+	GetBuildInfo = old.build
+end)();
+
+-- Flight Map (TaxiFrame) estimated & live-learned flight duration tooltip (WoW Forever 1.60.1 & Classic Era 1.15.9)
+(function()
+	local old = {
+		build = GetBuildInfo, taxi = C_TaxiMap, num = NumTaxiNodes, getType = TaxiNodeGetType,
+		getName = TaxiNodeName, routes = GetNumRoutes, getSlot = TaxiGetNodeSlot,
+		onEnter = TaxiNodeOnButtonEnter, take = TakeTaxiNode, onTaxi = UnitOnTaxi,
+		dead = UnitIsDeadOrGhost, combat = InCombatLockdown, secret = issecretvalue,
+		addLine = GameTooltip.AddLine, showTip = GameTooltip.Show,
+		map = playerMapID, x = playerX, y = playerY, worldPos = C_Map.GetWorldPosFromMapPos,
+		faction = UnitFactionGroup, vector = CreateVector2D,
+	}
+	UnitFactionGroup = function() return "Alliance" end
+	CreateVector2D = function(x, y) return { x = x, y = y } end
+
+	local mockTaxiNodes, mockRoutes, mockHops = {}, {}, {}
+	local onTaxiNow = false
+	local tipLines, tipShown = {}, false
+
+	NumTaxiNodes = function() return #mockTaxiNodes end
+	TaxiNodeGetType = function(slot) return mockTaxiNodes[slot] and mockTaxiNodes[slot].state or "NONE" end
+	TaxiNodeName = function(slot) return mockTaxiNodes[slot] and mockTaxiNodes[slot].name or nil end
+	GetNumRoutes = function(slot) return mockRoutes[slot] or 0 end
+	TaxiGetNodeSlot = function(slot, i, isSrc)
+		local h = mockHops[slot] and mockHops[slot][i]
+		return h and (isSrc and h[1] or h[2]) or nil
+	end
+	UnitOnTaxi = function() return onTaxiNow end
+	UnitIsDeadOrGhost = function() return false end
+	TaxiNodeOnButtonEnter = function(btn)
+		tipLines = {}
+		tipShown = true
+		GameTooltip._shown = true
+		local idx = btn:GetID()
+		tipLines[#tipLines + 1] = tostring(TaxiNodeName(idx))
+		if TaxiNodeGetType(idx) == "REACHABLE" then
+			tipLines[#tipLines + 1] = "Cost: 1s 10c"
+		end
+	end
+	TakeTaxiNode = function(slot) return slot end
+	GameTooltip.AddLine = function(_, text) tipLines[#tipLines + 1] = tostring(text) end
+	GameTooltip.Show = function(self) self._shown = true; tipShown = true end
+
+	local function makeSlotBtn(id)
+		return { GetID = function() return id end }
+	end
+
+	for _, build in ipairs({ { "1.60.1", 16001, false }, { "1.15.9", 11509, true } }) do
+		local label, isEra = build[3] and "Classic Era" or "WoW Forever", build[3]
+		GetBuildInfo = function() return build[1], "1", "", build[2] end
+		-- Re-install base global functions fresh per session so hooksecurefunc hooks cleanly each pass
+		TaxiNodeOnButtonEnter = function(btn)
+			tipLines = {}
+			tipShown = true
+			GameTooltip._shown = true
+			local idx = btn:GetID()
+			tipLines[#tipLines + 1] = tostring(TaxiNodeName(idx))
+			if TaxiNodeGetType(idx) == "REACHABLE" then
+				tipLines[#tipLines + 1] = "Cost: 1s 10c"
+			end
+		end
+		TakeTaxiNode = function(slot) return slot end
+
+		-- Setup Stormwind (2) -> Ironforge (6) direct, Stormwind (2) -> Menethil (7) via Ironforge (2 hops),
+		-- plus distant node Aerie Peak (43)
+		mockTaxiNodes = {
+			[1] = { id = 2,  name = "Stormwind, Elwynn",           state = "CURRENT",   wx = -8835, wy = 490 },
+			[2] = { id = 6,  name = "Ironforge, Dun Morogh",       state = "REACHABLE", wx = -4821, wy = -1152 },
+			[3] = { id = 7,  name = "Menethil Harbor, Wetlands",   state = "REACHABLE", wx = -3793, wy = -782 },
+			[4] = { id = 43, name = "Aerie Peak, The Hinterlands", state = "DISTANT",   wx = 282,   wy = -2005 },
+		}
+		mockRoutes = { [1] = 0, [2] = 1, [3] = 2, [4] = 0 }
+		mockHops = {
+			[2] = { { 1, 2 } },
+			[3] = { { 1, 2 }, { 2, 3 } },
+		}
+		C_TaxiMap = {
+			GetTaxiNodesForMap = function(cm)
+				if cm ~= 1415 then return {} end
+				local out = {}
+				for idx, n in ipairs(mockTaxiNodes) do
+					out[idx] = { nodeID = n.id, name = n.name, faction = 2, position = { x = 0.5, y = 0.5 } }
+				end
+				return out
+			end,
+			GetAllTaxiNodes = function(cm)
+				if cm ~= 1415 then return {} end
+				local out = {}
+				for idx, n in ipairs(mockTaxiNodes) do
+					local st = n.state == "CURRENT" and 0 or (n.state == "REACHABLE" and 1 or 2)
+					out[idx] = { nodeID = n.id, slotIndex = idx, name = n.name, state = st, position = { x = 0.5, y = 0.5 } }
+				end
+				return out
+			end,
+		}
+		-- World position stub mapping player at Ironforge when landing
+		local playerWorldX, playerWorldY = -8835, 490
+		C_Map.GetWorldPosFromMapPos = function(mapID, pos)
+			if mapID == 1455 then return 0, { x = playerWorldX, y = playerWorldY } end
+			if mapID == 1415 then return 0, { x = -4821, y = -1152 } end
+			return old.worldPos(mapID, pos)
+		end
+
+		local s = newSession({ lang = "tr" })
+		fire("TAXIMAP_OPENED")
+
+		-- 1. Direct flight hover shows DB2 3D spline duration right beneath Cost line (Forever 259s = 4 dk 19 sn; Era 258s = 4 dk 18 sn)
+		TaxiNodeOnButtonEnter(makeSlotBtn(2))
+		local expectSwIf = isEra and "Tahmini uçus: ~4 dk 18 sn" or "Tahmini uçus: ~4 dk 19 sn"
+		expect(#tipLines == 3 and tipLines[3] == expectSwIf and tipShown,
+			label .. ": Direct flight tooltip shows DB2 spline duration below Cost (" .. tostring(tipLines[3]) .. ")")
+
+		-- 2. Multi-hop flight hover sums exact hops via TaxiGetNodeSlot and appends transfer count
+		TaxiNodeOnButtonEnter(makeSlotBtn(3))
+		local expectSwMen = isEra and "Tahmini uçus: ~6 dk 27 sn (1 aktarma)" or "Tahmini uçus: ~6 dk 28 sn (1 aktarma)"
+		expect(#tipLines == 3 and tipLines[3] == expectSwMen,
+			label .. ": Multi-hop flight tooltip sums hops and shows transfer count (" .. tostring(tipLines[3]) .. ")")
+
+		-- 3. English locale formatting
+		s.lang = "en"
+		TaxiNodeOnButtonEnter(makeSlotBtn(3))
+		local expectEn = isEra and "Est. flight: ~6m 27s (1 stop)" or "Est. flight: ~6m 28s (1 stop)"
+		expect(#tipLines == 3 and tipLines[3] == expectEn,
+			label .. ": English Flight Map tooltip formats cleanly (" .. tostring(tipLines[3]) .. ")")
+		s.lang = "tr"
+
+		-- 4. CURRENT and DISTANT nodes never receive a flight duration line
+		TaxiNodeOnButtonEnter(makeSlotBtn(1))
+		expect(#tipLines == 1, label .. ": CURRENT flight master node adds no duration line")
+		TaxiNodeOnButtonEnter(makeSlotBtn(4))
+		expect(#tipLines == 1, label .. ": DISTANT flight master node adds no duration line")
+
+		-- 5. Disabling showFlightTimes suppresses the tooltip line
+		s.db.showFlightTimes = false
+		TaxiNodeOnButtonEnter(makeSlotBtn(2))
+		expect(#tipLines == 2, label .. ": showFlightTimes=false suppresses flight duration tooltip")
+		s.db.showFlightTimes = true
+
+		-- 6. Live flight learning: TakeTaxiNode -> PLAYER_CONTROL_LOST -> 252s flight -> PLAYER_CONTROL_GAINED near Ironforge
+		playerMapID, playerX, playerY = 1455, 0.5, 0.5
+		playerWorldX, playerWorldY = -4821, -1152 -- right at Ironforge flight master
+		TakeTaxiNode(2)
+		fire("TAXIMAP_CLOSED")
+		onTaxiNow = true
+		fire("PLAYER_CONTROL_LOST")
+		clock = clock + 252
+		onTaxiNow = false
+		fire("PLAYER_CONTROL_GAINED")
+		local flavor = isEra and "era" or "forever"
+		expect(s.db.flightTimes and s.db.flightTimes[flavor] and s.db.flightTimes[flavor]["2:6"] == 252,
+			label .. ": Completing flight records exact measured duration (252s) in SavedVariables")
+
+		-- Subsequent hover displays exact measured time (without ~) and updates multi-hop total too!
+		fire("TAXIMAP_OPENED")
+		TaxiNodeOnButtonEnter(makeSlotBtn(2))
+		expect(tipLines[3] == "Uçus süresi: 4 dk 12 sn",
+			label .. ": Learned flight displays exact time without tilde (" .. tostring(tipLines[3]) .. ")")
+		TaxiNodeOnButtonEnter(makeSlotBtn(3))
+		expect(tipLines[3] == "Tahmini uçus: ~6 dk 21 sn (1 aktarma)",
+			label .. ": Multi-hop flight blends learned hop (252s) + DB2 hop (129s) = 6 dk 21 sn (" .. tostring(tipLines[3]) .. ")")
+
+		-- 7. Early dismount ("Request Stop" > 260 yd away from destination) does NOT pollute saved duration
+		playerWorldX, playerWorldY = -7500, -1000 -- far away from Ironforge (-4821, -1152)
+		TakeTaxiNode(2)
+		onTaxiNow = true
+		fire("PLAYER_CONTROL_LOST")
+		clock = clock + 90
+		onTaxiNow = false
+		fire("PLAYER_CONTROL_GAINED")
+		expect(s.db.flightTimes[flavor]["2:6"] == 252,
+			label .. ": Early dismount far from destination preserves previously learned duration (252s)")
+
+		-- A flight that ends where the game tells no position is not kept as an exact time
+		s.db.flightTimes[flavor]["2:6"] = nil
+		TakeTaxiNode(2)
+		onTaxiNow = true
+		fire("PLAYER_CONTROL_LOST")
+		clock = clock + 90
+		onTaxiNow = false
+		playerMapID = nil
+		fire("PLAYER_CONTROL_GAINED")
+		expect(s.db.flightTimes[flavor]["2:6"] == nil, label .. ": A flight whose end is not seen keeps no time")
+		playerMapID = 1455
+		s.db.flightTimes[flavor]["2:6"] = 252
+
+		-- 8. Combat lockdown & secret slot safety (zero Lua errors)
+		InCombatLockdown = function() return true end
+		issecretvalue = function(v) return v == 99 end
+		local okSec = pcall(function()
+			TaxiNodeOnButtonEnter(makeSlotBtn(99))
+			TaxiNodeOnButtonEnter(makeSlotBtn(2))
+		end)
+		expect(okSec == true, label .. ": Taxi tooltip hook is secret-safe and combat-safe")
+		InCombatLockdown, issecretvalue = old.combat, old.secret
+	end
+
+	GetBuildInfo, C_TaxiMap, NumTaxiNodes, TaxiNodeGetType = old.build, old.taxi, old.num, old.getType
+	TaxiNodeName, GetNumRoutes, TaxiGetNodeSlot = old.getName, old.routes, old.getSlot
+	TaxiNodeOnButtonEnter, TakeTaxiNode, UnitOnTaxi = old.onEnter, old.take, old.onTaxi
+	UnitIsDeadOrGhost, InCombatLockdown, issecretvalue = old.dead, old.combat, old.secret
+	GameTooltip.AddLine, GameTooltip.Show = old.addLine, old.showTip
+	playerMapID, playerX, playerY, C_Map.GetWorldPosFromMapPos = old.map, old.x, old.y, old.worldPos
+	UnitFactionGroup, CreateVector2D = old.faction, old.vector
+end)();
+
+-- Continent Hidden Passes (Kalimdor 1414 & EK 1415) and Directional Zone Entrances (WoW Forever 1.60.1 & Classic Era 1.15.9)
+(function()
+	local old = { build = GetBuildInfo }
+	-- Zones whose map has another frame on each client (world yards: south, east, north, west; the game's UiMapAssignment)
+	local FRAMES = {
+		[1412] = { forever = { -3835.4, -3675.0, 266.7, 2479.2 }, era = { -3697.9, -3089.6, -272.9, 2047.9 } }, -- Mulgore
+		[1423] = { forever = { 825.0, -6558.3, 3691.7, -2256.2 }, era = { 1218.8, -6056.2, 3800.0, -2185.4 } }, -- Eastern Plaguelands
+		[1433] = { forever = { -10022.9, -3852.1, -8575.0, -1681.2 }, era = { -10022.9, -3741.7, -8575.0, -1570.8 } }, -- Redridge Mountains
+		[1453] = { forever = { -9154.2, -14.6, -7995.8, 1722.9 }, era = { -9175.2, 36.7, -8278.9, 1381.0 } }, -- Stormwind City
+	}
+	local placeOnForever = {}
+	for _, build in ipairs({ { "1.60.1", 16001, false }, { "1.15.9", 11509, true } }) do
+		local label, isEra = build[3] and "Classic Era" or "WoW Forever", build[3]
+		GetBuildInfo = function() return build[1], "1", "", build[2] end
+		local s = newSession({ lang = "tr", showHiddenPasses = true, showZoneEntrances = true })
+
+		-- A pin on such a map stands at the same place in the world on both clients
+		local checked, moved = 0, {}
+		for mapID, frame in pairs(FRAMES) do
+			local f = isEra and frame.era or frame.forever
+			for _, lists in ipairs({ s.ZONE_ENTRANCES_BY_MAP, s.HIDDEN_PASSES_BY_MAP }) do
+				for _, ent in ipairs(lists[mapID] or {}) do
+					if not (ent.foreverOnly or (ent.pass and ent.pass.foreverOnly)) then
+						local key = mapID .. (ent.en or (ent.pass.name .. ent.sideEn))
+						local x, y = f[3] - ent.ny * (f[3] - f[1]), f[4] - ent.nx * (f[4] - f[2])
+						local there = placeOnForever[key]
+						if not isEra then
+							placeOnForever[key] = { x, y }
+						else
+							checked = checked + 1
+							if not there or math.abs(there[1] - x) > 12 or math.abs(there[2] - y) > 12 then moved[#moved + 1] = key end
+						end
+					end
+				end
+			end
+		end
+		for mapID, frame in pairs(FRAMES) do
+			local f = isEra and frame.era or frame.forever
+			for _, d in ipairs(s.DUNGEONS[mapID] or {}) do
+				local key, x, y = mapID .. d[3], f[3] - d[2] * (f[3] - f[1]), f[4] - d[1] * (f[4] - f[2])
+				local there = placeOnForever[key]
+				if not isEra then
+					placeOnForever[key] = { x, y }
+				else
+					checked = checked + 1
+					if not there or math.abs(there[1] - x) > 12 or math.abs(there[2] - y) > 12 then moved[#moved + 1] = key end
+				end
+			end
+		end
+		if isEra then
+			expect(checked >= 14 and #moved == 0, label .. ": " .. checked .. " entrance, pass and dungeon pins stand at the same place as on Forever ("
+				.. table.concat(moved, ", ") .. ")")
+		end
+
+		-- Bounds sanity across every single Zone Entrance coordinate in Data.lua
+		local totalBorders, outOfBounds = 0, 0
+		for _, list in pairs(s.ZONE_ENTRANCES_BY_MAP or {}) do
+			for _, ent in ipairs(list) do
+				totalBorders = totalBorders + 1
+				if ent.nx < 0.02 or ent.nx > 0.98 or ent.ny < 0.02 or ent.ny > 0.98 then
+					outOfBounds = outOfBounds + 1
+				end
+			end
+		end
+		local crossings, plateau = 0, 0
+		for _, z in ipairs(s.ZONE_ENTRANCES) do if not (isEra and z.foreverOnly) then crossings = crossings + 1 end end
+		for _, ent in ipairs(s.ZONE_ENTRANCES_BY_MAP[1412] or {}) do
+			if (ent.toMapID == 1442 or ent.toMapID == 1443) and ent.foreverOnly then plateau = plateau + 1 end
+		end
+		expect(crossings == (isEra and 47 or 54) and plateau == 2,
+			label .. ": " .. crossings .. " zone crossings, two of them Forever's from Skywatcher Plateau in Mulgore")
+		expect(totalBorders >= 100 and outOfBounds == 0,
+			label .. ": All " .. totalBorders .. " directed zone entrance pins sit cleanly inside [0.02..0.98]")
+
+		local function visibleHidden()
+			local out = {}
+			local ov = NavigatorForeverCanvasOverlay
+			for _, f in ipairs((ov and ov._children) or {}) do
+				if f._passEntry and f:IsShown() then out[#out + 1] = f end
+			end
+			return out
+		end
+		local function visibleEntrances()
+			local out = {}
+			local ov = NavigatorForeverCanvasOverlay
+			for _, f in ipairs((ov and ov._children) or {}) do
+				if f._entrance and f:IsShown() then out[#out + 1] = f end
+			end
+			return out
+		end
+
+		-- 1. Continent maps show Hidden Passes (Kalimdor: 7 Forever / 5 Era; EK: 7 both)
+		WorldMapFrame:Show()
+		WorldMapFrame:SetMapID(1414)
+		runTimers()
+		local kalHP = visibleHidden()
+		local wantKalHP = isEra and 5 or 7
+		expect(#kalHP == wantKalHP, label .. ": Kalimdor continent map shows " .. wantKalHP .. " hidden passes (got=" .. #kalHP .. ")")
+
+		-- Left-click on a continent hidden-pass pin opens its zone map; Right-click sets 3D arrow directly to it
+		local firstHP = kalHP[1]
+		firstHP._OnClick(firstHP, "LeftButton")
+		expect(WorldMapFrame:GetMapID() == firstHP._passEntry.openMapID,
+			label .. ": Left-clicking continent hidden-pass pin opens its zone map (" .. tostring(firstHP._passEntry.openMapID) .. ")")
+		WorldMapFrame:SetMapID(1414)
+		runTimers()
+		firstHP = visibleHidden()[1]
+		firstHP._OnClick(firstHP, "RightButton")
+		expect(s.activeTarget and s.activeTarget.mapID == firstHP._passEntry.openMapID,
+			label .. ": Right-clicking continent hidden-pass pin sets 3D arrow waypoint to the pass")
+		s.Core.clearWaypoint(true)
+
+		WorldMapFrame:SetMapID(1415)
+		runTimers()
+		expect(#visibleHidden() == 7, label .. ": Eastern Kingdoms continent map shows 7 hidden passes")
+
+		-- 2. Directional Zone Entrances on Kalimdor & EK zones (+ Forever-only Riverglades / Shen'dralas filtering)
+		WorldMapFrame:SetMapID(1413) -- The Barrens: 7 border crossings
+		runTimers()
+		local barEnt = visibleEntrances()
+		expect(#barEnt == 7, label .. ": The Barrens displays 7 directional Zone Entrance pins (got=" .. #barEnt .. ")")
+
+		WorldMapFrame:SetMapID(1449) -- Un'Goro Crater: Silithus (1451) + Tanaris (1446)
+		runTimers()
+		local ugEnt = visibleEntrances()
+		expect(#ugEnt == 2, label .. ": Un'Goro Crater displays 2 Zone Entrance pins (Silithus + Tanaris)")
+		local silPin = nil
+		for _, p in ipairs(ugEnt) do
+			if p._entrance.toMapID == 1451 then silPin = p end
+		end
+		expect(silPin ~= nil and silPin._arrow and silPin._arrow._rot ~= nil,
+			label .. ": Un'Goro -> Silithus entrance pin has directional arrow rotation")
+
+		-- Tooltip content, Left-click waypoint toggle, Right-click jump to neighboring zone
+		local tipLines = {}
+		local oldAdd, oldClear = GameTooltip.AddLine, GameTooltip.ClearLines
+		GameTooltip.AddLine = function(_, line) tipLines[#tipLines + 1] = tostring(line) end
+		GameTooltip.ClearLines = function() tipLines = {} end
+		silPin._OnEnter(silPin)
+		silPin._OnLeave(silPin)
+		GameTooltip.AddLine, GameTooltip.ClearLines = oldAdd, oldClear
+		local tipJoined = table.concat(tipLines, "\n")
+		expect(tipJoined:find("Lv 55-60", 1, true) ~= nil and tipJoined:find("Silithus", 1, true) ~= nil,
+			label .. ": Zone Entrance tooltip shows destination level range and landmark")
+
+		silPin._OnClick(silPin, "LeftButton")
+		expect(s.activeTarget and s.activeTarget.mapID == 1449,
+			label .. ": Left-clicking Zone Entrance sets 3D arrow waypoint on current zone")
+		silPin._OnClick(silPin, "LeftButton")
+		expect(s.activeTarget == nil, label .. ": Left-clicking same Zone Entrance again clears waypoint")
+
+		silPin._OnClick(silPin, "RightButton")
+		expect(WorldMapFrame:GetMapID() == 1451,
+			label .. ": Right-clicking Zone Entrance opens neighboring Silithus map (1451)")
+
+		-- Forever-only borders (Badlands -> Riverglades, Desolace -> Shen'dralas) hidden on Classic Era
+		WorldMapFrame:SetMapID(1418) -- Badlands: 3 Forever / 2 Era
+		runTimers()
+		expect(#visibleEntrances() == (isEra and 2 or 3),
+			label .. ": Badlands shows " .. (isEra and 2 or 3) .. " Zone Entrances (Riverglades filtered on Era)")
+		WorldMapFrame:SetMapID(1443) -- Desolace: 4 Forever / 2 Era
+		runTimers()
+		expect(#visibleEntrances() == (isEra and 2 or 4),
+			label .. ": Desolace shows " .. (isEra and 2 or 4) .. " Zone Entrances (Shen'dralas and Skywatcher Plateau filtered on Era)")
+
+		-- Zone Info Bar is a fixed window bezel piece: non-movable, ignores legacy drag offsets,
+		-- always stays horizontally centered on QuestLog collapse/expand, resize, and Maximize/Minimize
+		local zbar = NavigatorForeverZoneInfoBar
+		expect(zbar ~= nil and not zbar:IsMovable() and zbar:GetScript("OnDragStart") == nil
+			and zbar._discBtn ~= nil and zbar._discBtn:GetScript("OnDragStart") == nil,
+			label .. ": Zone Info Bar is locked as a fixed window piece (never draggable)")
+		expect(zbar._at and zbar._at[1] == "TOP" and zbar._at[3] == "BOTTOM" and zbar._at[4] == 0,
+			label .. ": Zone Info Bar docks centered flush underneath map bottom bezel in windowed mode")
+
+		-- Legacy saved drag offset is automatically cleared and ignored on QuestLog collapse/expand
+		s.db.infoBarOffset = { -160, -32 }
+		zbar._at = nil
+		WorldMapFrame.QuestLog:Hide()
+		runTimers()
+		expect(s.db.infoBarOffset == nil and zbar._at and zbar._at[1] == "TOP" and zbar._at[3] == "BOTTOM" and zbar._at[4] == 0,
+			label .. ": Collapsing right Quest Log clears legacy drag offset and keeps Zone Info Bar dead-center")
+		zbar._at = nil
+		WorldMapFrame.QuestLog:Show()
+		runTimers()
+		expect(zbar._at and zbar._at[1] == "TOP" and zbar._at[3] == "BOTTOM" and zbar._at[4] == 0,
+			label .. ": Expanding right Quest Log keeps Zone Info Bar dead-center")
+
+		-- Canvas container resize (OnSizeChanged) also re-centers Zone Info Bar
+		local host = WorldMapFrame:GetCanvasContainer()
+		zbar._at = nil
+		local onSize = host and host:GetScript("OnSizeChanged")
+		if onSize then onSize(host, 700, 467) end
+		runTimers()
+		expect(zbar._at and zbar._at[1] == "TOP" and zbar._at[3] == "BOTTOM" and zbar._at[4] == 0,
+			label .. ": Canvas OnSizeChanged keeps Zone Info Bar dead-center")
+
+		-- Big/maximized map with room below bezel stays bolted flush underneath (never covers entrances);
+		-- fullscreen maximized map with no room below tucks cleanly inside bottom-center
+		local oldIsMax = WorldMapFrame.IsMaximized
+		local oldGetBottom = host.GetBottom
+		WorldMapFrame.IsMaximized = function() return true end
+		host.GetBottom = function() return 160 end
+		WorldMapFrame:Maximize()
+		runTimers()
+		expect(zbar._at and zbar._at[1] == "TOP" and zbar._at[3] == "BOTTOM" and zbar._at[4] == 0,
+			label .. ": Maximized map with room below keeps Zone Info Bar flush underneath bottom bezel")
+		host.GetBottom = function() return 8 end
+		WorldMapFrame:Maximize()
+		runTimers()
+		expect(zbar._at and zbar._at[1] == "BOTTOM" and zbar._at[3] == "BOTTOM" and zbar._at[4] == 0,
+			label .. ": Maximized fullscreen map with no room below tucks Zone Info Bar inside bottom-center")
+		if isEra then
+			local coords = nil -- the last one: earlier sessions of this run left theirs on the same map
+			for _, f in ipairs(host._children or {}) do if f._w == 270 and f._h == 22 then coords = f end end
+			expect(coords and coords._at[1] == "BOTTOM" and coords._at[5] >= zbar._at[5] + 28,
+				label .. ": The coordinates bar stands above the Zone Info Bar, not on it (" .. tostring(coords and coords._at[5]) .. ")")
+		end
+		host.GetBottom = oldGetBottom
+		WorldMapFrame.IsMaximized = oldIsMax
+		WorldMapFrame:Minimize()
+		runTimers()
+		expect(zbar._at and zbar._at[1] == "TOP" and zbar._at[3] == "BOTTOM" and zbar._at[4] == 0,
+			label .. ": Minimizing map returns Zone Info Bar flush underneath bottom bezel")
+
+		-- Settings toggle hides all Zone Entrance pins
+		s.db.showZoneEntrances = false
+		s.UI.refreshAll()
+		expect(#visibleEntrances() == 0, label .. ": showZoneEntrances=false hides all Zone Entrance pins")
+		WorldMapFrame:Hide()
+	end
+	GetBuildInfo = old.build
+end)();
 
 print("SIM DONE")

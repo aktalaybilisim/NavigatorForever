@@ -11,6 +11,7 @@ Two crops are retouched and have no crop() line here, so they must be kept:
 
 src/route_ship.png, route_island.png, route_dalaran.png, route_auberdine.png and steps_boat.png were cut straight from
 the running game (no screenshot of them was kept), so they must be kept too.
+The same goes for src/entrances_map.png, entrances_gate.png and entrances_bar.png (Orgrimmar with the zone entrances).
 """
 import math
 import os
@@ -43,6 +44,9 @@ crop("121826_165131", (352, 444, 740, 744), "road_ridge")  # Azshara: down to th
 crop("121826_165102", (318, 258, 1100, 780), "road_eldara")
 crop("121826_165120", (318, 258, 1100, 780), "road_monument")
 crop("121826_165547", (909, 85, 1686, 604), "road_map")  # the same way as on the minimap below
+crop("121926_215356", (528, 276, 1304, 792), "road_city")  # Thunder Bluff: over the bridge to The Elder Rise
+crop("121926_215322", (26, 162, 674, 806), "flight_map")  # the game's flight map with our line under the price
+crop("121926_215322", (359, 562, 606, 643), "flight_tip")
 crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 206, 1148, 420), "set_explore")
 crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 424, 1148, 604), "set_map")
 
@@ -247,5 +251,23 @@ C["18_minimap"] = page("bg_forest", DARK, '''<div class=in><h1>On your map, and 
 <div class=abs style="left:96px;top:388px;width:900px"><img src=road_map.png style="width:900px;%s"><div class=lab style="margin-top:20px">The World Map</div></div>
 <div class=abs style="left:1120px;top:356px;width:620px"><img src=%s.png style="width:620px;%s"><div class=lab style="margin-top:10px;padding-left:20px">The minimap, on the same spot</div></div>''' % (
     BARE, minimap("121826_165547", "road_minimap"), BARE))
+
+C["19_cities"] = page("bg_dune", LEFT, '''<div class=in><div style="width:790px"><h1>Through the city, over the bridge</h1>
+<p class=s>In all six capitals the way follows the streets, bridges, ramps and tunnels, up to the one you are looking for.</p>
+<p class=s>Coming from outside, it leads through the gate and on to the door.</p>
+<p class=s style="color:#ffd24a">Orgrimmar, Thunder Bluff, Undercity, Stormwind, Ironforge and Darnassus.</p></div></div>
+<img class=abs src=road_city.png style="left:930px;top:340px;width:930px;%s">''' % BARE)
+
+C["20_flights"] = page("bg_path", LEFT, '''<div class=in><div style="width:760px"><h1>Know how long the flight takes</h1>
+<p class=s>Point at a place on the flight map. The time stands right under the price, with the stops on the way.</p>
+<p class=s>Fly there once, and from then on it shows the time your own flight took.</p></div></div>
+<img class="shot abs" src=flight_tip.png style="left:96px;top:690px;width:740px">
+<img class="shot abs" src=flight_map.png style="left:916px;top:76px;width:928px">''')
+
+C["21_entrances"] = page("bg_forest", LEFT, '''<div class=in><div style="width:740px"><h1>Where does this road lead?</h1>
+<p class=s>A green arrow marks each road, gate, bridge and lift into the next zone. Point at it to see where it goes, and the levels there.</p>
+<p class=s>Click it, and the 3D arrow takes you there. Right-click opens the next map.</p></div></div>
+<img class="shot abs" src=entrances_gate.png style="left:96px;top:676px;width:470px">
+<img class=abs src=entrances_map.png style="left:900px;top:150px;width:960px;%s">''' % BARE)
 
 render(C)
