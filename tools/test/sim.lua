@@ -5358,7 +5358,7 @@ end)();
 			return out
 		end
 		local hPins = visibleHiddenPins()
-		expect(#hPins == 2, label .. ": The Hinterlands shows 2 hidden pass pins (Plaguemist Ravine + Hillsbrad pass), got=" .. #hPins)
+		expect(#hPins == 4, label .. ": The Hinterlands shows 4 hidden pass pins (two into other zones, Jintha'Alor, Overlook Cliffs), got=" .. #hPins)
 		local plaguePin = nil
 		for _, p in ipairs(hPins) do
 			if p._passEntry.pass.id == "plaguemist_ravine" then plaguePin = p end
@@ -5386,17 +5386,18 @@ end)();
 		-- 4. Gated pass warning (Stonewrought Pass on Loch Modan 1432) & Forever-only filtering on Winterspring (1452)
 		WorldMapFrame:SetMapID(1432)
 		runTimers()
-		local lmPins = visibleHiddenPins()
-		expect(#lmPins == 1 and lmPins[1]._passEntry.pass.id == "stonewrought_pass",
-			label .. ": Loch Modan shows Stonewrought Pass pin")
-		local swTip = captureTooltip(lmPins[1])
+		local lmPins, swPin = visibleHiddenPins(), nil
+		for _, p in ipairs(lmPins) do if p._passEntry.pass.id == "stonewrought_pass" then swPin = p end end
+		expect(#lmPins == 3 and swPin ~= nil,
+			label .. ": Loch Modan shows the pin of Stonewrought Pass and both mouths of the Stonesplinter tunnel")
+		local swTip = captureTooltip(swPin)
 		expect(swTip:find("Key to Searing Gorge", 1, true) ~= nil,
 			label .. ": Stonewrought Pass tooltip displays Key to Searing Gorge warning")
 
 		WorldMapFrame:SetMapID(1452)
 		runTimers()
 		local wsPins = visibleHiddenPins()
-		local expectedWs = isEra and 1 or 2 -- Timbermaw only on Era; Timbermaw + Darkwhisper Gorge->Hyjal on Forever
+		local expectedWs = isEra and 10 or 11 -- the tunnel from Darkwhisper Gorge to Hyjal is Forever's only
 		expect(#wsPins == expectedWs,
 			label .. ": Winterspring shows " .. expectedWs .. " hidden pass pin(s) (got=" .. #wsPins .. ")")
 
@@ -5423,7 +5424,7 @@ end)();
 		s.db.showHiddenPasses = true
 		s.UI.refreshAll()
 		runTimers()
-		expect(#visibleHiddenPins() == 2 and #frames == framesBefore,
+		expect(#visibleHiddenPins() == 4 and #frames == framesBefore,
 			label .. ": Re-enabling showHiddenPasses restores pins reusing pooled frames (zero new frames)")
 
 		-- 6. Travel.formatPassLine localized output
@@ -5457,7 +5458,26 @@ end)();
 			local third = told()
 			expect(first == 1 and second == 1 and third == 1,
 				label .. ": Passes ahead are named in chat once, not again after each one (" .. first .. ", " .. second .. ", " .. third .. ")")
-			s.Roads.passesOnPath, C_Map.GetWorldPosFromMapPos, CreateVector2D = passesOnPath, world, vector
+			s.Roads.passesOnPath = passesOnPath
+
+			-- A sibling addon with a newer road engine puts its functions into the shared table: the planner and the arrow use them
+			local shared, used, kept = NavigatorForeverRoads, {}, {}
+			expect(shared == s.Roads and type(shared.version) == "number" and shared.version >= 1 and shared.version % 1 == 0,
+				label .. ": the shared road engine tells its version (" .. tostring(shared.version) .. ")")
+			for _, name in ipairs({ "yards", "way", "follow" }) do
+				local fn = shared[name]
+				kept[name] = fn
+				shared[name] = function(...) used[name] = true; return fn(...) end
+			end
+			s.Core.clearWaypoint(true)
+			s.Core.setWaypoint(1422, 0.678, 0.845, "Yol", nil, true)
+			s.Travel.invalidate() -- the plan of the same target is kept
+			for _ = 1, 12 do s.Travel.getAdvice(s.activeTarget); runTimers() end
+			s.Travel.roadHeading(s.activeTarget, 0)
+			expect(used.yards and used.way and used.follow, label .. ": functions put into the shared road engine after the login are the ones in use (yards "
+				.. tostring(used.yards) .. ", way " .. tostring(used.way) .. ", follow " .. tostring(used.follow) .. ")")
+			for name, fn in pairs(kept) do shared[name] = fn end
+			C_Map.GetWorldPosFromMapPos, CreateVector2D = world, vector
 			s.Core.clearWaypoint(true)
 		end
 
@@ -5479,6 +5499,162 @@ end)();
 		WorldMapFrame:Hide()
 	end
 	GetBuildInfo, playerMapID, playerX, playerY = old.build, old.map, old.x, old.y
+end)();
+
+-- Every pass and tunnel of the list: complete, placed on the map, its pins not on top of each other, and named on the way
+(function()
+	local old = { build = GetBuildInfo, tex = C_Texture, map = playerMapID, x = playerX, y = playerY }
+	for _, build in ipairs({ { "1.60.1", 16001, false }, { "1.15.9", 11509, true } }) do
+		local label, isEra = build[3] and "Classic Era" or "WoW Forever", build[3]
+		GetBuildInfo = function() return build[1], "1", "", build[2] end
+		C_Texture = { GetAtlasInfo = function(name)
+			return (name == "poi-door" or name == "FlightMaster_Cave-Taxi_Frame_Gray" and not isEra) and { width = 32 } or nil
+		end }
+		local s = newSession({ lang = "en", showHiddenPasses = true, showMinimapPins = true })
+
+		local shown, tunnels, broken, seen = 0, 0, {}, {}
+		for _, p in ipairs(s.HIDDEN_PASSES) do
+			local ok = p.id and not seen[p.id] and (p.kind == "tunnel" or p.kind == "pass") and p.name and #p.entries > 0
+				and (p.mx ~= nil) == (p.radius ~= nil) and (p.mx ~= nil) == (p.my ~= nil) and (p.contPos or p.c == 2991)
+			for _, key in ipairs({ "link", "desc" }) do ok = ok and (p[key .. "Tr"] or "") ~= "" and (p[key .. "En"] or "") ~= "" end
+			for _, e in ipairs(p.entries) do
+				ok = ok and (e.sideTr or "") ~= "" and (e.sideEn or "") ~= "" and e.nx > 0.02 and e.nx < 0.98 and e.ny > 0.02 and e.ny < 0.98
+			end
+			if not ok then broken[#broken + 1] = tostring(p.id) end
+			seen[p.id] = true
+			if not (isEra and p.foreverOnly) then
+				shown = shown + 1
+				if p.kind == "tunnel" then tunnels = tunnels + 1 end
+			end
+		end
+		expect(#broken == 0, label .. ": every pass has its texts in both languages and its pins inside the map (" .. table.concat(broken, ", ") .. ")")
+		expect(shown == (isEra and 48 or 58) and tunnels == (isEra and 28 or 31), label .. ": " .. shown .. " passes, " .. tunnels .. " of them tunnels")
+
+		local close = {}
+		for mapID, list in pairs(s.HIDDEN_PASSES_BY_MAP) do
+			for i = 1, #list do
+				for j = i + 1, #list do
+					local a, b = list[i], list[j]
+					if not (isEra and (a.pass.foreverOnly or b.pass.foreverOnly))
+						and ((a.nx - b.nx) * 1002) ^ 2 + ((a.ny - b.ny) * 668) ^ 2 < 14 ^ 2 then
+						close[#close + 1] = mapID .. ": " .. a.pass.name .. " / " .. b.pass.name
+					end
+				end
+			end
+		end
+		expect(#close == 0, label .. ": no pass pin covers another one (" .. table.concat(close, ", ") .. ")")
+
+		-- Ways that go through a pass name it, also inside one zone
+		local function named(c, x1, y1, x2, y2)
+			local way = s.Roads.way({ c = c, x = x1, y = y1 }, { c = c, x = x2, y = y2 })
+			local ids = {}
+			for _, p in ipairs(way and s.Roads.passesOnPath(way) or {}) do ids[#ids + 1] = p.id end
+			return way and table.concat(ids, ",") or "no way"
+		end
+		local wrong, tried = {}, 0
+		for _, t in ipairs({
+			{ "plaguewood_tunnel", 0, 3335, -3180, 3385, -3040 }, { "stonesplinter_tunnel", 0, -6020, -2810, -6140, -2930 },
+			{ "strahnbrad_uplands", 0, 660, -960, 898, -869 }, { "dalaran_lakeside", 0, 265, 723, -148, 98, true },
+			{ "jinthaalor_tunnel", 0, -258, -3660, -310, -3790 }, { "overlook_cliffs", 0, -100, -4330, -202, -4560 },
+			{ "excavation_gorge", 0, -4085, -2640, -3702, -2302, true }, { "twilight_grove", 0, -10845, -279, -10400, -420 },
+			{ "crystal_shore", 0, -13499, 85, -13623, -295 }, { "kroldok_tunnel", 0, -7560, -3735, -7720, -3690, true },
+			{ "bristle_hills", 0, -8420, -3350, -8780, -3770, true }, { "windstead_shore", 0, -7419, -5719, -7290, -5902, true },
+			{ "hidden_grove", 1, 7750, -4850, 7600, -4960 }, { "kel_theril_stream", 1, 6433, -3896, 6253, -4189 },
+			{ "howling_vale", 1, 3180, -1240, 3250, -1390 }, { "nightsong_riverbank", 1, 2250, -3300, 1734, -3896 },
+			{ "shattered_strand_descent", 1, 3690, -5290, 3698, -5560 }, { "eldarath_ravine", 1, 3205, -5471, 2934, -5349 },
+			{ "ruined_reaches_canyon", 1, 2727, -6731, 2215, -6390 }, { "drygulch_tunnel", 1, 820, -4830, 850, -4660 },
+			{ "merchant_coast_gap", 1, -1402, -3660, -1365, -3852 }, { "northwatch_coast", 1, -2060, -3648, -3002, -4002 },
+			{ "charred_vale_canyon", 1, 1581, 1119, 948, 1648 }, { "sishir_canyon", 1, 431, 331, 469, 648 },
+			{ "greatwood_path", 1, -60, -402, -165, -231 }, { "brambleblade_tunnel", 1, -3120, -1040, -3200, -900 },
+			{ "feral_scar_tunnel", 1, -4920, 1720, -5000, 1580 }, { "scalding_ridge", 1, -5252, -4402, -4373, -4469, true },
+			{ "shadowgale_gap", 2991, 3540, 690, 3398, 648, true },
+		}) do
+			if not (isEra and t[7]) then
+				tried = tried + 1
+				local got = named(t[2], t[3], t[4], t[5], t[6])
+				if got ~= t[1] then wrong[#wrong + 1] = t[1] .. " (" .. got .. ")" end
+			end
+		end
+		expect(tried == (isEra and 22 or 29) and #wrong == 0, label .. ": " .. tried .. " ways through a pass name that pass only (" .. table.concat(wrong, ", ") .. ")")
+
+		-- The tunnels of the roads are no secret: a way through them names nothing, and their tooltip says what they are
+		expect(named(0, -4584, -2698, -3500, -2400) == "" and named(0, -6240, 330, -5600, -480) == "" and named(0, -13500, 85, -14350, 430) == "",
+			label .. ": the road through Dun Algaz, Coldridge Pass and into Booty Bay names no hidden pass")
+		WorldMapFrame:Show()
+		local function tipOf(mapID, id)
+			WorldMapFrame:SetMapID(mapID)
+			runTimers()
+			for _, f in ipairs(NavigatorForeverCanvasOverlay._children) do
+				if f._passEntry and f:IsShown() and f._passEntry.pass.id == id then
+					local lines = {}
+					GameTooltip.AddLine = function(_, line) lines[#lines + 1] = tostring(line) end
+					f._OnEnter(f)
+					f._OnLeave(f)
+					GameTooltip.AddLine = nil
+					return table.concat(lines, "\n")
+				end
+			end
+			return ""
+		end
+		local road, hidden = tipOf(1434, "booty_bay_tunnel"), tipOf(1425, "jinthaalor_tunnel")
+		expect(road:find("Road Tunnel", 1, true) and not road:find("Unmarked", 1, true) and hidden:find("Hidden Tunnel (Unmarked on Map)", 1, true),
+			label .. ": the tooltip tells a road tunnel from a hidden one")
+
+		-- Boot prints for a pass, a cave mouth for a tunnel (on Classic Era the door: it has no cave), a mark on those with a warning
+		local door = isEra and "poi-door" or "FlightMaster_Cave-Taxi_Frame_Gray"
+		local function pictureOk(art, pass)
+			local isTunnel = pass ~= nil and pass.kind == "tunnel"
+			for _, tex in ipairs(art.pass) do
+				if tex:IsShown() ~= (pass ~= nil and not isTunnel) then return false end
+			end
+			return #art.pass == 8 and art.pass[2]._tex == s.PASS_ART.paper and art.pass[2]._appliedMask ~= nil
+				and art.pass[3]._tex == s.PASS_ART.print and art.pass[8]._tex == s.PASS_ART.print
+				and art.tunnel:IsShown() == isTunnel and art.tunnel._atlas == door
+				and art.warn:IsShown() == (pass ~= nil and pass.warnTr ~= nil) and art.warn._tex == s.PASS_ART.warn
+		end
+		local count, bad = { pass = 0, tunnel = 0, warn = 0 }, {}
+		for mapID in pairs(s.HIDDEN_PASSES_BY_MAP) do
+			WorldMapFrame:SetMapID(mapID)
+			runTimers()
+			for _, f in ipairs(NavigatorForeverCanvasOverlay._children) do
+				if f._passEntry and f:IsShown() then
+					local p = f._passEntry.pass
+					count[p.kind] = count[p.kind] + 1
+					if p.warnTr then count.warn = count.warn + 1 end
+					if not pictureOk(f._passArt, p) then bad[#bad + 1] = mapID .. ": " .. p.id end
+				end
+			end
+		end
+		expect(#bad == 0 and count.pass > 20 and count.tunnel > 20 and count.warn > 2, label .. ": " .. count.pass .. " pass pins, " .. count.tunnel
+			.. " tunnel pins and " .. count.warn .. " with a warning show the right picture (" .. table.concat(bad, ", ") .. ")")
+
+		-- The minimap's pins are shared: one that showed a pass shows nothing of it when it stands for a trainer
+		local function minimapAt(mapID, x, y)
+			playerMapID, playerX, playerY = mapID, x, y
+			WorldMapFrame:SetMapID(mapID)
+			s.UI.refreshAll()
+			runTimers()
+			local passes, others, ok = 0, 0, true
+			for _, f in ipairs(NavigatorForeverMinimapOverlay._children) do
+				if f._entry and f:IsShown() then
+					local pass = f._entry.kind == "hiddenPass" and f._entry.data.pass or nil
+					if pass then passes = passes + 1 elseif f._passArt then others = others + 1 end
+					if f._passArt and not pictureOk(f._passArt, pass) then ok = false end
+					if pass and (f._border:IsShown() or f._profIcon:IsShown() or f._plain:IsShown()) then ok = false end
+					if f._entry.kind == "profession" and not (f._border:IsShown() and f._profIcon:IsShown()) then ok = false end
+				end
+			end
+			return passes, others, ok
+		end
+		s.db.showProfessions, s.db.onlyMyProfessions = true, false
+		local nearPass, _, passOk = minimapAt(1425, 0.243, 0.369)
+		local near = s.PROFESSION_NPCS[1455][1] -- a trainer of Ironforge, with the player on the spot
+		local left, reused, reusedOk = minimapAt(1455, near[1], near[2])
+		expect(nearPass >= 1 and passOk and left == 0 and reused >= 1 and reusedOk,
+			label .. ": a minimap pin shows the pass, and nothing of it once it stands for something else (" .. nearPass .. ", " .. left .. ", " .. reused .. ")")
+		WorldMapFrame:Hide()
+	end
+	GetBuildInfo, C_Texture, playerMapID, playerX, playerY = old.build, old.tex, old.map, old.x, old.y
 end)();
 
 -- Major Capital Cities high-precision street graph audit (CityRoads.lua — all 6 capitals on WoW Forever & Classic Era):
@@ -6168,12 +6344,12 @@ end)();
 			return out
 		end
 
-		-- 1. Continent maps show Hidden Passes (Kalimdor: 7 Forever / 5 Era; EK: 7 both)
+		-- 1. Continent maps show Hidden Passes (Kalimdor: 29 Forever / 25 Era; EK: 28 / 23)
 		WorldMapFrame:Show()
 		WorldMapFrame:SetMapID(1414)
 		runTimers()
 		local kalHP = visibleHidden()
-		local wantKalHP = isEra and 5 or 7
+		local wantKalHP, wantEkHP = isEra and 25 or 29, isEra and 23 or 28
 		expect(#kalHP == wantKalHP, label .. ": Kalimdor continent map shows " .. wantKalHP .. " hidden passes (got=" .. #kalHP .. ")")
 
 		-- Left-click on a continent hidden-pass pin opens its zone map; Right-click sets 3D arrow directly to it
@@ -6191,7 +6367,7 @@ end)();
 
 		WorldMapFrame:SetMapID(1415)
 		runTimers()
-		expect(#visibleHidden() == 7, label .. ": Eastern Kingdoms continent map shows 7 hidden passes")
+		expect(#visibleHidden() == wantEkHP, label .. ": Eastern Kingdoms continent map shows " .. wantEkHP .. " hidden passes (got=" .. #visibleHidden() .. ")")
 
 		-- 2. Directional Zone Entrances on Kalimdor & EK zones (+ Forever-only Riverglades / Shen'dralas filtering)
 		WorldMapFrame:SetMapID(1413) -- The Barrens: 7 border crossings

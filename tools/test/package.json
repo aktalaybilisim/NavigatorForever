@@ -3,7 +3,7 @@
   "private": true,
   "description": "Lua 5.1 syntax check of the NavigatorForever, unit tests and a fake-game run (fengari = Lua 5.3 in JS)",
   "scripts": {
-    "test": "node check.js ../../NavigatorForever && node sim.js ../../NavigatorForever",
+    "test": "node check.js ../../NavigatorForever && node road_version.js ../../NavigatorForever && node sim.js ../../NavigatorForever",
     "globals": "node globals.js ../../NavigatorForever"
   },
   "dependencies": {

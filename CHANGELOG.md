@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.1
+
+- **44 more passes and tunnels on the map:** there are 58 now (48 on Classic Era), on both continents and *Zephras Isle*. Among them are the sewers of *Undercity*, the crypts under *Raven Hill Cemetery*, *The Slag Pit*, *Jintha'Alor*, *Feral Scar Vale*, *The Hidden Grove* and *The Howling Vale*, seven tunnels of *Darkwhisper Gorge*, the path into *Twilight Grove*, the coast from *Northwatch Hold* to *Dustwallow Marsh* and the ravines of *Azshara*. Point at a pin to see what it links.
+- **The tunnels of the roads have a pin too:** *Coldridge Pass*, *North Gate Pass*, *South Gate Pass*, *Dun Algaz* and the way into *Booty Bay*. Their tooltip says `Road Tunnel`, and chat does not name them, as they are no secret.
+- **New pictures for passes and tunnels:** two boot prints on parchment mark a pass, a cave mouth marks a tunnel (on Classic Era an arched door), on the maps and the Minimap. A yellow warning sign in the corner marks the ones with a catch, such as a locked door. The paw prints are gone.
+- **Two pins no longer cover each other:** *Ravenholdt Manor Tunnel* and the pass from *Hillsbrad* to *The Hinterlands* stand apart on the map of the Eastern Kingdoms.
+
+### Türkçe
+
+- **Haritada 44 yeni geçit ve tünel:** artık 58 tane var (Classic Era'da 48), iki kıtada ve *Zephras Isle*'da. Aralarında *Undercity*'nin kanalizasyonu, *Raven Hill Cemetery*'nin altındaki mahzenler, *The Slag Pit*, *Jintha'Alor*, *Feral Scar Vale*, *The Hidden Grove* ve *The Howling Vale*, *Darkwhisper Gorge*'un yedi tüneli, *Twilight Grove*'un patikası, *Northwatch Hold*'dan *Dustwallow Marsh*'a giden sahil ve *Azshara*'nın yarıkları var. Pinin üstüne gelince nereyi nereye bağladığı yazar.
+- **Yolların tünellerinin de pini var:** *Coldridge Pass*, *North Gate Pass*, *South Gate Pass*, *Dun Algaz* ve *Booty Bay*'in girişi. Üstüne gelince `Yol Tüneli` yazar; gizli olmadıkları için sohbette adları geçmez.
+- **Geçitlerin ve tünellerin yeni resmi:** haritalarda ve Minimap'te geçidi parşömen üstünde iki ayak izi, tüneli bir mağara ağzı gösterir (Classic Era'da kemerli bir kapı). Kilitli kapı gibi bir engeli olanların köşesinde sarı bir uyarı işareti var. Pençe izleri kalktı.
+- **İki pin artık üst üste durmuyor:** *Ravenholdt Manor Tunnel* ile *Hillsbrad*'dan *The Hinterlands*'e giden geçit, Eastern Kingdoms haritasında birbirinden ayrı.
+
 ## 0.6.0
 
 - **Through the capitals by their streets:** in *Orgrimmar*, *Thunder Bluff*, *Undercity*, *Stormwind City*, *Ironforge* and *Darnassus* the arrow and the golden dots now follow the streets, bridges, ramps and tunnels up to the target. From outside, the way leads in through the gate (or up the lift of Thunder Bluff), and out again the same way.

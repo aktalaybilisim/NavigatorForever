@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.6.0"
+ns.VERSION = "0.6.1"
 ns.LOGO = "Interface\\AddOns\\NavigatorForever\\Media\\Logo"
 ns.ARROW_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\Arrow"
 ns.ARROW_GEM_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\ArrowGem"
@@ -460,10 +460,20 @@ ns.PROFESSION_NPCS = {
 	},
 }
 
--- Verified walkable hidden mountain passes & unmarked tunnels across Eastern Kingdoms (c=0) and Kalimdor (c=1).
+-- Verified walkable hidden mountain passes & unmarked tunnels across Eastern Kingdoms (c=0), Kalimdor (c=1) and Zephras Isle.
 -- Zero exploits or cliff jumps: every pass below is an authentic in-game trail or tunnel unmarked on the World Map.
 -- Passes with `patch` also repair single-cell terrain pinches in Roads.lua at load time (both Forever & Classic Era).
-ns.HIDDEN_PASS_ICON = "Interface\\Icons\\Ability_Tracking"
+-- `road`: a tunnel on a road of the map, not a hidden one. Without mx, my and radius the chat does not name it on the way.
+-- `era`: the same place on Classic Era, where the zone's map has another frame. contPos of close neighbours is a little apart.
+-- The pins: two boot prints on a round piece of parchment for a pass, a cave mouth for a tunnel. All of it is the game's own
+-- art, and the numbers are its file ids: the first atlas the client has is drawn (Classic Era has no cave, only the door).
+ns.PASS_ART = {
+	size = 14,
+	paper = 939383,   -- Interface/Store/receipt-parchment-middle
+	print = 180055,   -- Textures/Footsteps/BaseFootprint
+	warn = 666946,    -- Interface/DialogFrame/DialogIcon-AlertNew-16
+	tunnel = { { "FlightMaster_Cave-Taxi_Frame_Gray", 20, 20 }, { "poi-door", 19, 18 } },
+}
 ns.HIDDEN_PASSES = {
 	-- Eastern Kingdoms (c = 0)
 	{
@@ -505,7 +515,7 @@ ns.HIDDEN_PASSES = {
 		linkEn = "Hillsbrad / Alterac -> Ravenholdt Manor",
 		descTr = "Hillsbrad kuzeyindeki tepelerden Ravenholdt Malikanesi'ne çıkan gizli dağ tüneli.",
 		descEn = "Hidden mountain tunnel climbing from northern Hillsbrad up to Ravenholdt Manor.",
-		mx = 21, my = -1467, radius = 120, contPos = { 0.496, 0.317 },
+		mx = 21, my = -1467, radius = 120, contPos = { 0.493, 0.317 },
 		entries = {
 			{ mapID = 1424, nx = 0.781, ny = 0.192, sideTr = "Ravenholdt Malikanesi'ne tünel girişi", sideEn = "Tunnel entrance to Ravenholdt Manor" },
 			{ mapID = 1416, nx = 0.791, ny = 0.809, sideTr = "Ravenholdt Malikanesi'ne tünel girişi", sideEn = "Tunnel entrance to Ravenholdt Manor" },
@@ -518,7 +528,7 @@ ns.HIDDEN_PASSES = {
 		linkEn = "Hillsbrad Foothills <-> The Hinterlands",
 		descTr = "Haritada yolu çizili olmayan kuzeydoğu dağ patikası; iki bölgeyi doğrudan bağlar.",
 		descEn = "Unmarked mountain footpath directly connecting Hillsbrad Foothills and The Hinterlands.",
-		mx = 15, my = -1770, radius = 220, contPos = { 0.505, 0.318 },
+		mx = 15, my = -1770, radius = 220, contPos = { 0.508, 0.318 },
 		entries = {
 			{ mapID = 1424, nx = 0.840, ny = 0.325, sideTr = "The Hinterlands'e dağ patikası",       sideEn = "Mountain trail to The Hinterlands" },
 			{ mapID = 1425, nx = 0.090, ny = 0.445, sideTr = "Hillsbrad Foothills'e dağ patikası",   sideEn = "Mountain trail to Hillsbrad Foothills" },
@@ -565,6 +575,254 @@ ns.HIDDEN_PASSES = {
 		},
 	},
 
+	{
+		id = "undercity_sewers", c = 0, kind = "tunnel",
+		name = "Undercity Sewers",
+		linkTr = "Tirisfal Glades <-> Undercity", linkEn = "Tirisfal Glades <-> Undercity",
+		descTr = "Şehrin arka girişi: surların batısındaki tünel Undercity'ye iner.",
+		descEn = "The back way into the city: a tunnel west of the walls leads down into Undercity.",
+		contPos = { 0.437, 0.247 },
+		entries = {
+			{ mapID = 1420, nx = 0.510, ny = 0.719, sideTr = "Undercity'ye inen tünel ağzı", sideEn = "Tunnel mouth down to Undercity" },
+			{ mapID = 1458, nx = 0.384, ny = 0.333, sideTr = "Tirisfal'a çıkan tünel", sideEn = "Tunnel up to Tirisfal Glades" },
+		},
+	},
+	{
+		id = "plaguewood_tunnel", c = 0, kind = "tunnel",
+		name = "Plaguewood Tunnel",
+		linkTr = "Plaguewood <-> Plaguewood'un kuzey yamacı",
+		linkEn = "Plaguewood <-> northern slope of Plaguewood",
+		descTr = "Stratholme'ün batısındaki kayaların içinden geçen kısa mağara.",
+		descEn = "Short cave through the rocks west of Stratholme.",
+		mx = 3356, my = -3110, radius = 45, contPos = { 0.544, 0.176 },
+		entries = {
+			{ mapID = 1423, nx = 0.207, ny = 0.121, era = { 0.248, 0.177 }, sideTr = "Güney ağzı", sideEn = "South mouth" },
+		},
+	},
+	{
+		id = "coldridge_pass", c = 0, kind = "tunnel", road = true,
+		name = "Coldridge Pass",
+		linkTr = "Coldridge Valley <-> Dun Morogh", linkEn = "Coldridge Valley <-> Dun Morogh",
+		descTr = "Cüce ve gnome başlangıç vadisinin tek çıkışı.",
+		descEn = "The only way out of the dwarf and gnome starting valley.",
+		contPos = { 0.452, 0.580 },
+		entries = {
+			{ mapID = 1426, nx = 0.342, ny = 0.717, sideTr = "Coldridge Valley tarafı", sideEn = "Coldridge Valley side" },
+			{ mapID = 1426, nx = 0.355, ny = 0.658, sideTr = "Dun Morogh tarafı", sideEn = "Dun Morogh side" },
+		},
+	},
+	{
+		id = "north_gate_pass", c = 0, kind = "tunnel", road = true,
+		name = "North Gate Pass",
+		linkTr = "Dun Morogh <-> North Gate Outpost <-> Loch Modan", linkEn = "Dun Morogh <-> North Gate Outpost <-> Loch Modan",
+		descTr = "Loch Modan'a giden kuzey yolundaki ilk tünel; ikincisi sınırda, yeşil okun yerinde.",
+		descEn = "First tunnel of the northern road to Loch Modan; the second is at the border, where the green arrow stands.",
+		contPos = { 0.518, 0.537 },
+		entries = {
+			{ mapID = 1426, nx = 0.821, ny = 0.415, sideTr = "North Gate Outpost'a açılır", sideEn = "Opens to North Gate Outpost" },
+		},
+	},
+	{
+		id = "south_gate_pass", c = 0, kind = "tunnel", road = true,
+		name = "South Gate Pass",
+		linkTr = "Dun Morogh <-> South Gate Outpost <-> Loch Modan", linkEn = "Dun Morogh <-> South Gate Outpost <-> Loch Modan",
+		descTr = "Loch Modan'a giden güney yolundaki ilk tünel; ikincisi sınırda, yeşil okun yerinde.",
+		descEn = "First tunnel of the southern road to Loch Modan; the second is at the border, where the green arrow stands.",
+		contPos = { 0.520, 0.560 },
+		entries = {
+			{ mapID = 1426, nx = 0.833, ny = 0.524, sideTr = "South Gate Outpost'a açılır", sideEn = "Opens to South Gate Outpost" },
+		},
+	},
+	{
+		id = "dun_algaz", c = 0, kind = "tunnel", road = true,
+		name = "Dun Algaz",
+		linkTr = "Loch Modan <-> Wetlands", linkEn = "Loch Modan <-> Wetlands",
+		descTr = "Yol dört tünelden geçer: biri sınırda, yeşil okun yerinde, üçü Wetlands'te.",
+		descEn = "The road goes through four tunnels: one at the border, where the green arrow stands, and three in Wetlands.",
+		contPos = { 0.526, 0.502 },
+		entries = {
+			{ mapID = 1437, nx = 0.529, ny = 0.831, sideTr = "Loch Modan'dan gelirken ikinci tünel", sideEn = "Second tunnel from Loch Modan" },
+			{ mapID = 1437, nx = 0.502, ny = 0.750, sideTr = "Loch Modan'dan gelirken üçüncü tünel", sideEn = "Third tunnel from Loch Modan" },
+			{ mapID = 1437, nx = 0.516, ny = 0.705, sideTr = "Wetlands'e açılan son tünel", sideEn = "Last tunnel, opens to Wetlands" },
+		},
+	},
+	{
+		id = "stonesplinter_tunnel", c = 0, kind = "tunnel",
+		name = "Stonesplinter Valley Tunnel",
+		linkTr = "Stonesplinter Valley'nin kuzeyi <-> güneyi",
+		linkEn = "Northern <-> southern part of Stonesplinter Valley",
+		descTr = "Trogg vadisinin iki yarısını kayaların içinden bağlar.",
+		descEn = "Joins the two halves of the trogg valley through the rocks.",
+		mx = -6074, my = -2866, radius = 40, contPos = { 0.536, 0.577 },
+		entries = {
+			{ mapID = 1432, nx = 0.305, ny = 0.845, sideTr = "Kuzey ağzı", sideEn = "North mouth" },
+			{ mapID = 1432, nx = 0.328, ny = 0.880, sideTr = "Güney ağzı", sideEn = "South mouth" },
+		},
+	},
+	{
+		id = "strahnbrad_uplands", c = 0, kind = "pass",
+		name = "Uplands Path",
+		linkTr = "Strahnbrad <-> The Uplands", linkEn = "Strahnbrad <-> The Uplands",
+		descTr = "Strahnbrad'ın hemen kuzeyinde, kayaların arasındaki dar aralık.",
+		descEn = "Narrow gap between the rocks, right north of Strahnbrad.",
+		mx = 790, my = -979, radius = 45, contPos = { 0.482, 0.285 },
+		entries = {
+			{ mapID = 1416, nx = 0.629, ny = 0.380, sideTr = "Strahnbrad ile Uplands arasındaki aralık", sideEn = "Gap between Strahnbrad and The Uplands" },
+		},
+	},
+	{
+		id = "dalaran_lakeside", c = 0, kind = "pass", foreverOnly = true,
+		name = "Dalaran Lakeside Path",
+		linkTr = "Silverpine Forest <-> Dalaran", linkEn = "Silverpine Forest <-> Dalaran",
+		descTr = "Dalaran'ın surlarıyla tepeler arasında, şehrin batısından dolaşan patika.",
+		descEn = "Path around the west of the city, between the walls of Dalaran and the hills.",
+		mx = 0, my = 560, radius = 130, contPos = { 0.439, 0.315 },
+		entries = {
+			{ mapID = 1421, nx = 0.659, ny = 0.527, sideTr = "Dalaran'a güney patikası", sideEn = "South path to Dalaran" },
+			{ mapID = 1416, nx = 0.128, ny = 0.838, sideTr = "Silverpine Forest'a kuzey patikası", sideEn = "North path to Silverpine Forest" },
+		},
+	},
+	{
+		id = "jinthaalor_tunnel", c = 0, kind = "tunnel",
+		name = "Jintha'Alor Tunnel",
+		linkTr = "Jintha'Alor <-> batısındaki kapalı çukur",
+		linkEn = "Jintha'Alor <-> the closed hollow west of it",
+		descTr = "Teraslardan batıdaki küçük çukura açılır; çukurun başka girişi yok.",
+		descEn = "Leads from the terraces to a small hollow in the west that has no other way in.",
+		mx = -279, my = -3719, radius = 45, contPos = { 0.561, 0.331 },
+		entries = {
+			{ mapID = 1425, nx = 0.568, ny = 0.686, sideTr = "Teraslardaki ağzı", sideEn = "Mouth on the terraces" },
+		},
+	},
+	{
+		id = "overlook_cliffs", c = 0, kind = "pass",
+		name = "Overlook Cliffs Path",
+		linkTr = "The Hinterlands <-> The Overlook Cliffs / Revantusk Village", linkEn = "The Hinterlands <-> The Overlook Cliffs / Revantusk Village",
+		descTr = "Yukarıdan sahile ve Revantusk Village'a inen, kayalar arasındaki yol.",
+		descEn = "The way down between the rocks to the beach and Revantusk Village.",
+		mx = -185, my = -4425, radius = 60, contPos = { 0.580, 0.326 },
+		entries = {
+			{ mapID = 1425, nx = 0.736, ny = 0.647, sideTr = "Sahile iniş", sideEn = "Way down to the beach" },
+		},
+	},
+	{
+		id = "excavation_gorge", c = 0, kind = "pass", foreverOnly = true,
+		name = "Thelgen Gorge",
+		linkTr = "Dun Algaz <-> Excavation Site: Wetlands", linkEn = "Dun Algaz <-> Excavation Site: Wetlands",
+		descTr = "Dun Algaz yolunun altından kazı alanına çıkan dar boğaz.",
+		descEn = "Narrow gorge from below the Dun Algaz road up to the excavation site.",
+		mx = -3830, my = -2488, radius = 60, contPos = { 0.525, 0.479 },
+		entries = {
+			{ mapID = 1437, nx = 0.541, ny = 0.667, sideTr = "Kazı alanına çıkan boğazın ağzı", sideEn = "Mouth of the gorge to the excavation site" },
+			{ mapID = 1437, nx = 0.469, ny = 0.566, sideTr = "Dun Algaz'a inen boğaz", sideEn = "Gorge down to Dun Algaz" },
+		},
+	},
+	{
+		id = "twilight_grove", c = 0, kind = "pass",
+		name = "Twilight Grove Path",
+		linkTr = "Duskwood <-> Twilight Grove", linkEn = "Duskwood <-> Twilight Grove",
+		descTr = "Koruya girilen tek yer: güneydeki kayaların arasından kıvrılan patika.",
+		descEn = "The only way into the grove: a path winding through the rocks in the south.",
+		mx = -10700, my = -415, radius = 45, contPos = { 0.466, 0.776 },
+		entries = {
+			{ mapID = 1431, nx = 0.464, ny = 0.577, sideTr = "Twilight Grove girişi", sideEn = "Way into Twilight Grove" },
+		},
+	},
+	{
+		id = "dawning_wood_catacombs", c = 0, kind = "tunnel",
+		name = "Dawning Wood Catacombs",
+		linkTr = "Raven Hill Cemetery'nin doğu mahzeni <-> batı mahzeni",
+		linkEn = "East crypt <-> west crypt of Raven Hill Cemetery",
+		descTr = "Raven Hill Cemetery'deki iki mahzeni yerin altından bağlar.",
+		descEn = "Joins two crypts of Raven Hill Cemetery under the ground.",
+		contPos = { 0.446, 0.761 },
+		entries = {
+			{ mapID = 1431, nx = 0.236, ny = 0.353, sideTr = "Doğu girişi", sideEn = "East entrance" },
+			{ mapID = 1431, nx = 0.160, ny = 0.389, sideTr = "Batı girişi", sideEn = "West entrance" },
+		},
+	},
+	{
+		id = "crystal_shore", c = 0, kind = "pass",
+		name = "Crystal Shore Paths",
+		linkTr = "Mistvale Valley <-> The Crystal Shore", linkEn = "Mistvale Valley <-> The Crystal Shore",
+		descTr = "Ana yoldan doğu sahiline inen iki patika.",
+		descEn = "Two trails from the main road down to the eastern beach.",
+		mx = -13560, my = -185, radius = 50, contPos = { 0.458, 0.903 },
+		entries = {
+			{ mapID = 1434, nx = 0.377, ny = 0.562, sideTr = "Kuzey patikası, Ruins of Aboraz'ın yanından", sideEn = "North trail, past the Ruins of Aboraz" },
+			{ mapID = 1434, nx = 0.356, ny = 0.638, sideTr = "Güney patikası, Mistvale Valley'den", sideEn = "South trail, from Mistvale Valley" },
+		},
+	},
+	{
+		id = "booty_bay_tunnel", c = 0, kind = "tunnel", road = true,
+		name = "Booty Bay Tunnel",
+		linkTr = "Stranglethorn Vale <-> Booty Bay", linkEn = "Stranglethorn Vale <-> Booty Bay",
+		descTr = "Booty Bay'in karadan girişi.",
+		descEn = "The way into Booty Bay by land.",
+		contPos = { 0.445, 0.925 },
+		entries = {
+			{ mapID = 1434, nx = 0.298, ny = 0.722, sideTr = "Booty Bay'e inen tünel", sideEn = "Tunnel down to Booty Bay" },
+		},
+	},
+	{
+		id = "garrison_armory_mine", c = 0, kind = "tunnel",
+		name = "Garrison Armory Mine",
+		linkTr = "Blasted Lands yolu <-> Garrison Armory",
+		linkEn = "Blasted Lands road <-> Garrison Armory",
+		descTr = "Nethergarde'ın madeni dağın iki yanına açılır.",
+		descEn = "Nethergarde's mine opens on both sides of the mountain.",
+		contPos = { 0.543, 0.781 },
+		entries = {
+			{ mapID = 1419, nx = 0.538, ny = 0.118, sideTr = "Yol tarafındaki ağzı", sideEn = "Mouth on the side of the road" },
+			{ mapID = 1419, nx = 0.578, ny = 0.146, sideTr = "Garrison Armory tarafındaki ağzı", sideEn = "Mouth at the Garrison Armory" },
+		},
+	},
+	{
+		id = "slag_pit", c = 0, kind = "tunnel",
+		name = "The Slag Pit",
+		linkTr = "The Cauldron <-> The Cauldron'ın doğu yamacı",
+		linkEn = "The Cauldron <-> eastern slope of The Cauldron",
+		descTr = "Dark Iron madeni çukurun ortasından yukarıdaki yamaca çıkar.",
+		descEn = "The Dark Iron mine leads from the middle of the pit up to the slope above.",
+		contPos = { 0.492, 0.610 },
+		entries = {
+			{ mapID = 1427, nx = 0.417, ny = 0.543, sideTr = "Alt girişi, taş köprünün ucunda", sideEn = "Lower entrance, at the end of the stone bridge" },
+			{ mapID = 1427, nx = 0.476, ny = 0.473, sideTr = "Üst girişi, yamaçta", sideEn = "Upper entrance, on the slope" },
+		},
+	},
+	{
+		id = "kroldok_tunnel", c = 0, kind = "tunnel", foreverOnly = true,
+		name = "Krol'dok Tunnel",
+		linkTr = "Riverglades <-> Krol'dok Stronghold", linkEn = "Riverglades <-> Krol'dok Stronghold",
+		descTr = "Kalenin ana kapısından uzakta, batıdaki ikinci giriş.",
+		descEn = "Second way into the stronghold, in the west, away from the main gate.",
+		mx = -7641, my = -3712, radius = 45, contPos = { 0.560, 0.646 },
+		entries = {
+			{ mapID = 2548, nx = 0.374, ny = 0.376, sideTr = "Kaleye açılan tünel", sideEn = "Tunnel into the stronghold" },
+		},
+	},
+	{
+		id = "bristle_hills", c = 0, kind = "pass", foreverOnly = true,
+		name = "Bristle Hills Pass",
+		linkTr = "Bristle Hills <-> Southern Watch", linkEn = "Bristle Hills <-> Southern Watch",
+		descTr = "Yola çıkmadan, dağların arasından nehir tarafına iner.",
+		descEn = "Leads down to the river between the mountains, away from the road.",
+		mx = -8597, my = -3466, radius = 60, contPos = { 0.553, 0.685 },
+		entries = {
+			{ mapID = 2548, nx = 0.325, ny = 0.659, sideTr = "Bristle Hills ile nehir arası", sideEn = "Between Bristle Hills and the river" },
+		},
+	},
+	{
+		id = "windstead_shore", c = 0, kind = "pass", foreverOnly = true,
+		name = "Eastwind Shore Gap",
+		linkTr = "Windstead <-> Eastwind Shore", linkEn = "Windstead <-> Eastwind Shore",
+		descTr = "Tepelerin arasından sahile çıkan aralık.",
+		descEn = "Gap through the hills to the shore.",
+		mx = -7337, my = -5798, radius = 60, contPos = { 0.619, 0.631 },
+		entries = {
+			{ mapID = 2548, nx = 0.805, ny = 0.269, sideTr = "Sahile çıkan aralık", sideEn = "Gap to the shore" },
+		},
+	},
 	-- Kalimdor (c = 1)
 	{
 		id = "talondeep_path", c = 1, kind = "tunnel",
@@ -657,6 +915,283 @@ ns.HIDDEN_PASSES = {
 		entries = {
 			{ mapID = 1443, nx = 0.635, ny = 0.775, sideTr = "Shen'dralas'a güney geçidi",           sideEn = "South pass to Shen'dralas" },
 			{ mapID = 2652, nx = 0.240, ny = 0.220, sideTr = "Desolace'e kuzey geçidi",              sideEn = "North pass to Desolace" },
+		},
+	},
+	{
+		id = "hidden_grove", c = 1, kind = "tunnel",
+		name = "The Hidden Grove",
+		linkTr = "Winterspring <-> The Hidden Grove", linkEn = "Winterspring <-> The Hidden Grove",
+		descTr = "Dağların arasındaki koruya girilen tek yer.",
+		descEn = "The only way into the grove between the mountains.",
+		mx = 7681, my = -4900, radius = 45, contPos = { 0.598, 0.210 },
+		entries = {
+			{ mapID = 1452, nx = 0.649, ny = 0.190, sideTr = "The Hidden Grove'a açılan tünel", sideEn = "Tunnel into The Hidden Grove" },
+		},
+	},
+	{
+		id = "kel_theril_stream", c = 1, kind = "pass",
+		name = "Kel'Theril Frozen Stream",
+		linkTr = "The Ruins of Kel'Theril <-> Mazthoril", linkEn = "The Ruins of Kel'Theril <-> Mazthoril",
+		descTr = "Donmuş dere yatağı, gölden Mazthoril'in yaylasına çıkar.",
+		descEn = "The bed of the frozen stream leads from the lake up to the plateau of Mazthoril.",
+		mx = 6276, my = -4099, radius = 50, contPos = { 0.575, 0.266 },
+		entries = {
+			{ mapID = 1452, nx = 0.533, ny = 0.477, sideTr = "Göl ile Mazthoril arası", sideEn = "Between the lake and Mazthoril" },
+		},
+	},
+	{
+		id = "darkwhisper_tunnels", c = 1, kind = "tunnel",
+		name = "Darkwhisper Gorge Tunnels",
+		linkTr = "Darkwhisper Gorge'un çukurları arası",
+		linkEn = "Between the hollows of Darkwhisper Gorge",
+		descTr = "Boğazın çukurlarını birbirine bağlayan yedi tünelden biri.",
+		descEn = "One of seven tunnels that join the hollows of the gorge.",
+		contPos = { 0.586, 0.333 },
+		entries = {
+			{ mapID = 1452, nx = 0.620, ny = 0.787, sideTr = "1. tünel (en güneydoğudaki)", sideEn = "Tunnel 1 (the one farthest southeast)" },
+			{ mapID = 1452, nx = 0.612, ny = 0.810, sideTr = "2. tünel", sideEn = "Tunnel 2" },
+			{ mapID = 1452, nx = 0.590, ny = 0.847, sideTr = "3. tünel", sideEn = "Tunnel 3" },
+			{ mapID = 1452, nx = 0.582, ny = 0.816, sideTr = "4. tünel", sideEn = "Tunnel 4" },
+			{ mapID = 1452, nx = 0.558, ny = 0.820, sideTr = "5. tünel", sideEn = "Tunnel 5" },
+			{ mapID = 1452, nx = 0.546, ny = 0.844, sideTr = "6. tünel", sideEn = "Tunnel 6" },
+			{ mapID = 1452, nx = 0.529, ny = 0.873, sideTr = "7. tünel (en batıdaki)", sideEn = "Tunnel 7 (the one farthest west)" },
+		},
+	},
+	{
+		id = "howling_vale", c = 1, kind = "tunnel",
+		name = "Howling Vale Tunnel",
+		linkTr = "Nightsong Woods <-> The Howling Vale", linkEn = "Nightsong Woods <-> The Howling Vale",
+		descTr = "Vadiye girilen tek yer.",
+		descEn = "The only way into the vale.",
+		mx = 3215, my = -1306, radius = 45, contPos = { 0.500, 0.390 },
+		entries = {
+			{ mapID = 1440, nx = 0.528, ny = 0.378, sideTr = "The Howling Vale'e açılan tünel", sideEn = "Tunnel into The Howling Vale" },
+		},
+	},
+	{
+		id = "nightsong_riverbank", c = 1, kind = "pass",
+		name = "Nightsong Riverbank",
+		linkTr = "Ashenvale <-> Southfury River / Orgrimmar'ın batı kapısı",
+		linkEn = "Ashenvale <-> Southfury River / west gate of Orgrimmar",
+		descTr = "Ormandan nehir kıyısına iner; kıyı boyunca Orgrimmar'a ve The Barrens'a gidilir.",
+		descEn = "Leads from the woods down to the river; along the bank it goes on to Orgrimmar and The Barrens.",
+		mx = 2082, my = -3524, radius = 60, contPos = { 0.559, 0.437 },
+		entries = {
+			{ mapID = 1440, nx = 0.906, ny = 0.674, sideTr = "Nehir kıyısına iniş", sideEn = "Way down to the riverbank" },
+		},
+	},
+	{
+		id = "shattered_strand_descent", c = 1, kind = "pass",
+		name = "Shattered Strand Descent",
+		linkTr = "Ruins of Eldarath <-> The Shattered Strand", linkEn = "Ruins of Eldarath <-> The Shattered Strand",
+		descTr = "Temple of Zin-Malor'un kuzeyinden sahile inen yarık.",
+		descEn = "Ravine down to the beach, north of the Temple of Zin-Malor.",
+		mx = 3700, my = -5415, radius = 60, contPos = { 0.611, 0.371 },
+		entries = {
+			{ mapID = 1447, nx = 0.420, ny = 0.484, sideTr = "Sahile iniş", sideEn = "Way down to the beach" },
+		},
+	},
+	{
+		id = "eldarath_ravine", c = 1, kind = "pass",
+		name = "Eldarath Ravine",
+		linkTr = "Ruins of Eldarath <-> Lake Mennar", linkEn = "Ruins of Eldarath <-> Lake Mennar",
+		descTr = "Harabelerin güneyinden göl tarafına geçen yarık.",
+		descEn = "Ravine from the south of the ruins to the side of the lake.",
+		mx = 3065, my = -5515, radius = 60, contPos = { 0.612, 0.395 },
+		entries = {
+			{ mapID = 1447, nx = 0.443, ny = 0.673, sideTr = "Harabelerle göl arası", sideEn = "Between the ruins and the lake" },
+		},
+	},
+	{
+		id = "southridge_ravine", c = 1, kind = "pass",
+		name = "Southridge Ravine",
+		linkTr = "Azshara'nın yüksek düzlüğü <-> Southridge Beach",
+		linkEn = "Highland of Azshara <-> Southridge Beach",
+		descTr = "Yüksek düzlükten sahile inen yarık.",
+		descEn = "Ravine from the highland down to the beach.",
+		mx = 2920, my = -5870, radius = 60, contPos = { 0.625, 0.405 },
+		entries = {
+			{ mapID = 1447, nx = 0.511, ny = 0.716, sideTr = "Southridge Beach'e iniş", sideEn = "Way down to Southridge Beach" },
+		},
+	},
+	{
+		id = "bay_of_storms_tunnel", c = 1, kind = "tunnel",
+		name = "Bay of Storms Tunnel",
+		linkTr = "Bay of Storms'taki adanın iki kıyısı",
+		linkEn = "Both shores of the island in the Bay of Storms",
+		descTr = "Adanın içinden geçen kısa mağara.",
+		descEn = "Short cave through the island.",
+		mx = 3148, my = -6394, radius = 45, contPos = { 0.638, 0.393 },
+		entries = {
+			{ mapID = 1447, nx = 0.615, ny = 0.649, sideTr = "Adanın içinden geçer", sideEn = "Goes through the island" },
+		},
+	},
+	{
+		id = "ruined_reaches_canyon", c = 1, kind = "pass",
+		name = "Ruined Reaches Canyon",
+		linkTr = "Southridge Beach <-> The Ruined Reaches", linkEn = "Southridge Beach <-> The Ruined Reaches",
+		descTr = "Burnun iki sahilini bağlayan kanyon; köprülerin altından geçer.",
+		descEn = "Canyon between the two beaches of the headland; it runs under the bridges.",
+		mx = 2449, my = -6605, radius = 60, contPos = { 0.642, 0.421 },
+		entries = {
+			{ mapID = 1447, nx = 0.679, ny = 0.775, sideTr = "Kuzey ağzı (Southridge Beach)", sideEn = "North mouth (Southridge Beach)" },
+			{ mapID = 1447, nx = 0.618, ny = 0.921, sideTr = "Güney ağzı (The Ruined Reaches)", sideEn = "South mouth (The Ruined Reaches)" },
+		},
+	},
+	{
+		id = "drygulch_tunnel", c = 1, kind = "tunnel",
+		name = "Drygulch Ravine Tunnel",
+		linkTr = "Razorwind Canyon <-> Drygulch Ravine", linkEn = "Razorwind Canyon <-> Drygulch Ravine",
+		descTr = "İki vadiyi kayaların içinden bağlayan kısa mağara.",
+		descEn = "Short cave through the rocks between the two ravines.",
+		mx = 835, my = -4755, radius = 45, contPos = { 0.593, 0.488 },
+		entries = {
+			{ mapID = 1411, nx = 0.528, ny = 0.276, sideTr = "İki vadinin arasında", sideEn = "Between the two ravines" },
+		},
+	},
+	{
+		id = "merchant_coast_gap", c = 1, kind = "pass",
+		name = "Merchant Coast Gap",
+		linkTr = "The Barrens <-> The Merchant Coast", linkEn = "The Barrens <-> The Merchant Coast",
+		descTr = "Ratchet'in güneyinde, kıyı tepelerinin arasından sahile inen aralık.",
+		descEn = "Gap through the coastal hills down to the beach, south of Ratchet.",
+		mx = -1367, my = -3765, radius = 60, contPos = { 0.566, 0.577 },
+		entries = {
+			{ mapID = 1413, nx = 0.630, ny = 0.441, sideTr = "Sahile inen aralık", sideEn = "Gap down to the beach" },
+		},
+	},
+	{
+		id = "northwatch_coast", c = 1, kind = "pass",
+		name = "Dreadmurk Coast Path",
+		linkTr = "The Barrens <-> Dustwallow Marsh", linkEn = "The Barrens <-> Dustwallow Marsh",
+		descTr = "Northwatch Hold'un altından, sahil boyunca Dustwallow Marsh'a giden yol.",
+		descEn = "Along the beach from below Northwatch Hold to Dustwallow Marsh.",
+		mx = -2423, my = -3790, radius = 80, contPos = { 0.568, 0.617 },
+		entries = {
+			{ mapID = 1413, nx = 0.632, ny = 0.545, sideTr = "Dustwallow Marsh'a giden sahil", sideEn = "Beach to Dustwallow Marsh" },
+			{ mapID = 1445, nx = 0.561, ny = 0.166, sideTr = "The Barrens'a giden sahil", sideEn = "Beach to The Barrens" },
+		},
+	},
+	{
+		id = "charred_vale_canyon", c = 1, kind = "pass",
+		name = "Charred Vale Canyon",
+		linkTr = "Mirkfallon Lake <-> The Charred Vale", linkEn = "Mirkfallon Lake <-> The Charred Vale",
+		descTr = "Gölün batısından Charred Vale'in kuzeyine inen kanyon.",
+		descEn = "Canyon from the west of the lake down to the north of the Charred Vale.",
+		mx = 1320, my = 1450, radius = 80, contPos = { 0.425, 0.468 },
+		entries = {
+			{ mapID = 1442, nx = 0.398, ny = 0.426, sideTr = "Mirkfallon Lake tarafı", sideEn = "Mirkfallon Lake side" },
+			{ mapID = 1442, nx = 0.349, ny = 0.562, sideTr = "Charred Vale tarafı", sideEn = "Charred Vale side" },
+		},
+	},
+	{
+		id = "windshear_mine", c = 1, kind = "tunnel", foreverOnly = true,
+		name = "Windshear Mine",
+		linkTr = "Windshear Crag <-> madenin üstündeki kapalı düzlük",
+		linkEn = "Windshear Crag <-> the closed terrace above the mine",
+		descTr = "Madenin ikinci ağzı, yalnızca içeriden çıkılan bir düzlüğe açılır.",
+		descEn = "The second mouth of the mine opens on a terrace one reaches only from inside.",
+		contPos = { 0.452, 0.447 },
+		entries = {
+			{ mapID = 1442, nx = 0.615, ny = 0.338, sideTr = "Madenin girişi", sideEn = "Entrance of the mine" },
+			{ mapID = 1442, nx = 0.535, ny = 0.334, sideTr = "Üst çıkış", sideEn = "Upper exit" },
+		},
+	},
+	{
+		id = "sishir_canyon", c = 1, kind = "pass",
+		name = "Sishir Canyon",
+		linkTr = "Webwinder Path <-> Sishir Canyon", linkEn = "Webwinder Path <-> Sishir Canyon",
+		descTr = "Yolun batısındaki yarık, örümceklerin kanyonuna çıkar.",
+		descEn = "Cleft west of the road, up into the spiders' canyon.",
+		mx = 431, my = 490, radius = 50, contPos = { 0.451, 0.504 },
+		entries = {
+			{ mapID = 1442, nx = 0.568, ny = 0.763, sideTr = "Kanyonun girişi", sideEn = "Way into the canyon" },
+		},
+	},
+	{
+		id = "greatwood_path", c = 1, kind = "pass",
+		name = "Greatwood Vale Path",
+		linkTr = "Malaka'jin <-> Greatwood Vale", linkEn = "Malaka'jin <-> Greatwood Vale",
+		descTr = "Malaka'jin'den vadinin güneyine geçen dar aralık.",
+		descEn = "Narrow gap from Malaka'jin to the south of the vale.",
+		mx = -95, my = -285, radius = 50, contPos = { 0.472, 0.526 },
+		entries = {
+			{ mapID = 1442, nx = 0.723, ny = 0.926, sideTr = "Malaka'jin ile vadi arası", sideEn = "Between Malaka'jin and the vale" },
+		},
+	},
+	{
+		id = "valley_of_spears", c = 1, kind = "pass",
+		name = "Valley of Spears Pass",
+		linkTr = "Valley of Spears <-> Desolace'in kuzeyi",
+		linkEn = "Valley of Spears <-> northern Desolace",
+		descTr = "Vadinin içinden kuzeydeki düzlüğe çıkan kıvrımlı geçit.",
+		descEn = "Winding pass from inside the valley to the plain in the north.",
+		mx = -1490, my = 2730, radius = 60, contPos = { 0.389, 0.583 },
+		entries = {
+			{ mapID = 1443, nx = 0.338, ny = 0.645, sideTr = "Vadinin içindeki dar yer", sideEn = "Narrow spot inside the valley" },
+		},
+	},
+	{
+		id = "brambleblade_tunnel", c = 1, kind = "tunnel",
+		name = "Brambleblade Ravine Tunnel",
+		linkTr = "Red Cloud Mesa <-> Brambleblade Ravine", linkEn = "Red Cloud Mesa <-> Brambleblade Ravine",
+		descTr = "Tauren başlangıç yerinden domuz adamların vadisine açılır.",
+		descEn = "Leads from the tauren starting area into the ravine of the quilboars.",
+		mx = -3157, my = -977, radius = 45, contPos = { 0.489, 0.651 },
+		entries = {
+			{ mapID = 1412, nx = 0.556, ny = 0.840, era = { 0.582, 0.849 }, sideTr = "Brambleblade Ravine'e açılan tünel", sideEn = "Tunnel into Brambleblade Ravine" },
+		},
+	},
+	{
+		id = "venture_co_mine", c = 1, kind = "tunnel",
+		name = "The Venture Co. Mine",
+		linkTr = "Mulgore <-> madenin üstündeki kapalı düzlük",
+		linkEn = "Mulgore <-> the closed terrace above the mine",
+		descTr = "Madenin ikinci ağzı, yalnızca içeriden çıkılan bir düzlüğe açılır.",
+		descEn = "The second mouth of the mine opens on a terrace one reaches only from inside.",
+		contPos = { 0.493, 0.591 },
+		entries = {
+			{ mapID = 1412, nx = 0.584, ny = 0.525, era = { 0.616, 0.472 }, sideTr = "Madenin girişi", sideEn = "Entrance of the mine" },
+			{ mapID = 1412, nx = 0.571, ny = 0.432, era = { 0.600, 0.360 }, sideTr = "Üst çıkış", sideEn = "Upper exit" },
+		},
+	},
+	{
+		id = "feral_scar_tunnel", c = 1, kind = "tunnel",
+		name = "Feral Scar Vale Tunnel",
+		linkTr = "Feralas <-> Feral Scar Vale", linkEn = "Feralas <-> Feral Scar Vale",
+		descTr = "Yeti vadisinin arkasındaki kapalı çukura girilen tek yer.",
+		descEn = "The only way into the closed hollow behind the yeti vale.",
+		mx = -4960, my = 1653, radius = 45, contPos = { 0.420, 0.725 },
+		entries = {
+			{ mapID = 1444, nx = 0.551, ny = 0.564, sideTr = "Çukura açılan tünel", sideEn = "Tunnel into the hollow" },
+		},
+	},
+	{
+		id = "scalding_ridge", c = 1, kind = "pass", foreverOnly = true,
+		name = "Scalding Ridge",
+		linkTr = "Dustwallow Marsh sahili <-> Shimmering Flats'in üstündeki sırt",
+		linkEn = "Coast of Dustwallow Marsh <-> the shelf above the Shimmering Flats",
+		descTr = "Sahilden Scalding Ridge'in içinden güneye çıkan dar kanyon.",
+		descEn = "Narrow canyon from the coast south through Scalding Ridge.",
+		warnTr = "Shimmering Flats'e inen yamaç dik, düşme hasarına dikkat et.",
+		warnEn = "The slope down to the Shimmering Flats is steep: mind the fall.",
+		mx = -4600, my = -4545, radius = 60, contPos = { 0.584, 0.717 },
+		entries = {
+			{ mapID = 1445, nx = 0.667, ny = 0.676, sideTr = "Kanyonun sahildeki ağzı", sideEn = "Mouth of the canyon at the coast" },
+			{ mapID = 1441, nx = 0.901, ny = 0.413, sideTr = "Kanyonun güney ağzı", sideEn = "South mouth of the canyon" },
+		},
+	},
+	-- Zephras Isle (world map 2991, WoW Forever)
+	{
+		id = "shadowgale_gap", c = 2991, kind = "pass", foreverOnly = true,
+		name = "Shadowgale Gap",
+		linkTr = "Shadowgale Forest <-> nehir kıyısı (Shrine of Akir)",
+		linkEn = "Shadowgale Forest <-> the riverbank (Shrine of Akir)",
+		descTr = "Ormanın güneyindeki kayaların arasından nehre iner.",
+		descEn = "Leads down to the river between the rocks in the south of the forest.",
+		mx = 3456, my = 677, radius = 50,
+		entries = {
+			{ mapID = 2521, nx = 0.639, ny = 0.405, sideTr = "Nehir kıyısına iniş", sideEn = "Way down to the riverbank" },
 		},
 	},
 }

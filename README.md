@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Version 0.6.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
+Version 0.6.1 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
 
 Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that name, so from 0.3.0 the folder is `NavigatorForever` and the command is `/nf`.
 
@@ -101,7 +101,7 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 - **The way on foot follows the roads:** what you walk or ride is drawn along the real roads, valleys, bridges and tunnels, not as a straight line over the mountains. The arrow points a little ahead on the road, and the distance and time are the ones along it. The Minimap shows the same gold dots around you, standing still on the ground while you walk along them. The road network is our own, made from the terrain of the game itself, one for WoW Forever (with Zephras Isle) and one for Classic Era. Close to the target, and to your corpse, the arrow points straight.
 - **Through the capitals by their streets:** inside Orgrimmar, Thunder Bluff, Undercity, Stormwind City, Ironforge and Darnassus the way follows the streets, bridges, ramps and tunnels up to the target; from outside it leads in through the gate.
 - **Flight times (`showFlightTimes = true`):** on the flight map, a place you can fly to shows the estimated time under its price, with the stops on the way (`Est. flight: ~6m 37s (1 stop)`). After your first flight there, it shows the time that flight took. The estimates are our own, from the length of the flight paths in the game's files.
-- **Hidden passes and tunnels (`showHiddenPasses = true`):** 14 passes the World Map does not draw (12 on Classic Era) have a pin on the map and the Minimap that says what they link. Chat names the one your way goes through.
+- **Hidden passes and tunnels (`showHiddenPasses = true`):** 58 passes and tunnels (48 on Classic Era), nearly all of them not drawn on the World Map, have a pin on the zone's map, the continent's map and the Minimap that says what they link: the sewers of Undercity, the tunnels of Darkwhisper Gorge, the path into Twilight Grove. Chat names the hidden pass your way goes through.
 - **Zone entrances (`showZoneEntrances = true`):** a green arrow on the zone's map marks each road, gate, bridge and lift into the next zone (54 crossings, 47 on Classic Era) and shows where it leads and the levels there.
 - **TomTom:** when TomTom is loaded, Navigator Forever asks once whether its own 3D compass or TomTom's arrow should show the way. With TomTom, every target (quests, discovery points, professions, dungeons, flights, map Shift-click, `/nf way`, corpse) becomes one TomTom waypoint and the compass stays hidden. Change it in Settings (`Use TomTom Arrow Instead of Compass`) or with `/nf arrow`.
 
@@ -187,7 +187,7 @@ Everything above can be switched on or off in the **Settings** tab (gear button 
 
 ## Installation
 
-1. Download the latest `NavigatorForever-0.6.0.zip` release (or install via CurseForge).
+1. Download the latest `NavigatorForever-0.6.1.zip` release (or install via CurseForge).
 2. Extract the `NavigatorForever` folder into your client's `Interface\AddOns\` directory:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`
@@ -210,7 +210,7 @@ npm install   # first time only
 npm test
 npm run globals
 
-# Package CurseForge / GitHub release zip (.release/NavigatorForever-0.6.0.zip)
+# Package CurseForge / GitHub release zip (.release/NavigatorForever-0.6.1.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 

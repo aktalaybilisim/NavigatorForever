@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Sürüm 0.6.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
+Sürüm 0.6.1 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README](README.md)
 
 0.2.3'e kadar adı **Map Forever** idi. CurseForge'da bu adı başka bir eklenti kullandığı için 0.3.0'dan itibaren klasör `NavigatorForever`, komut `/nf`.
 
@@ -99,7 +99,7 @@ Sürüm 0.6.0 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 - **Yaya yol, yolları izler:** yürüyeceğiniz ya da binekle gideceğiniz kısım dağların üstünden düz çizgiyle değil; gerçek yollar, vadiler, köprüler ve tüneller boyunca çizilir. Ok yolun biraz ilerisini gösterir, mesafe ve süre de yol boyuncadır. Minimap de aynı altın noktaları çevrenizde gösterir; siz yürürken yerde sabit dururlar. Yol ağı bizimdir, oyunun kendi arazisinden çıkarıldı: biri WoW Forever (Zephras Isle dahil), biri Classic Era için. Hedefe yaklaşınca ve cesedinize giderken ok düz gösterir.
 - **Başkentlerde sokak sokak:** Orgrimmar, Thunder Bluff, Undercity, Stormwind City, Ironforge ve Darnassus'un içinde yol, hedefe kadar sokakları, köprüleri, rampaları ve tünelleri izler; dışarıdan gelirken kapıdan girer.
 - **Uçuş süreleri (`showFlightTimes = true`):** uçuş haritasında gidebileceğin bir yerin ücretinin altında tahmini süre ve aktarma sayısı yazar (`Tahmini uçuş: ~6 dk 37 sn (1 aktarma)`). Oraya ilk uçuşundan sonra o uçuşun süresi görünür. Tahminler bizimdir, oyunun dosyalarındaki uçuş yollarının uzunluğundan hesaplandı.
-- **Gizli geçitler ve tüneller (`showHiddenPasses = true`):** Dünya Haritası'nın çizmediği 14 geçidin (Classic Era'da 12) haritada ve Minimap'te, nereyi nereye bağladığını söyleyen bir pini var. Yolun birinden geçiyorsa adı sohbette yazar.
+- **Gizli geçitler ve tüneller (`showHiddenPasses = true`):** 58 geçit ve tünelin (Classic Era'da 48) bölge haritasında, kıta haritasında ve Minimap'te, nereyi nereye bağladığını söyleyen bir pini var; neredeyse hiçbirini Dünya Haritası çizmez: Undercity'nin kanalizasyonu, Darkwhisper Gorge'un tünelleri, Twilight Grove'un patikası. Yolun gizli bir geçitten geçiyorsa adı sohbette yazar.
 - **Bölge girişleri (`showZoneEntrances = true`):** bölge haritasında yeşil bir ok, yandaki bölgeye giden her yolu, kapıyı, köprüyü ve asansörü gösterir (54 geçiş, Classic Era'da 47); nereye gittiğini ve oranın seviyelerini yazar.
 - **TomTom:** TomTom yüklüyse Navigator Forever bir kez sorar: yolu kendi 3D pusulası mı göstersin, TomTom'un oku mu? TomTom seçilince her hedef (görevler, keşif noktaları, meslekler, zindanlar, uçuşlar, harita Shift+Tık, `/nf way`, ceset) tek bir TomTom hedefi olur ve pusula gizli kalır. Ayarlar'dan (`Pusula Yerine TomTom Okunu Kullan`) ya da `/nf ok` ile değiştirilir.
 
@@ -182,7 +182,7 @@ Yukarıdaki her şey **Ayarlar** sekmesinden (dişli butonu veya `/nf ayar`) aç
 
 ## Kurulum
 
-1. Güncel `NavigatorForever-0.6.0.zip` dosyasını indir (veya CurseForge üzerinden kur).
+1. Güncel `NavigatorForever-0.6.1.zip` dosyasını indir (veya CurseForge üzerinden kur).
 2. `NavigatorForever` klasörünü oyun dizinindeki `Interface\AddOns\` içine çıkar:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`

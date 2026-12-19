@@ -933,8 +933,8 @@ function H.populateHiddenPassTooltip(owner, anchor, entry, mapID)
 	GameTooltip:SetOwner(owner, anchor or "ANCHOR_RIGHT")
 	GameTooltip:ClearLines()
 	GameTooltip:AddLine(T(p.name), 0.36, 0.96, 0.72)
-	local kindTxt = p.kind == "tunnel"
-		and L("Gizli Tünel (Haritada Çizili Değil)", "Hidden Tunnel (Unmarked on Map)")
+	local kindTxt = p.road and L("Yol Tüneli", "Road Tunnel")
+		or p.kind == "tunnel" and L("Gizli Tünel (Haritada Çizili Değil)", "Hidden Tunnel (Unmarked on Map)")
 		or L("Gizli Geçit (Haritada Çizili Değil)", "Hidden Pass (Unmarked on Map)")
 	GameTooltip:AddLine(T(kindTxt), 0.72, 0.92, 0.86)
 	local linkTxt = L(p.linkTr, p.linkEn)
@@ -1275,39 +1275,80 @@ local function acquireProfessionPin(idx)
 	return pin
 end
 
+-- The picture of a hidden pass or tunnel, for the world map and the minimap. PASS_ART.size is about the size of the game's
+-- own marks on the map (mailbox, quest), so a pass does not push itself before them. The parts are laid out on a grid of 20.
+function H.createPassArt(pin)
+	local art, src = { pass = {} }, ns.PASS_ART
+	local k = src.size / 20
+
+	local disc = pin:CreateTexture(nil, "BACKGROUND")
+	disc:SetSize(20 * k, 20 * k)
+	disc:SetPoint("CENTER")
+	disc:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+	art.pass[1] = disc
+
+	local paper = pin:CreateTexture(nil, "BORDER")
+	paper:SetSize(17 * k, 17 * k)
+	paper:SetPoint("CENTER")
+	paper:SetTexture(src.paper)
+	if paper.SetTexCoord then paper:SetTexCoord(0.37, 0.62, 0, 1) end
+	if pin.CreateMaskTexture then
+		local mask = pin:CreateMaskTexture()
+		if mask and mask.SetTexture then
+			mask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+			mask:SetAllPoints(paper)
+			if paper.AddMaskTexture then paper:AddMaskTexture(mask) end
+		end
+	end
+	art.pass[2] = paper
+
+	-- One step: the left print behind, its mirror image ahead. The game's print is faint, so each is laid down three times.
+	for side = -1, 1, 2 do
+		for _ = 1, 3 do
+			local foot = pin:CreateTexture(nil, "ARTWORK")
+			foot:SetSize(10 * k, 10 * k)
+			foot:SetPoint("CENTER", side * 3.6 * k, side * 2.4 * k)
+			foot:SetTexture(src.print)
+			if side == 1 and foot.SetTexCoord then foot:SetTexCoord(1, 0, 0, 1) end
+			art.pass[#art.pass + 1] = foot
+		end
+	end
+
+	local tunnel = pin:CreateTexture(nil, "ARTWORK")
+	tunnel:SetPoint("CENTER")
+	for _, a in ipairs(src.tunnel) do
+		if atlasExists(a[1]) and setAtlas(tunnel, a[1], false) then
+			tunnel:SetSize(a[2] * k, a[3] * k)
+			break
+		end
+	end
+	art.tunnel = tunnel
+
+	local warn = pin:CreateTexture(nil, "OVERLAY", nil, 2)
+	warn:SetSize(9, 9)
+	warn:SetPoint("BOTTOMRIGHT", disc, "BOTTOMRIGHT", 3, -2)
+	warn:SetTexture(src.warn)
+	art.warn = warn
+	return art
+end
+
+-- Shows the picture of this pass; nil hides all of it (a pooled minimap pin that now shows something else).
+function H.setPassArt(art, pass)
+	local isTunnel = pass ~= nil and pass.kind == "tunnel"
+	for _, tex in ipairs(art.pass) do tex:SetShown(pass ~= nil and not isTunnel) end
+	art.tunnel:SetShown(isTunnel)
+	art.warn:SetShown(pass ~= nil and pass.warnTr ~= nil)
+end
+
 function H.acquireHiddenPassPin(idx)
 	local pin = Pools.hiddenPasses[idx]
 	if pin then return pin end
 
 	pin = CreateFrame("Button", nil, W.overlay)
-	pin:SetSize(20, 20)
+	pin:SetSize(16, 16)
 	pin:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 
-	local bg = pin:CreateTexture(nil, "BACKGROUND")
-	bg:SetSize(15, 15)
-	bg:SetPoint("TOPLEFT", 2, -3)
-	bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
-
-	local icon = pin:CreateTexture(nil, "ARTWORK")
-	icon:SetSize(13, 13)
-	icon:SetPoint("TOPLEFT", 3, -4)
-	icon:SetTexture(ns.HIDDEN_PASS_ICON or "Interface\\Icons\\Ability_Tracking")
-	if icon.SetTexCoord then icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
-	if pin.CreateMaskTexture then
-		local mask = pin:CreateMaskTexture()
-		if mask and mask.SetTexture then
-			mask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-			mask:SetAllPoints(icon)
-			if icon.AddMaskTexture then icon:AddMaskTexture(mask) end
-		end
-	end
-	pin._icon = icon
-
-	local border = pin:CreateTexture(nil, "OVERLAY", nil, 1)
-	border:SetSize(35, 35)
-	border:SetPoint("TOPLEFT", 0, 0)
-	border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
-	pin._border = border
+	pin._passArt = H.createPassArt(pin)
 
 	pin:SetScript("OnEnter", function(self)
 		H.populateHiddenPassTooltip(self, "ANCHOR_RIGHT", self._passEntry, self._mapID)
@@ -1877,13 +1918,7 @@ local function refreshCanvasPins()
 					pin:SetFrameLevel(baseLvl + 5)
 					pin:ClearAllPoints()
 					pin:SetPoint("CENTER", W.overlay, "TOPLEFT", (entry.nx * cw) / pScale, -(entry.ny * ch) / pScale)
-					if pin._border then
-						if p.warnTr then
-							pin._border:SetVertexColor(1.00, 0.78, 0.25, 0.96)
-						else
-							pin._border:SetVertexColor(0.32, 0.96, 0.70, 0.96)
-						end
-					end
+					H.setPassArt(pin._passArt, p)
 					pin:Show()
 				end
 			end
@@ -7583,24 +7618,20 @@ end
 function H.styleMinimapPin(pin, e, baseLvl)
 	pin._entry = e
 	pin._glow:Hide()
-	if e.kind == "profession" or e.kind == "hiddenPass" then
+	local isPass = e.kind == "hiddenPass"
+	if isPass and not pin._passArt then pin._passArt = H.createPassArt(pin) end
+	if pin._passArt then H.setPassArt(pin._passArt, isPass and e.data.pass or nil) end
+	if e.kind == "profession" or isPass then
 		pin._plain:Hide()
-		pin._bg:Show()
-		pin._profIcon:Show()
-		pin._border:Show()
-		if e.kind == "profession" then
+		pin._bg:SetShown(not isPass)
+		pin._profIcon:SetShown(not isPass)
+		pin._border:SetShown(not isPass)
+		if not isPass then
 			local pr = e.data
 			pin._profIcon:SetTexture((ns.PROF_ICONS and ns.PROF_ICONS[pr[4]]) or "Interface\\Icons\\INV_Misc_Book_09")
 			pin._border:SetVertexColor(1, 1, 1, 1)
 			H.applyProfessionBadge(pin._badge, pr[5])
 		else
-			local p = e.data.pass
-			pin._profIcon:SetTexture(ns.HIDDEN_PASS_ICON or "Interface\\Icons\\Ability_Tracking")
-			if p and p.warnTr then
-				pin._border:SetVertexColor(1.00, 0.78, 0.25, 0.96)
-			else
-				pin._border:SetVertexColor(0.32, 0.96, 0.70, 0.96)
-			end
 			pin._badge:Hide()
 		end
 		local isActive = ns.activeTarget and ns.activeTarget.mapID == e.mapID

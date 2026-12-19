@@ -9,6 +9,7 @@ local Roads = {}
 ns.Roads = Roads
 -- Shared read-only road engine bridge for sibling Forever addons (e.g. GoldLoopForever) to avoid duplicate terrain RAM.
 _G.NavigatorForeverRoads = Roads
+Roads.version = 1 -- one more in each release that changes a road file (tools/test/road_version.js checks it)
 
 local CELL = 100 / 24     -- yards of a cell of the network
 local SQUARE = CELL * 8   -- yards of a square of its areas
