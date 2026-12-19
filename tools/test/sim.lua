@@ -5314,7 +5314,9 @@ end)();
 	for _, build in ipairs({ { "1.60.1", 16001, false }, { "1.15.9", 11509, true } }) do
 		local label, isEra = build[3] and "Classic Era" or "WoW Forever", build[3]
 		GetBuildInfo = function() return build[1], "1", "", build[2] end
-		local s = newSession({ lang = "tr", showHiddenPasses = true, showMinimapPins = true })
+		local s = newSession({ lang = "tr", showMinimapPins = true })
+		expect(s.db.showHiddenPasses == false and s.db._migratedPassesOff == true, label .. ": a new player gets the passes and tunnels hidden")
+		s.db.showHiddenPasses = true
 
 		-- 1. Plaguemist Ravine runtime graph patch cuts Hinterlands <-> WPL from ~4340 yd to ~1050 yd in both directions!
 		local south = { c = 0, x = 350, y = -2650 } -- Hinterlands north of Quel'Danil
@@ -5511,6 +5513,8 @@ end)();
 			return (name == "poi-door" or name == "FlightMaster_Cave-Taxi_Frame_Gray" and not isEra) and { width = 32 } or nil
 		end }
 		local s = newSession({ lang = "en", showHiddenPasses = true, showMinimapPins = true })
+		expect(s.db.showHiddenPasses == false and s.db._migratedPassesOff == true, label .. ": a player of 0.6.1, who has them saved as shown, gets them hidden once")
+		s.db.showHiddenPasses = true
 
 		local shown, tunnels, broken, seen = 0, 0, {}, {}
 		for _, p in ipairs(s.HIDDEN_PASSES) do
@@ -5652,6 +5656,52 @@ end)();
 		local left, reused, reusedOk = minimapAt(1455, near[1], near[2])
 		expect(nearPass >= 1 and passOk and left == 0 and reused >= 1 and reusedOk,
 			label .. ": a minimap pin shows the pass, and nothing of it once it stands for something else (" .. nearPass .. ", " .. left .. ", " .. reused .. ")")
+
+		-- The switch on the plaque: the picture and number of the passes, a click hides and shows them on the map and the minimap
+		local bar = NavigatorForeverZoneInfoBar
+		local function passesShown()
+			local n, mini = 0, 0
+			for _, f in ipairs(NavigatorForeverCanvasOverlay._children) do if f._passEntry and f:IsShown() then n = n + 1 end end
+			for _, f in ipairs(NavigatorForeverMinimapOverlay._children) do
+				if f:IsShown() and f._entry and f._entry.kind == "hiddenPass" then mini = mini + 1 end
+			end
+			return n, mini
+		end
+		minimapAt(1425, 0.243, 0.369)
+		local onText = "|A:" .. door .. ":14:14:0:0|a |cffffd1404|r"
+		local offText = "|A:" .. door .. ":14:14:0:0:118:112:106|a |cff8c82764|r"
+		local n, mini = passesShown()
+		expect(n == 4 and mini >= 1 and bar._passBtn:IsShown() and bar._text:GetText():find(onText, 1, true) == 1
+			and bar._passBtn._at[1] == "LEFT" and bar._discBtn._at[1] == "RIGHT", label .. ": the plaque counts the passes of The Hinterlands at its left end: " .. bar._text:GetText())
+		bar._passBtn._OnClick(bar._passBtn, "RightButton")
+		expect(s.db.showHiddenPasses == true, label .. ": a right-click on the passes of the plaque does nothing")
+		bar._passBtn._OnClick(bar._passBtn, "LeftButton")
+		runTimers()
+		n, mini = passesShown()
+		expect(s.db.showHiddenPasses == false and n == 0 and mini == 0 and bar._passBtn:IsShown() and bar._text:GetText():find(offText, 1, true) == 1
+			and s.db.showDiscovery ~= false, label .. ": a click hides them on the map and the minimap, and the switch stays, dimmed")
+		local tip = {}
+		GameTooltip.AddLine = function(_, line) tip[#tip + 1] = tostring(line) end
+		bar._passBtn._OnEnter(bar._passBtn)
+		GameTooltip.AddLine = nil
+		bar._passBtn._OnLeave(bar._passBtn)
+		expect(tip[1] == "Passes and Tunnels: HIDDEN" and tip[2] == "On this map: 4", label .. ": the switch says what it does: " .. table.concat(tip, " / "))
+		bar._passBtn._OnClick(bar._passBtn, "LeftButton")
+		runTimers()
+		n, mini = passesShown()
+		expect(s.db.showHiddenPasses == true and n == 4 and mini >= 1 and bar._text:GetText():find(onText, 1, true) == 1, label .. ": another click brings them back")
+		WorldMapFrame:SetMapID(1414)
+		runTimers()
+		n = passesShown()
+		expect(bar._passBtn._at[1] == "RIGHT" and bar._discBtn._at[1] == "LEFT" and n > 20 and bar._text:GetText():find("|cffffd140" .. n .. "|r", 1, true) ~= nil,
+			label .. ": on Kalimdor the switch stands at the right end and counts " .. n)
+		local none
+		for mapID in pairs(s.ZONE_INFO) do if not s.HIDDEN_PASSES_BY_MAP[mapID] then none = none or mapID end end
+		if none then
+			WorldMapFrame:SetMapID(none)
+			runTimers()
+			expect(not bar._passBtn:IsShown(), label .. ": a map without a pass (" .. none .. ") has no switch for them")
+		end
 		WorldMapFrame:Hide()
 	end
 	GetBuildInfo, C_Texture, playerMapID, playerX, playerY = old.build, old.tex, old.map, old.x, old.y
@@ -6267,7 +6317,8 @@ end)();
 	for _, build in ipairs({ { "1.60.1", 16001, false }, { "1.15.9", 11509, true } }) do
 		local label, isEra = build[3] and "Classic Era" or "WoW Forever", build[3]
 		GetBuildInfo = function() return build[1], "1", "", build[2] end
-		local s = newSession({ lang = "tr", showHiddenPasses = true, showZoneEntrances = true })
+		local s = newSession({ lang = "tr", showHiddenPasses = true, _migratedPassesOff = true, showZoneEntrances = true })
+		expect(s.db.showHiddenPasses == true, label .. ": passes the player turned on are still on after the next login")
 
 		-- A pin on such a map stands at the same place in the world on both clients
 		local checked, moved = 0, {}

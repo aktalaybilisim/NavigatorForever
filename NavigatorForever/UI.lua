@@ -2007,6 +2007,34 @@ local function formatZoneInfoLine(mapID, includeName)
 	return table.concat(parts, "  |cff7f6b4e|||r  "), discPart
 end
 
+-- The passes and tunnels of this map as a part of the plaque: their picture and number, dimmed while the pins are hidden
+function H.getPassBarText(mapID)
+	local n = 0
+	for _, entry in ipairs((ns.HIDDEN_PASSES_BY_MAP and ns.HIDDEN_PASSES_BY_MAP[mapID]) or {}) do
+		if entry.pass and (ns.isForever or not entry.pass.foreverOnly) then n = n + 1 end
+	end
+	if n == 0 then return nil, 0 end
+	local on, icon = ns.db.showHiddenPasses, ""
+	for _, a in ipairs(ns.PASS_ART.tunnel) do
+		if atlasExists(a[1]) then
+			icon = "|A:" .. a[1] .. ":14:14:0:0" .. (on and "" or ":118:112:106") .. "|a "
+			break
+		end
+	end
+	return icon .. (on and "|cffffd140" or "|cff8c8276") .. n .. "|r", n
+end
+
+-- Lays a switch of the plaque over its part of the text, which stands at the text's left or right end
+function H.placeBarSegment(bar, btn, text, side, minWidth)
+	if not text then btn:Hide() return end
+	bar._measure:SetText(text)
+	local w = bar._measure.GetStringWidth and num(bar._measure:GetStringWidth())
+	btn:ClearAllPoints()
+	btn:SetPoint(side, bar._text, side, side == "LEFT" and -4 or 4, 0)
+	btn:SetSize(math.max(minWidth, ((w and w > 20) and w or minWidth) + 10), 22)
+	btn:Show()
+end
+
 local function updateZoneInfoBar(overrideMapID, isContinentHover)
 	local bar = W.zoneBar
 	if not bar or not ns.db then return end
@@ -2044,6 +2072,15 @@ local function updateZoneInfoBar(overrideMapID, isContinentHover)
 		line, discText = formatZoneInfoLine(mapID, isContinentHover)
 	end
 
+	-- The passes stand at the end the discovery part is not at, so each of the two switches has an edge to hold on to
+	local passText = not isContinentHover and H.getPassBarText(mapID) or nil
+	local passSide = discSide == "LEFT" and "RIGHT" or "LEFT"
+	if passText then
+		local first, last = passText, line
+		if passSide == "RIGHT" then first, last = line, passText end
+		line = (first and last) and (first .. "  |cff7f6b4e|||r  " .. last) or passText
+	end
+
 	if not line then
 		bar:Hide()
 		return
@@ -2052,26 +2089,8 @@ local function updateZoneInfoBar(overrideMapID, isContinentHover)
 	bar._text:SetText(line)
 	local tw = (bar._text.GetStringWidth and num(bar._text:GetStringWidth())) or 220
 	bar:SetWidth(math.max(168, math.min(560, tw + 64)))
-	if bar._discBtn then
-		if discText then
-			local dw = 88
-			if bar._discMeasure then
-				bar._discMeasure:SetText(discText)
-				local mw = bar._discMeasure.GetStringWidth and num(bar._discMeasure:GetStringWidth())
-				if mw and mw > 20 then dw = mw end
-			end
-			bar._discBtn:ClearAllPoints()
-			if discSide == "LEFT" then
-				bar._discBtn:SetPoint("LEFT", bar._text, "LEFT", -4, 0)
-			else
-				bar._discBtn:SetPoint("RIGHT", bar._text, "RIGHT", 4, 0)
-			end
-			bar._discBtn:SetSize(math.max(54, dw + 10), 22)
-			bar._discBtn:Show()
-		else
-			bar._discBtn:Hide()
-		end
-	end
+	H.placeBarSegment(bar, bar._discBtn, discText, discSide, 54)
+	H.placeBarSegment(bar, bar._passBtn, passText, passSide, 26)
 	bar:Show()
 end
 
@@ -2181,29 +2200,50 @@ local function buildZoneInfoBar()
 	fs:SetPoint("CENTER", 0, 0)
 	bar._text = fs
 
-	local discMeasure = makeText(bar, 11, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
-	discMeasure:Hide()
-	bar._discMeasure = discMeasure
+	local measure = makeText(bar, 11, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+	measure:Hide()
+	bar._measure = measure
 
 	local function getBarTipAnchor()
 		return "ANCHOR_TOP"
 	end
 
-	-- Interactive Discovery segment right on the Zone Info Plaque: Left-click toggles discovery points!
-	local discBtn = CreateFrame("Button", nil, bar)
-	discBtn:SetFrameLevel((bar:GetFrameLevel() or 3010) + 4)
-	discBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	discBtn:Hide()
-	local discHl = discBtn:CreateTexture(nil, "HIGHLIGHT")
-	discHl:SetAllPoints(discBtn)
-	discHl:SetTexture(WHITE)
-	discHl:SetVertexColor(1.0, 0.85, 0.42, 0.14)
-	local discLine = discBtn:CreateTexture(nil, "HIGHLIGHT")
-	discLine:SetPoint("BOTTOMLEFT", 2, 1)
-	discLine:SetPoint("BOTTOMRIGHT", -2, 1)
-	discLine:SetHeight(1)
-	discLine:SetTexture(WHITE)
-	discLine:SetVertexColor(C_TITLE[1], C_TITLE[2], C_TITLE[3], 0.85)
+	-- A part of the plaque's text that is a switch: left-click shows or hides one kind of pins (ns.db[key])
+	local function makeSegment(key, showTip)
+		local seg = CreateFrame("Button", nil, bar)
+		seg:SetFrameLevel((bar:GetFrameLevel() or 3010) + 4)
+		seg:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		seg:Hide()
+		local hl = seg:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints(seg)
+		hl:SetTexture(WHITE)
+		hl:SetVertexColor(1.0, 0.85, 0.42, 0.14)
+		local under = seg:CreateTexture(nil, "HIGHLIGHT")
+		under:SetPoint("BOTTOMLEFT", 2, 1)
+		under:SetPoint("BOTTOMRIGHT", -2, 1)
+		under:SetHeight(1)
+		under:SetTexture(WHITE)
+		under:SetVertexColor(C_TITLE[1], C_TITLE[2], C_TITLE[3], 0.85)
+		seg:SetScript("OnMouseDown", function() tintBar(0.86, 0.82, 0.78) end)
+		seg:SetScript("OnMouseUp", function() tintBar(1, 1, 1) end)
+		seg:SetScript("OnClick", function(self, btn)
+			if not ns.db or btn ~= "LeftButton" then return end
+			ns.db[key] = not (ns.db[key] ~= false)
+			UI.refreshAll()
+			if not self.IsMouseOver or self:IsMouseOver() then
+				showTip(self)
+			end
+		end)
+		seg:SetScript("OnEnter", function(self)
+			tintBar(1.16, 1.10, 0.98)
+			showTip(self)
+		end)
+		seg:SetScript("OnLeave", function()
+			tintBar(1, 1, 1)
+			if GameTooltip then GameTooltip:Hide() end
+		end)
+		return seg
+	end
 
 	local function showDiscTooltip(owner)
 		if not GameTooltip then return end
@@ -2239,25 +2279,24 @@ local function buildZoneInfoBar()
 		GameTooltip:Show()
 	end
 
-	discBtn:SetScript("OnMouseDown", function() tintBar(0.86, 0.82, 0.78) end)
-	discBtn:SetScript("OnMouseUp", function() tintBar(1, 1, 1) end)
-	discBtn:SetScript("OnClick", function(self, btn)
-		if not ns.db or btn ~= "LeftButton" then return end
-		ns.db.showDiscovery = not (ns.db.showDiscovery ~= false)
-		UI.refreshAll()
-		if not self.IsMouseOver or self:IsMouseOver() then
-			showDiscTooltip(self)
+	local function showPassTooltip(owner)
+		if not GameTooltip then return end
+		GameTooltip:SetOwner(owner, getBarTipAnchor())
+		GameTooltip:ClearLines()
+		if ns.db.showHiddenPasses then
+			GameTooltip:AddLine(T(L("Geçitler ve Tüneller: AÇIK", "Passes and Tunnels: SHOWN")), GREEN_RGB[1], GREEN_RGB[2], GREEN_RGB[3])
+		else
+			GameTooltip:AddLine(T(L("Geçitler ve Tüneller: GİZLİ", "Passes and Tunnels: HIDDEN")), 0.72, 0.68, 0.62)
 		end
-	end)
-	discBtn:SetScript("OnEnter", function(self)
-		tintBar(1.16, 1.10, 0.98)
-		showDiscTooltip(self)
-	end)
-	discBtn:SetScript("OnLeave", function()
-		tintBar(1, 1, 1)
-		if GameTooltip then GameTooltip:Hide() end
-	end)
-	bar._discBtn = discBtn
+		local _, n = H.getPassBarText(bar._targetMapID)
+		GameTooltip:AddLine(T(string.format(L("Bu haritada: %d", "On this map: %d"), n)), C_PARCH[1], C_PARCH[2], C_PARCH[3])
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(T(L("Sol tık: Harita ve Minimap'te aç / gizle", "Left-click: Show or hide them on the map and the Minimap")), 0.78, 0.94, 0.78)
+		GameTooltip:Show()
+	end
+
+	bar._discBtn = makeSegment("showDiscovery", showDiscTooltip)
+	bar._passBtn = makeSegment("showHiddenPasses", showPassTooltip)
 
 	bar:SetScript("OnMouseDown", function() tintBar(0.86, 0.82, 0.78) end)
 	bar:SetScript("OnMouseUp", function() tintBar(1, 1, 1) end)

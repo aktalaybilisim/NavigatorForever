@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.2
+
+- **Passes and tunnels show when you want them:** their pins are hidden at first now. The bar under the map counts the passes and tunnels of the map you look at, beside a small cave mouth: click it, and they appear on the maps and the Minimap; click again, and they are gone. If you had them on before, one click brings them back. It is the same switch as `Hidden Passes & Tunnels (Bonus)` in Settings.
+
+### Türkçe
+
+- **Geçitler ve tüneller sen isteyince görünür:** pinleri artık kapalı gelir. Haritanın altındaki çubuk, baktığın haritadaki geçit ve tünellerin sayısını küçük bir mağara ağzının yanında gösterir: tıklayınca haritalarda ve Minimap'te çıkarlar, bir daha tıklayınca kalkarlar. Önceden açık kullanıyorsan tek tıkla geri gelir. Ayarlar'daki `Gizli Geçitler & Tüneller (Bonus)` ile aynı düğmedir.
+
 ## 0.6.1
 
 - **44 more passes and tunnels on the map:** there are 58 now (48 on Classic Era), on both continents and *Zephras Isle*. Among them are the sewers of *Undercity*, the crypts under *Raven Hill Cemetery*, *The Slag Pit*, *Jintha'Alor*, *Feral Scar Vale*, *The Hidden Grove* and *The Howling Vale*, seven tunnels of *Darkwhisper Gorge*, the path into *Twilight Grove*, the coast from *Northwatch Hold* to *Dustwallow Marsh* and the ravines of *Azshara*. Point at a pin to see what it links.

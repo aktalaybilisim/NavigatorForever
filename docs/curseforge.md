@@ -51,6 +51,7 @@ you go out. So you can follow the road without opening your map.
   Orgrimmar, Thunder Bluff, Undercity, Stormwind, Ironforge and Darnassus. From outside, it leads in through the gate.
 - **It knows passes and tunnels your map does not draw:** there are 58 pins, 48 on Classic Era, from the sewers of
   Undercity to the path into Twilight Grove. Each says what it links, on the zone's map and on the continent's.
+  They stay hidden until you click the small cave on the bar under the map.
 - **Right-click your minimap,** and the arrow points at that spot. On a Questie icon, it points at that quest.
 
 ## Every quest you have not done here
@@ -265,7 +266,7 @@ Forever'da ve Classic Era'da iki kıta, bir de Zephras Isle.
   köprülerinden, rampalarından ve tünellerinden geçer. Dışarıdan gelirken kapıdan girer.
 - **Haritanızın çizmediği geçitleri ve tünelleri bilir:** Undercity'nin kanalizasyonundan Twilight Grove'un patikasına kadar
   58 geçit, Classic Era'da 48. Her birinin, nereyi nereye bağladığını söyleyen bir pini vardır; bölge haritasında da kıta
-  haritasında da.
+  haritasında da. Haritanın altındaki çubukta duran küçük mağaraya tıklayana kadar gizli kalırlar.
 - **Minimap'inize sağ tıklayın,** ok o noktayı göstersin. Questie ikonunda o görevi gösterir.
 
 ### Burada yapmadığınız her görev

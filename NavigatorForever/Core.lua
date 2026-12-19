@@ -5347,6 +5347,11 @@ on("PLAYER_LOGIN", function()
 		NavigatorForeverDB.revealFog = false
 		NavigatorForeverDB._migratedKeepFog = true
 	end
+	-- Up to 0.6.1 the passes and tunnels came turned on, and that was saved: turned off once, then the player's choice stays
+	if not NavigatorForeverDB._migratedPassesOff then
+		NavigatorForeverDB.showHiddenPasses = false
+		NavigatorForeverDB._migratedPassesOff = true
+	end
 	ns.db = NavigatorForeverDB
 	ns.lang = ns.db.lang or ns.DEFAULTS.lang
 	ns.realLetters = ns.db.realLetters == true

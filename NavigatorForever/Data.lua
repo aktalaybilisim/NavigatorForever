@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.6.1"
+ns.VERSION = "0.6.2"
 ns.LOGO = "Interface\\AddOns\\NavigatorForever\\Media\\Logo"
 ns.ARROW_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\Arrow"
 ns.ARROW_GEM_TEX = "Interface\\AddOns\\NavigatorForever\\Media\\ArrowGem"
@@ -112,7 +112,7 @@ ns.DEFAULTS = {
 
 	-- Additional map points (Forever natively renders coords, flights, dungeon entrances & mapFade; enable on Classic Era)
 	showDungeons = ns.isClassicEra,
-	showHiddenPasses = true,
+	showHiddenPasses = false, -- the player turns them on with the cave on the plaque under the map
 	showZoneEntrances = true,
 	showProfessions = true,
 	onlyMyProfessions = true,
