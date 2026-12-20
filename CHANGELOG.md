@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.4
+
+- **Follow a dungeon's quests in a window of their own:** open a dungeon in the `Dungeons` list and click `Track in its own window`. All its quests you have not done stay beside the game, with the map open or closed: what is left to do for the ones you have, who gives the others, and the pre-quests in their order.
+- **Click a quest there, and the arrow stays with it:** first to its giver, then to what it asks for, then to where you turn it in, and on to the next pre-quest, without another click. Point the arrow somewhere else or clear it, and it lets go.
+- **Right-click a quest there** to open it on the map.
+- The window moves where you drag it, folds down to its title, and stays as you left it. Each character follows its own dungeon. The X closes it; `/nf reset` brings it back to its first place.
+- **Fixed on Classic Era:** clicking a quest you have opened Questie's window instead of your Quest Log.
+
+### Türkçe
+
+- **Bir zindanın görevlerini kendi penceresinde takip et:** `Zindan` listesinde bir zindanı aç ve `Ayrı pencerede takip et`e tıkla. Yapmadığın bütün görevleri, harita açık da olsa kapalı da olsa oyunun yanında durur: aldıklarının kalan işleri, öbürlerini kimin verdiği ve sırasıyla ön görevler.
+- **Orada bir göreve tıkla, ok onunla kalsın:** önce görevi verene, sonra görevin istediği yere, sonra teslime, oradan da sıradaki ön göreve, bir daha tıklamadan. Oku başka yere çevirirsen ya da kaldırırsan peşini bırakır.
+- **Orada bir göreve sağ tıkla,** haritada açılsın.
+- Pencere sürüklediğin yere gider, başlığına kadar küçülür ve bıraktığın gibi kalır. Her karakter kendi zindanını takip eder. X kapatır; `/nf sifirla` ilk yerine döndürür.
+- **Classic Era'da düzeltildi:** elindeki bir göreve tıklayınca Görev Günlüğün yerine Questie'nin penceresi açılıyordu.
+
 ## 0.6.3
 
 - **Pick a dungeon, see what to do for it:** the Quests tab has a new list, `Dungeons`. It holds the dungeons and raids that have quests for your character, by level: those of the continent you look at, and all of them on the world map. Click the one you want to run, and it opens with all its quests you have not done. Under a quest that needs others first stand those pre-quests, numbered in the order you do them, wherever in the world they are. Quests you already have are in the list too, with what is left to do.

@@ -2026,7 +2026,7 @@ nsC.UI.refreshMenu()
 				out[#out + 1] = (it.expanded and "-" or "+") .. it.plainName
 			elseif it and it.kind == "quest" then
 				out[#out + 1] = (it.stepNo and (it.stepNo .. "/" .. it.stepCount .. ":") or "") .. it.quest.id .. it.quest.status:sub(1, 2)
-			elseif it then
+			elseif it and it.kind ~= "trackDungeon" then
 				out[#out + 1] = it.kind
 			end
 		end
@@ -2185,6 +2185,246 @@ nsC.UI.refreshMenu()
 	pins()[1]._OnClick(pins()[1], "LeftButton")
 	runTimers()
 	expect(WorldMapFrame:GetMapID() == 1436, "A click on a continent's mark opens the giver's zone")
+
+	-- The dungeon tracker: the same quests in a window of their own, and the arrow that goes on with a quest
+	;(function()
+		local f = NavigatorForeverDungeonTracker
+		local function list()
+			local out = {}
+			for _, r in ipairs(f._rows) do
+				if r:IsShown() then out[#out + 1] = (r._item.stepNo and "." or "") .. r._item.quest.id end
+			end
+			return table.concat(out, " ")
+		end
+		local function trow(id)
+			for _, r in ipairs(f._rows) do if r:IsShown() and r._item.quest.id == id then return r end end
+		end
+		local function tclick(id, btn)
+			local r = trow(id)
+			r._OnClick(r, btn or "LeftButton")
+			runTimers()
+		end
+		local function lit()
+			local out = {}
+			for _, r in ipairs(f._rows) do if r:IsShown() and r._hl:IsShown() then out[#out + 1] = r._item.quest.id end end
+			return table.concat(out, " ")
+		end
+		local function leads(to) return nsC.activeTarget ~= nil and has(nsC.activeTarget.label, to) end
+		WorldMapFrame:SetMapID(1436)
+		reset()
+		nsC.Core.clearWaypoint(true)
+		expect(not f:IsShown() and has(row("trackDungeon")._item.display, "pencerede takip et"), "Under the open dungeon stands the way to its own window, which is closed at first")
+		click("trackDungeon")
+		expect(f:IsShown() and f._title._text == "The Deadmines" and f._count._text == "0/7" and f._icon._atlas == "Dungeon"
+			and list() == "8007 8006 8009 8010 8011 .8013 8001 .8004 .8005 .8003 .8002 8014",
+			"The window has every quest of the dungeon, and under each the ones before it (" .. list() .. ", " .. tostring(f._count._text) .. ")")
+		expect(has(trow(8007)._sub._text, "1/4 Miners' Union Card") and has(trow(8006)._sub._text, "Wilder Thistlenettle") and trow(8010)._right._text == "Sv 25"
+			and trow(8001)._right._text == "" and not trow(8002)._sub:IsShown(), "A row says what is left to do, who gives the quest, or the level it needs")
+		expect(trow(8001)._sub._text:match("^[^\n]*4 [^\n]*\n[^\n]*Westfall[^\n]*Scout Riell[^\n]*$") ~= nil and not has(trow(8006)._sub._text, "\n"),
+			"How many quests come before it has a line of its own (" .. trow(8001)._sub._text:gsub("\n", " / ") .. ")")
+		expect(trow(8007)._icon._tex == "Interface\\GossipFrame\\IncompleteQuestIcon" and trow(8006)._icon._tex == "Interface\\GossipFrame\\AvailableQuestIcon"
+			and trow(8001)._icon._desat == true and trow(8004)._icon._at[4] == 20 and trow(8006)._icon._at[4] == 4, "The game's marks tell how a quest is; a pre-quest stands a little to the right")
+		expect(has(row("trackDungeon")._item.display, "penceresini kapat") and f._h == 32 + math.min(f._child._h, 360) + 10, "The list offers to close it; the window is as tall as its rows")
+		local r, before = trow(8010), trow(8010)._h
+		r._name.GetStringHeight = function() return 24 end
+		r._right.GetUnboundedStringWidth = function() return 30 end
+		nsC.UI.updateDungeonTracker()
+		expect(r._h == before + 12 and r._name._w == trow(8006)._name._w - 30, "A long name goes on in a second line, left of the level it needs (" .. tostring(before) .. " > " .. tostring(r._h) .. ", " .. tostring(r._name._w) .. ")")
+		r._name.GetStringHeight, r._right.GetUnboundedStringWidth = nil, nil
+		nsC.UI.updateDungeonTracker()
+		local tip = tipOf(trow(8006))
+		expect(has(tip, "Wilder Thistlenettle") and has(tip, "yere g") and not has(tip, "Ctrl"), "A row's tooltip tells of the quest and what a click does there")
+
+		-- A click on a locked quest starts with the first one before it, and the arrow goes on from there
+		tclick(8001)
+		expect(leads("The Defias Brotherhood 1") and lit() == "8004" and WorldMapFrame:GetMapID() == 1436, "A click on a locked quest leads to the first one before it, whose row stays lit (" .. lit() .. ")")
+		log[8004] = true
+		mockQuestObjectives[8004] = { { text = "0/1 Talk", finished = false, numFulfilled = 0, numRequired = 1 } }
+		reset()
+		expect(lit() == "8004" and leads("The Defias Brotherhood 1"), "Taken, the arrow stays with it")
+		log[8004], done[8004] = nil, true
+		reset()
+		expect(lit() == "8005" and leads("Poor Old Blanchy"), "Turned in, it goes on to the next one before the same quest (" .. lit() .. ")")
+		done[8005] = true
+		reset()
+		done[8003] = true
+		reset()
+		done[8002] = true
+		reset()
+		expect(lit() == "8001" and leads("Red Silk Bandanas") and f._count._text == "0/7", "And at last to the quest itself (" .. lit() .. ")")
+		nsC.Core.clearWaypoint(true)
+		expect(lit() == "", "Without the arrow no row is lit")
+		log[8001] = true
+		reset()
+		expect(nsC.activeTarget == nil and lit() == "", "Once the player takes the arrow away, it does not come back by itself")
+		log[8001] = nil
+		reset()
+		tclick(8006)
+		local target = nsC.activeTarget
+		expect(nsC.Core.checkWaypointArrival(1453, target.nx, target.ny) == true and nsC.activeTarget == nil, "Arrived at the giver the arrow goes, as always")
+		reset()
+		expect(nsC.activeTarget == nil and lit() == "8006", "Nothing to follow yet: the quest is not taken")
+		log[8006] = true
+		reset()
+		expect(nsC.activeTarget ~= nil and nsC.activeTarget ~= target and lit() == "8006", "The quest is taken: the arrow comes back for what it asks")
+		target = nsC.activeTarget
+		nsC.Core.setWaypoint(1429, 0.5, 0.5, "Elsewhere")
+		done[8006], log[8006] = true, nil
+		reset()
+		expect(leads("Elsewhere") and lit() == "", "An arrow the player points elsewhere is left alone")
+		nsC.Core.clearWaypoint(true)
+		done[8006] = nil
+		reset()
+
+		-- Dead and back: the corpse's arrow in between does not end it
+		tclick(8006)
+		target = nsC.activeTarget
+		local getCorpse, isDead = nsC.Core.getCorpseLocation, nsC.Core.isPlayerDeadOrGhost
+		nsC.Core.getCorpseLocation = function() return 1429, 0.4, 0.4 end
+		nsC.Core.isPlayerDeadOrGhost = function() return true end
+		nsC.Core.updateCorpseWaypoint(true)
+		reset()
+		expect(nsC.activeTarget.isCorpse == true and lit() == "8006", "Dead, the arrow leads to the corpse and the quest is not forgotten")
+		nsC.Core.getCorpseLocation, nsC.Core.isPlayerDeadOrGhost = getCorpse, function() return false end
+		nsC.Core.updateCorpseWaypoint(true)
+		reset()
+		expect(nsC.activeTarget.label == target.label and lit() == "8006", "Alive again, the arrow is back on the quest")
+		nsC.Core.isPlayerDeadOrGhost = isDead
+
+		-- Just taken, the game has no objectives for it yet: where they lead is looked up again once it has
+		local resolve = nsC.Core.resolveActiveQuestNavTarget
+		nsC.Core.resolveActiveQuestNavTarget = function(id)
+			local late = #(mockQuestObjectives[id] or {}) == 0
+			return { mapID = 1436, nx = late and 0.1 or 0.9, ny = 0.5, label = late and "Turn-in" or "Objective" }
+		end
+		mockQuestObjectives[8006] = {}
+		log[8006] = true
+		reset()
+		expect(leads("Turn-in"), "Taken, but its objectives are not there yet")
+		mockQuestObjectives[8006] = { { text = "0/3 Things", finished = false, numFulfilled = 0, numRequired = 3 } }
+		reset()
+		expect(leads("Objective") and lit() == "8006", "The objectives came: the arrow goes to them")
+		target = nsC.activeTarget
+		reset()
+		expect(nsC.activeTarget == target, "And stays there")
+		nsC.Core.resolveActiveQuestNavTarget = function() return { mapID = 1436, nx = 0.3, ny = 0.3, label = "Next objective" } end
+		mockQuestObjectives[8006] = { { text = "3/3 Things", finished = true, numFulfilled = 3, numRequired = 3 }, { text = "0/1 More", finished = false, numFulfilled = 0, numRequired = 1 } }
+		local where = nsC.Core.getCurrentInstanceInfo
+		nsC.Core.getCurrentInstanceInfo = function() return { name = "The Deadmines", instanceType = "party" } end
+		nsC.UI.updateDungeonTracker()
+		expect(nsC.activeTarget == target, "Inside a dungeon an objective done leaves the arrow alone")
+		nsC.Core.getCurrentInstanceInfo = where
+		reset()
+		expect(leads("Next objective") and lit() == "8006", "Outside again it goes on to the next one")
+		nsC.Core.resolveActiveQuestNavTarget = resolve
+		mockQuestObjectives[8006], log[8006] = nil, nil
+		nsC.Core.clearWaypoint(true)
+		reset()
+
+		-- Nothing before it can be taken yet: the arrow waits at the first one and goes on once Questie has it open
+		for id = 8002, 8005 do done[id] = nil end
+		quests[8004][8], quests[8005][8] = 25, 25
+		reset()
+		tclick(8001)
+		expect(nsC.activeTarget ~= nil and lit() == "8001", "Every one before it is still locked: the quest itself is followed (" .. lit() .. ")")
+		target = nsC.activeTarget
+		reset()
+		expect(nsC.activeTarget == target, "Nothing new, so the arrow is left as it is")
+		quests[8004][8] = nil
+		reset()
+		expect(lit() == "8004" and leads("The Defias Brotherhood 1"), "The first one can be taken now: it is the one followed (" .. lit() .. ")")
+		quests[8005][8] = nil
+		nsC.Core.clearWaypoint(true)
+		reset()
+
+		-- One objective after the other, with the map closed
+		WorldMapFrame:Hide()
+		runTimers()
+		mockQuestObjectives[8007] = { { text = "3/4 Miners' Union Card", finished = false, numFulfilled = 3, numRequired = 4 } }
+		fire("QUEST_LOG_UPDATE")
+		runTimers()
+		fire("QUEST_LOG_UPDATE")
+		runTimers()
+		expect(has(trow(8007)._sub._text, "3/4"), "The window counts along while the map is closed (" .. tostring(trow(8007)._sub._text) .. ")")
+
+		-- A right-click opens the quest on the map
+		tclick(8011, "RightButton")
+		expect(WorldMapFrame:IsShown() and m:IsShown() and m._detailHolder:IsShown() and WorldMapFrame:GetMapID() == 1436, "A right-click opens the map with the quest's details")
+		WorldMapFrame:Hide()
+		runTimers()
+		nsC.db.openPanelWithMap = not nsC.db.openPanelWithMap
+		tclick(8011, "RightButton")
+		expect(WorldMapFrame:IsShown() and m:IsShown() and m._detailHolder:IsShown(), "So it does with the other setting of 'open the panel with the map'")
+		nsC.db.openPanelWithMap = not nsC.db.openPanelWithMap
+		m._subBars.detail._backBtn._OnClick(m._subBars.detail._backBtn)
+		runTimers()
+		WorldMapFrame:Hide()
+		local oldCombat = InCombatLockdown
+		InCombatLockdown = function() return true end
+		tclick(8011, "RightButton")
+		expect(not WorldMapFrame:IsShown(), "In combat the map stays closed")
+		InCombatLockdown = oldCombat
+		WorldMapFrame:Show()
+		runTimers()
+		if not m:IsShown() then nsC.UI.openMenu("quests") end
+
+		-- Classic Era: the quest is picked in its own Quest Log, by its place there
+		local openTo, showDetails, newIndex, oldIndex, pick = QuestMapFrame_OpenToQuestDetails, QuestMapFrame_ShowQuestDetails,
+			C_QuestLog.GetLogIndexForQuestID, GetQuestLogIndexByID, SelectQuestLogEntry
+		local picked
+		QuestMapFrame_OpenToQuestDetails, QuestMapFrame_ShowQuestDetails, C_QuestLog.GetLogIndexForQuestID = nil, nil, nil
+		GetQuestLogIndexByID = function(id) return id == 8007 and 3 or 0 end
+		SelectQuestLogEntry = function(i) picked = i end
+		tclick(8007, "RightButton")
+		expect(picked == 3, "Classic Era: a right-click on a quest in the log picks it in the Quest Log")
+		QuestMapFrame_OpenToQuestDetails, QuestMapFrame_ShowQuestDetails, C_QuestLog.GetLogIndexForQuestID = openTo, showDetails, newIndex
+		GetQuestLogIndexByID, SelectQuestLogEntry = oldIndex, pick
+
+		-- Small, moved, and for this character only
+		f._mini._OnClick(f._mini)
+		expect(f._h == 34 and f:IsShown() and not f._scroll:IsShown() and nsC.db.dungeonTrackerMinimized == true and f._mini._minimized == true, "Minimized it keeps its title row")
+		f._mini._OnClick(f._mini)
+		expect(f._h > 100 and f._scroll:IsShown(), "And comes back")
+		f.GetRight = function() return 320 end
+		f._OnDragStart(f)
+		f._OnDragStop(f)
+		f.GetRight = nil
+		local pt = nsC.db.dungeonTrackerPoint
+		expect(pt and pt[1] == "TOPRIGHT" and pt[2] == "BOTTOMLEFT" and pt[3] == 320 and pt[4] == 800, "Moved, it hangs from its top right corner, so its title row stays in place")
+		local oldGuid = UnitGUID
+		UnitGUID = function() return "Player-1-OTHER" end
+		nsC.UI.refreshAll()
+		expect(not f:IsShown(), "Another character follows no dungeon")
+		UnitGUID = oldGuid
+		nsC.UI.refreshAll()
+		expect(f:IsShown(), "This one still does")
+
+		-- Questie is not there yet right after the login
+		local getDungeons = Z.GetDungeons
+		Z.GetDungeons = function() return nil end
+		nsC.Core.clearQuestCache(true)
+		nsC.UI.refreshAll()
+		expect(not f:IsShown(), "Without Questie's dungeons there is nothing to show")
+		Z.GetDungeons = getDungeons
+		nsC.Core.clearQuestCache(true)
+		runTimers()
+		expect(f:IsShown() and has(list(), "8011"), "The window comes as soon as Questie is there")
+
+		-- Everything done, then closed
+		for id, q in pairs(quests) do if q[3] == 1581 then done[id] = true end end
+		log[8007] = nil
+		reset()
+		expect(list() == "" and f._empty:IsShown() and has(f._empty._text, "tamam") and f._count._text:match("^(%d+)/%1$") ~= nil, "All done: the window says so (" .. tostring(f._count._text) .. ")")
+		f._close._OnClick(f._close)
+		expect(not f:IsShown() and next(nsC.db.trackedDungeons) == nil, "The X closes it for good")
+		for id in pairs(done) do done[id] = nil end
+		log[8007] = true
+		mockQuestObjectives[8004] = nil
+		mockQuestObjectives[8007] = { { text = "1/4 Miners' Union Card", finished = false, numFulfilled = 1, numRequired = 4 } }
+		nsC.db.dungeonTrackerPoint = nil
+		WorldMapFrame:SetMapID(1436)
+		reset()
+	end)()
 
 	-- The player goes on: what is done drops out, the next one can be taken
 	done[8004], done[8005], done[8013] = true, true, true

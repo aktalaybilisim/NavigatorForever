@@ -61,6 +61,8 @@ crop("122026_155734", (1223, 396, 1564, 704), "dungeon_list")  # Kalimdor's dung
 crop("122026_155846", (480, 342, 1220, 826), "giver_map")  # the giver's mark in Azshara and the way to it
 crop("122026_155846", (815, 112, 1106, 254), "giver_arrow")
 crop("122026_155846", (1232, 397, 1566, 640), "giver_detail")
+crop("122026_163349", (497, 108, 1261, 708), "tracker")  # the dungeon's own window, and the arrow of the quest clicked in it
+crop("122026_163309", (12, 176, 338, 232), "tracker_small")  # the same window folded down to its title
 crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 206, 1148, 420), "set_explore")
 crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 424, 1148, 604), "set_map")
 
@@ -314,5 +316,11 @@ C["25_givers"] = page("bg_dune", LEFT, '''<div class=in><div style="width:700px"
 <img class="shot abs" src=giver_detail.png style="left:96px;top:620px;width:560px">
 <img class="shot abs" src=giver_map.png style="left:850px;top:50px;width:1000px">
 <img class="shot abs" src=giver_arrow.png style="left:1180px;top:742px;width:600px">''')
+
+C["26_tracker"] = page("bg_forest", LEFT, '''<div class=in><div style="width:640px"><h1>Your dungeon's quests, beside you</h1>
+<p class=s style="width:560px">They stay on your screen with the map closed, down to the last one.</p>
+<p class=s style="width:560px">Click one, and the 3D arrow stays with it: to its giver, to what it asks for, to where you turn it in, and on to the next.</p></div></div>
+<img class="shot abs" src=tracker.png style="left:745px;top:100px;width:1120px">
+<img class="shot abs" src=tracker_small.png style="left:96px;top:870px;width:590px">''')
 
 render(C)

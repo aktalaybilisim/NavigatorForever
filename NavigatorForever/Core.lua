@@ -4013,8 +4013,10 @@ function Core.openQuestDetails(questId)
 			local ok = pcall(QuestMapFrame_ShowQuestDetails, questId)
 			if ok then return true end
 		end
-		if C_QuestLog and C_QuestLog.GetLogIndexForQuestID and SelectQuestLogEntry then
-			local okIdx, idx = pcall(C_QuestLog.GetLogIndexForQuestID, questId)
+		-- Classic Era has only the old global for a quest's place in the log
+		local getIndex = C_QuestLog and C_QuestLog.GetLogIndexForQuestID or _G.GetQuestLogIndexByID
+		if getIndex and SelectQuestLogEntry then
+			local okIdx, idx = pcall(getIndex, questId)
 			if okIdx and type(idx) == "number" and idx > 0 then
 				if ShowUIPanel and QuestLogFrame then pcall(ShowUIPanel, QuestLogFrame) end
 				pcall(SelectQuestLogEntry, idx)
@@ -5197,6 +5199,7 @@ function Core.checkWaypointArrival(pMap, px, py)
 	end
 
 	local label = target.label or Core.getMapName(target.mapID)
+	ns.arrivedAt = target
 	Core.clearWaypoint(true)
 	Core.print(string.format(
 		L("Hedefe ulaşıldı: %s - navigasyon temizlendi.", "Arrived at %s - navigation cleared."),
@@ -5663,8 +5666,12 @@ local function handleSlash(msg)
 		ns.db.infoBarScale = 1.0
 		ns.db.infoBarOffset = nil
 		ns.db.hudPoint = nil
+		ns.db.questTimerPoint = nil
+		ns.db.dungeonTrackerPoint = nil
 		if ns.UI and ns.UI.applyMapScale then ns.UI.applyMapScale() end
 		if ns.UI and ns.UI.resetHudPosition then ns.UI.resetHudPosition() end
+		if ns.UI and ns.UI.resetQuestTimerPosition then ns.UI.resetQuestTimerPosition() end
+		if ns.UI and ns.UI.resetDungeonTrackerPosition then ns.UI.resetDungeonTrackerPosition() end
 		if ns.UI and ns.UI.resetInfoBarPosition then ns.UI.resetInfoBarPosition() end
 		Core.print(L("Harita ölçeği ve konumlar sıfırlandı.", "Map scale and positions reset."))
 	else
@@ -5897,6 +5904,8 @@ local function onQuestLogUpdate()
 			if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()
 				and ns.UI and ns.UI.scheduleRefresh then
 				ns.UI.scheduleRefresh()
+			elseif ns.UI and ns.UI.updateDungeonTracker then
+				ns.UI.updateDungeonTracker()
 			end
 			return
 		end

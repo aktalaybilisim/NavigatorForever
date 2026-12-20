@@ -2966,6 +2966,270 @@ function H.showMapAtQuest(mapID, questId)
 	if not Core.showMap(mapID) then S.pendingScrollQuestId = before end
 end
 
+-- The tooltip of a quest's row: in the panel's lists, and (it.tracked) in the dungeon tracker's window
+function H.showQuestTip(self, it)
+	local q = it.quest
+	local inLog = (it.kind == "focusedQuest") or q.status == "active" or Core.isQuestInLog(q.id)
+	local isFocusedRow = inLog and Core.getFocusedQuestID and (Core.getFocusedQuestID() == q.id) or false
+	local navLoc = inLog and Core.resolveActiveQuestNavTarget(q.id, q.targetMapID or it.mapID) or nil
+	local loc, starterItem = Core.getQuestGiver(q.id, it.mapID)
+	local det = Core.getQuestDetails(q.id, it.mapID)
+	GameTooltip:SetOwner(self, "ANCHOR_NONE")
+	GameTooltip:ClearAllPoints()
+	GameTooltip:SetPoint("TOPRIGHT", self, "TOPLEFT", -4, 0)
+	GameTooltip:ClearLines()
+	-- Laid out like the game's own Quest Log tooltip: the quest's name in gold, its objective summary in white,
+	-- the objectives as "- 0/5 ..." (grey once done), then our extras, then the click hints in green
+	local lastBlank = true
+	local function add(text, r, g, b, wrap)
+		GameTooltip:AddLine(text, r, g, b, wrap)
+		lastBlank = false
+	end
+	local function gap()
+		if not lastBlank then
+			GameTooltip:AddLine(" ")
+			lastBlank = true
+		end
+	end
+	local GREEN = { 0.10, 1.00, 0.10 }
+	local GREY = { 0.50, 0.50, 0.50 }
+
+	add(T(q.name), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	if q.dungeon then
+		add(T(L("Zindan: ", "Dungeon: ") .. q.dungeon), 1, 1, 1)
+	elseif q.specialCatName then
+		add(T(L("Kategori: ", "Category: ") .. q.specialCatName), 0.78, 0.88, 1.0)
+	elseif q.fromZone and q.fromZone ~= "" then
+		add(T(L("Görev Günlüğü: ", "Quest Log: ") .. q.fromZone), 0.62, 0.85, 1.0)
+	end
+	H.tipTimerLine = nil
+	local timeLeft = it.timerQid and Core.getQuestTimeLeft(it.timerQid)
+	if timeLeft then
+		add(T(L("Kalan süre: ", "Time left: ") .. H.formatQuestTimerWords(timeLeft)), 0.53, 0.81, 0.98)
+		H.tipTimerLine = GameTooltip.NumLines and GameTooltip:NumLines() or nil
+	end
+	if it.stepFor then
+		add(T(string.format(L("Ön görev %d/%d: ", "Pre-quest %d/%d for: "), it.stepNo, it.stepCount) .. it.stepFor), 1.0, 0.85, 0.40)
+	end
+	if q.status == "locked" and not (q.steps and #q.steps == 0 and (q.needLevel or q.needReputation)) then
+		add(T(L("Önce bir ön görev gerekiyor", "Requires a prerequisite quest")), 1.00, 0.13, 0.13)
+	end
+	if q.needLevel then
+		add(T(string.format(L("%d. seviye gerekiyor", "Requires level %d"), q.needLevel)), 1.00, 0.13, 0.13)
+	end
+	if q.needReputation then
+		add(T(L("Daha yüksek itibar gerekiyor", "Requires a higher reputation")), 1.00, 0.13, 0.13)
+	end
+	gap()
+
+	if inLog and Core.isQuestComplete(q.id) then
+		add(T(L("Teslim edilmeye hazır", "Ready for turn-in")), GREEN[1], GREEN[2], GREEN[3])
+		gap()
+	else
+		local objText = Core.getQuestObjectivesText(q.id)
+		if objText then
+			for _, s in ipairs(objText) do add(T(s), 1, 1, 1, true) end
+			gap()
+		end
+		-- The game's live progress for a quest in the log, with how many are left
+		local objs = inLog and Core.getQuestObjectives(q.id) or nil
+		if objs and #objs > 0 then
+			for _, o in ipairs(objs) do
+				local line = "- " .. T(o.text)
+				if not o.done and o.have and o.need and o.need > 1 and o.need > o.have then
+					line = line .. "  |cffffd100" .. T(string.format(L("(%d kaldı)", "(%d left)"), o.need - o.have)) .. "|r"
+				end
+				if o.done then
+					add(line, GREY[1], GREY[2], GREY[3], true)
+				else
+					add(line, 1, 1, 1, true)
+				end
+			end
+			gap()
+		end
+	end
+
+	-- Chain prerequisites & upcoming chain steps
+	if q.steps and #q.steps > 0 then
+		-- From the Dungeons list: everything that comes first, in the order it is to be done
+		add(T(string.format(L("Önce yapılacaklar (%d):", "To be done first (%d):"), #q.steps)), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		for i = 1, math.min(#q.steps, 10) do
+			local st = q.steps[i]
+			local mark = st.status == "active" and ("|cff5cc8ff" .. T(L("[Aktif]", "[Active]")) .. "|r ")
+				or st.status == "available" and "|cffffd140[!]|r " or ""
+			local pl = (st.level and st.level > 0) and ("[" .. tostring(st.level) .. "] ") or ""
+			add("  " .. i .. ". " .. mark .. T(pl .. st.name), 1, 1, 1)
+		end
+		if #q.steps > 10 then
+			add(T(string.format(L("  ... +%d görev daha", "  ... +%d more quests"), #q.steps - 10)), GREY[1], GREY[2], GREY[3])
+		end
+	elseif det and det.preQuests and #det.preQuests > 0 then
+		local reqHdr = (det.preMode == "all")
+			and L("Gerekli Ön Görevler (Hepsi):", "Requires All Pre-Quests:")
+			or L("Başlangıç / Ön Görev:", "Prerequisite / Chain Start:")
+		add(T(reqHdr), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		for pi = 1, math.min(#det.preQuests, 4) do
+			local pq = det.preQuests[pi]
+			local mark = pq.done and "|cff47e66b[OK]|r "
+				or pq.active and ("|cff5cc8ff" .. T(L("[Aktif]", "[Active]")) .. "|r ")
+				or "|cffffd140[!]|r "
+			local pl = (pq.level and pq.level > 0) and ("[" .. tostring(pq.level) .. "] ") or ""
+			add("  " .. mark .. T(pl .. pq.name), 1, 1, 1)
+		end
+	end
+	if det and det.nextChain and #det.nextChain > 0 then
+		add(T(string.format(L("Zincir Devamı (%d görev):", "Next in Chain (%d quests):"), #det.nextChain)), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		for ni = 1, math.min(#det.nextChain, 3) do
+			local nq = det.nextChain[ni]
+			local nl = (nq.level and nq.level > 0) and ("[" .. tostring(nq.level) .. "] ") or ""
+			add("  -> " .. T(nl .. nq.name), 1, 1, 1)
+		end
+		if #det.nextChain > 3 then
+			add(T(string.format(L("  ... +%d görev daha", "  ... +%d more quests"), #det.nextChain - 3)), GREY[1], GREY[2], GREY[3])
+		end
+	end
+	gap()
+
+	-- Rewards: XP, coin, reputation, items
+	if det and ((det.xp and det.xp > 0) or (det.money and det.money > 0) or det.repText or (det.items and #det.items > 0)) then
+		add(T(L("Ödüller:", "Rewards:")), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		local rLine = {}
+		if det.xp and det.xp > 0 then rLine[#rLine + 1] = string.format("|cffb49cff%d XP|r", det.xp) end
+		if det.money and det.money > 0 then
+			local mStr = Core.formatMoney(det.money, true)
+			if mStr then rLine[#rLine + 1] = mStr end
+		end
+		if #rLine > 0 then
+			add("  " .. table.concat(rLine, "   "), 1, 1, 1)
+		end
+		if det.repText and det.repText ~= "" then
+			for _, rl in ipairs(H.packList(T(det.repText), 46)) do
+				add("  " .. rl, 0.48, 0.72, 1.0)
+			end
+		end
+		if det.items and #det.items > 0 then
+			for ii = 1, #det.items do
+				local rew = det.items[ii]
+				local ic = rew.icon and ("|T" .. tostring(rew.icon) .. ":13:13:0:0|t ") or ""
+				local cnt = (rew.count and rew.count > 1) and (" x" .. tostring(rew.count)) or ""
+				local chTag = rew.isChoice and (" " .. T(L("(Seçim)", "(Choice)"))) or ""
+				add("  " .. ic .. T(rew.name) .. cnt .. chTag, 1, 1, 1)
+			end
+		end
+		gap()
+	end
+
+	-- Who gives the quest and where (the chain's first quest for a locked one, or active target/turn-in)
+	local hints
+	local showLoc = (inLog and navLoc) or loc
+	if q.status == "locked" and det and det.chainRoot and det.chainRoot.loc then
+		local rl = det.chainRoot.loc
+		add(T(L("Zincir Başlangıcı: ", "Chain Starter: ") .. det.chainRoot.name), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+		if rl.giverName then
+			add(T(L("Görev Veren: ", "Quest Giver: ") .. H.giverName(rl)), 1, 1, 1)
+		end
+		add(T(L("Konum: ", "Location: ") .. Core.getMapName(rl.mapID) .. " (" .. Explore.formatCoords(rl.nx, rl.ny) .. ")"), 0.80, 0.80, 0.80)
+		hints = {
+			L("<Sol tık: Görev detayını aç>", "<Left-click: Open quest details>"),
+			L("<Sağ tık: Zincir başlangıcına waypoint>", "<Right-click: Waypoint to chain starter>"),
+		}
+	elseif showLoc then
+		if not inLog and loc and loc.giverName then
+			add(T(L("Görev Veren: ", "Quest Giver: ") .. H.giverName(loc)), 1, 1, 1)
+		elseif inLog and loc and loc.giverName and (not navLoc or navLoc.mapID == loc.mapID) then
+			add(T(L("Görev Veren: ", "Quest Giver: ") .. loc.giverName), 1, 1, 1)
+		end
+		local where = L("Konum: ", "Location: ") .. Core.getMapName(showLoc.mapID) .. " (" .. Explore.formatCoords(showLoc.nx, showLoc.ny) .. ")"
+		local px, py = Core.getPlayerPosOnMap(showLoc.mapID)
+		if px and py then
+			local ww, wh = Core.getMapWorldSize(showLoc.mapID)
+			local yd = Explore.estimateYards(px, py, showLoc.nx, showLoc.ny, ww, wh)
+			if yd then
+				where = where .. ", ~" .. (Explore.formatDistance(yd, ns.isTr()) or (tostring(yd) .. " yd"))
+			end
+		end
+		add(T(where), 0.80, 0.80, 0.80)
+		if inLog then
+			local curWm = WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID() or it.mapID
+			local navHint = (showLoc.mapID ~= curWm)
+				and L("<Sağ tık: Haritaya git ve 3D ok>", "<Right-click: Go to map & 3D arrow>")
+				or L("<Sağ tık: 3D ok ve waypoint>", "<Right-click: 3D arrow & waypoint>")
+			local leftHint = (it.kind == "focusedQuest" and q.targetMapID and q.targetMapID ~= it.mapID)
+				and L("<Sol tık: Görev bölgesine git>", "<Left-click: Go to quest zone>")
+				or L("<Sol tık: Görev Günlüğünde aç>", "<Left-click: Open in Quest Log>")
+			hints = { leftHint, navHint }
+		else
+			hints = {
+				L("<Sol tık: Görev detayını aç>", "<Left-click: Open quest details>"),
+				L("<Sağ tık: Görev verene waypoint>", "<Right-click: Waypoint to quest giver>"),
+			}
+		end
+	else
+		add(T(starterItem and (L("Bir eşyadan başlıyor: ", "Starts from an item: ") .. starterItem)
+			or L("Haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "No static map starter (may start from an item/drop).")), GREY[1], GREY[2], GREY[3], true)
+		if inLog then
+			hints = { L("<Sol tık: Görev Günlüğünde aç>", "<Left-click: Open in Quest Log>") }
+		else
+			hints = { L("<Sol tık: Görev detayını aç>", "<Left-click: Open quest details>") }
+		end
+	end
+	gap()
+	if it.tracked then
+		hints = {
+			L("<Sol tık: 3D ok sıradaki yere götürsün>", "<Left-click: 3D arrow to its next place>"),
+			inLog and L("<Sağ tık: Görev Günlüğünde aç>", "<Right-click: Open in Quest Log>")
+				or L("<Sağ tık: Haritada aç>", "<Right-click: Open on the map>"),
+		}
+	end
+	if Core.isChatInputOpen() then
+		hints[#hints + 1] = L("<Shift+Sol tık: Sohbete bağla>", "<Shift+Left-click: Link to chat>")
+	elseif inLog and not it.tracked then
+		hints[#hints + 1] = isFocusedRow
+			and L("<Shift+Sol tık veya simge: Odaktan çık>", "<Shift+Left-click or icon: Unfocus>")
+			or L("<Shift+Sol tık veya simge: Göreve odaklan>", "<Shift+Left-click or icon: Focus quest>")
+	end
+	if not it.tracked then hints[#hints + 1] = L("<Ctrl+Sağ tık: Görev menüsü>", "<Ctrl+Right-click: Quest menu>") end
+	-- Click hints in green, like the game's "<Click to view Quest Details>"
+	for _, h in ipairs(hints) do add(T(h), GREEN[1], GREEN[2], GREEN[3]) end
+	GameTooltip:Show()
+	if it.tracked then H.placeTrackerTip(self) else H.placeRowTip(self) end
+end
+
+-- Sets the 3D arrow to where a quest goes on: its objective or turn-in, its giver, or for a locked one the first quest
+-- before it. True when there is such a place.
+function H.goToQuest(it)
+	local inLog = (it.quest.status == "active") or Core.isQuestInLog(it.quest.id)
+	local loc, label = nil, it.quest.name
+	if inLog then
+		local nav = Core.resolveActiveQuestNavTarget(it.quest.id, it.quest.targetMapID or it.mapID)
+		if nav then
+			loc = nav
+			label = nav.label or it.quest.name
+		end
+	end
+	if not loc and it.quest.status == "locked" then
+		local det = Core.getQuestDetails(it.quest.id, it.mapID)
+		if det and det.chainRoot and det.chainRoot.loc then
+			loc = det.chainRoot.loc
+			label = loc.giverName and (det.chainRoot.name .. " (" .. loc.giverName .. ")") or det.chainRoot.name
+		end
+	end
+	if not loc then
+		loc = Core.getQuestGiver(it.quest.id, it.mapID)
+		if loc and loc.giverName then
+			label = it.quest.name .. " (" .. loc.giverName .. ")"
+		end
+	end
+	if loc then
+		Core.setWaypoint(loc.mapID, loc.nx, loc.ny, label, nil)
+		if not it.tracked then Core.showMap(loc.mapID) end
+		return true
+	else
+		Core.print(L("Bu görevin haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "This quest has no static map start location (may start from an item/drop)."))
+	end
+	return false
+end
+
 local function acquireListRow(idx, parent)
 	local row = Pools.listRows[idx]
 	if row then
@@ -3224,224 +3488,7 @@ local function acquireListRow(idx, parent)
 		if it.kind == "point" then
 			showHoverRegion(it.point)
 		elseif (it.kind == "quest" or it.kind == "focusedQuest") and GameTooltip then
-			local q = it.quest
-			local inLog = (it.kind == "focusedQuest") or q.status == "active" or Core.isQuestInLog(q.id)
-			local isFocusedRow = inLog and Core.getFocusedQuestID and (Core.getFocusedQuestID() == q.id) or false
-			local navLoc = inLog and Core.resolveActiveQuestNavTarget(q.id, q.targetMapID or it.mapID) or nil
-			local loc, starterItem = Core.getQuestGiver(q.id, it.mapID)
-			local det = Core.getQuestDetails(q.id, it.mapID)
-			GameTooltip:SetOwner(self, "ANCHOR_NONE")
-			GameTooltip:ClearAllPoints()
-			GameTooltip:SetPoint("TOPRIGHT", self, "TOPLEFT", -4, 0)
-			GameTooltip:ClearLines()
-			-- Laid out like the game's own Quest Log tooltip: the quest's name in gold, its objective summary in white,
-			-- the objectives as "- 0/5 ..." (grey once done), then our extras, then the click hints in green
-			local lastBlank = true
-			local function add(text, r, g, b, wrap)
-				GameTooltip:AddLine(text, r, g, b, wrap)
-				lastBlank = false
-			end
-			local function gap()
-				if not lastBlank then
-					GameTooltip:AddLine(" ")
-					lastBlank = true
-				end
-			end
-			local GREEN = { 0.10, 1.00, 0.10 }
-			local GREY = { 0.50, 0.50, 0.50 }
-
-			add(T(q.name), C_TITLE[1], C_TITLE[2], C_TITLE[3])
-			if q.dungeon then
-				add(T(L("Zindan: ", "Dungeon: ") .. q.dungeon), 1, 1, 1)
-			elseif q.specialCatName then
-				add(T(L("Kategori: ", "Category: ") .. q.specialCatName), 0.78, 0.88, 1.0)
-			elseif q.fromZone and q.fromZone ~= "" then
-				add(T(L("Görev Günlüğü: ", "Quest Log: ") .. q.fromZone), 0.62, 0.85, 1.0)
-			end
-			H.tipTimerLine = nil
-			local timeLeft = it.timerQid and Core.getQuestTimeLeft(it.timerQid)
-			if timeLeft then
-				add(T(L("Kalan süre: ", "Time left: ") .. H.formatQuestTimerWords(timeLeft)), 0.53, 0.81, 0.98)
-				H.tipTimerLine = GameTooltip.NumLines and GameTooltip:NumLines() or nil
-			end
-			if it.stepFor then
-				add(T(string.format(L("Ön görev %d/%d: ", "Pre-quest %d/%d for: "), it.stepNo, it.stepCount) .. it.stepFor), 1.0, 0.85, 0.40)
-			end
-			if q.status == "locked" and not (q.steps and #q.steps == 0 and (q.needLevel or q.needReputation)) then
-				add(T(L("Önce bir ön görev gerekiyor", "Requires a prerequisite quest")), 1.00, 0.13, 0.13)
-			end
-			if q.needLevel then
-				add(T(string.format(L("%d. seviye gerekiyor", "Requires level %d"), q.needLevel)), 1.00, 0.13, 0.13)
-			end
-			if q.needReputation then
-				add(T(L("Daha yüksek itibar gerekiyor", "Requires a higher reputation")), 1.00, 0.13, 0.13)
-			end
-			gap()
-
-			if inLog and Core.isQuestComplete(q.id) then
-				add(T(L("Teslim edilmeye hazır", "Ready for turn-in")), GREEN[1], GREEN[2], GREEN[3])
-				gap()
-			else
-				local objText = Core.getQuestObjectivesText(q.id)
-				if objText then
-					for _, s in ipairs(objText) do add(T(s), 1, 1, 1, true) end
-					gap()
-				end
-				-- The game's live progress for a quest in the log, with how many are left
-				local objs = inLog and Core.getQuestObjectives(q.id) or nil
-				if objs and #objs > 0 then
-					for _, o in ipairs(objs) do
-						local line = "- " .. T(o.text)
-						if not o.done and o.have and o.need and o.need > 1 and o.need > o.have then
-							line = line .. "  |cffffd100" .. T(string.format(L("(%d kaldı)", "(%d left)"), o.need - o.have)) .. "|r"
-						end
-						if o.done then
-							add(line, GREY[1], GREY[2], GREY[3], true)
-						else
-							add(line, 1, 1, 1, true)
-						end
-					end
-					gap()
-				end
-			end
-
-			-- Chain prerequisites & upcoming chain steps
-			if q.steps and #q.steps > 0 then
-				-- From the Dungeons list: everything that comes first, in the order it is to be done
-				add(T(string.format(L("Önce yapılacaklar (%d):", "To be done first (%d):"), #q.steps)), C_TITLE[1], C_TITLE[2], C_TITLE[3])
-				for i = 1, math.min(#q.steps, 10) do
-					local st = q.steps[i]
-					local mark = st.status == "active" and ("|cff5cc8ff" .. T(L("[Aktif]", "[Active]")) .. "|r ")
-						or st.status == "available" and "|cffffd140[!]|r " or ""
-					local pl = (st.level and st.level > 0) and ("[" .. tostring(st.level) .. "] ") or ""
-					add("  " .. i .. ". " .. mark .. T(pl .. st.name), 1, 1, 1)
-				end
-				if #q.steps > 10 then
-					add(T(string.format(L("  ... +%d görev daha", "  ... +%d more quests"), #q.steps - 10)), GREY[1], GREY[2], GREY[3])
-				end
-			elseif det and det.preQuests and #det.preQuests > 0 then
-				local reqHdr = (det.preMode == "all")
-					and L("Gerekli Ön Görevler (Hepsi):", "Requires All Pre-Quests:")
-					or L("Başlangıç / Ön Görev:", "Prerequisite / Chain Start:")
-				add(T(reqHdr), C_TITLE[1], C_TITLE[2], C_TITLE[3])
-				for pi = 1, math.min(#det.preQuests, 4) do
-					local pq = det.preQuests[pi]
-					local mark = pq.done and "|cff47e66b[OK]|r "
-						or pq.active and ("|cff5cc8ff" .. T(L("[Aktif]", "[Active]")) .. "|r ")
-						or "|cffffd140[!]|r "
-					local pl = (pq.level and pq.level > 0) and ("[" .. tostring(pq.level) .. "] ") or ""
-					add("  " .. mark .. T(pl .. pq.name), 1, 1, 1)
-				end
-			end
-			if det and det.nextChain and #det.nextChain > 0 then
-				add(T(string.format(L("Zincir Devamı (%d görev):", "Next in Chain (%d quests):"), #det.nextChain)), C_TITLE[1], C_TITLE[2], C_TITLE[3])
-				for ni = 1, math.min(#det.nextChain, 3) do
-					local nq = det.nextChain[ni]
-					local nl = (nq.level and nq.level > 0) and ("[" .. tostring(nq.level) .. "] ") or ""
-					add("  -> " .. T(nl .. nq.name), 1, 1, 1)
-				end
-				if #det.nextChain > 3 then
-					add(T(string.format(L("  ... +%d görev daha", "  ... +%d more quests"), #det.nextChain - 3)), GREY[1], GREY[2], GREY[3])
-				end
-			end
-			gap()
-
-			-- Rewards: XP, coin, reputation, items
-			if det and ((det.xp and det.xp > 0) or (det.money and det.money > 0) or det.repText or (det.items and #det.items > 0)) then
-				add(T(L("Ödüller:", "Rewards:")), C_TITLE[1], C_TITLE[2], C_TITLE[3])
-				local rLine = {}
-				if det.xp and det.xp > 0 then rLine[#rLine + 1] = string.format("|cffb49cff%d XP|r", det.xp) end
-				if det.money and det.money > 0 then
-					local mStr = Core.formatMoney(det.money, true)
-					if mStr then rLine[#rLine + 1] = mStr end
-				end
-				if #rLine > 0 then
-					add("  " .. table.concat(rLine, "   "), 1, 1, 1)
-				end
-				if det.repText and det.repText ~= "" then
-					for _, rl in ipairs(H.packList(T(det.repText), 46)) do
-						add("  " .. rl, 0.48, 0.72, 1.0)
-					end
-				end
-				if det.items and #det.items > 0 then
-					for ii = 1, #det.items do
-						local rew = det.items[ii]
-						local ic = rew.icon and ("|T" .. tostring(rew.icon) .. ":13:13:0:0|t ") or ""
-						local cnt = (rew.count and rew.count > 1) and (" x" .. tostring(rew.count)) or ""
-						local chTag = rew.isChoice and (" " .. T(L("(Seçim)", "(Choice)"))) or ""
-						add("  " .. ic .. T(rew.name) .. cnt .. chTag, 1, 1, 1)
-					end
-				end
-				gap()
-			end
-
-			-- Who gives the quest and where (the chain's first quest for a locked one, or active target/turn-in)
-			local hints
-			local showLoc = (inLog and navLoc) or loc
-			if q.status == "locked" and det and det.chainRoot and det.chainRoot.loc then
-				local rl = det.chainRoot.loc
-				add(T(L("Zincir Başlangıcı: ", "Chain Starter: ") .. det.chainRoot.name), C_TITLE[1], C_TITLE[2], C_TITLE[3])
-				if rl.giverName then
-					add(T(L("Görev Veren: ", "Quest Giver: ") .. H.giverName(rl)), 1, 1, 1)
-				end
-				add(T(L("Konum: ", "Location: ") .. Core.getMapName(rl.mapID) .. " (" .. Explore.formatCoords(rl.nx, rl.ny) .. ")"), 0.80, 0.80, 0.80)
-				hints = {
-					L("<Sol tık: Görev detayını aç>", "<Left-click: Open quest details>"),
-					L("<Sağ tık: Zincir başlangıcına waypoint>", "<Right-click: Waypoint to chain starter>"),
-				}
-			elseif showLoc then
-				if not inLog and loc and loc.giverName then
-					add(T(L("Görev Veren: ", "Quest Giver: ") .. H.giverName(loc)), 1, 1, 1)
-				elseif inLog and loc and loc.giverName and (not navLoc or navLoc.mapID == loc.mapID) then
-					add(T(L("Görev Veren: ", "Quest Giver: ") .. loc.giverName), 1, 1, 1)
-				end
-				local where = L("Konum: ", "Location: ") .. Core.getMapName(showLoc.mapID) .. " (" .. Explore.formatCoords(showLoc.nx, showLoc.ny) .. ")"
-				local px, py = Core.getPlayerPosOnMap(showLoc.mapID)
-				if px and py then
-					local ww, wh = Core.getMapWorldSize(showLoc.mapID)
-					local yd = Explore.estimateYards(px, py, showLoc.nx, showLoc.ny, ww, wh)
-					if yd then
-						where = where .. ", ~" .. (Explore.formatDistance(yd, ns.isTr()) or (tostring(yd) .. " yd"))
-					end
-				end
-				add(T(where), 0.80, 0.80, 0.80)
-				if inLog then
-					local curWm = WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID() or it.mapID
-					local navHint = (showLoc.mapID ~= curWm)
-						and L("<Sağ tık: Haritaya git ve 3D ok>", "<Right-click: Go to map & 3D arrow>")
-						or L("<Sağ tık: 3D ok ve waypoint>", "<Right-click: 3D arrow & waypoint>")
-					local leftHint = (it.kind == "focusedQuest" and q.targetMapID and q.targetMapID ~= it.mapID)
-						and L("<Sol tık: Görev bölgesine git>", "<Left-click: Go to quest zone>")
-						or L("<Sol tık: Görev Günlüğünde aç>", "<Left-click: Open in Quest Log>")
-					hints = { leftHint, navHint }
-				else
-					hints = {
-						L("<Sol tık: Görev detayını aç>", "<Left-click: Open quest details>"),
-						L("<Sağ tık: Görev verene waypoint>", "<Right-click: Waypoint to quest giver>"),
-					}
-				end
-			else
-				add(T(starterItem and (L("Bir eşyadan başlıyor: ", "Starts from an item: ") .. starterItem)
-					or L("Haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "No static map starter (may start from an item/drop).")), GREY[1], GREY[2], GREY[3], true)
-				if inLog then
-					hints = { L("<Sol tık: Görev Günlüğünde aç>", "<Left-click: Open in Quest Log>") }
-				else
-					hints = { L("<Sol tık: Görev detayını aç>", "<Left-click: Open quest details>") }
-				end
-			end
-			gap()
-			if Core.isChatInputOpen() then
-				hints[#hints + 1] = L("<Shift+Sol tık: Sohbete bağla>", "<Shift+Left-click: Link to chat>")
-			elseif inLog then
-				hints[#hints + 1] = isFocusedRow
-					and L("<Shift+Sol tık veya simge: Odaktan çık>", "<Shift+Left-click or icon: Unfocus>")
-					or L("<Shift+Sol tık veya simge: Göreve odaklan>", "<Shift+Left-click or icon: Focus quest>")
-			end
-			hints[#hints + 1] = L("<Ctrl+Sağ tık: Görev menüsü>", "<Ctrl+Right-click: Quest menu>")
-			-- Click hints in green, like the game's "<Click to view Quest Details>"
-			for _, h in ipairs(hints) do add(T(h), GREEN[1], GREEN[2], GREEN[3]) end
-			GameTooltip:Show()
-			H.placeRowTip(self)
+			H.showQuestTip(self, it)
 		elseif it.kind == "profession" and GameTooltip then
 			H.populateProfessionTooltip(self, "ANCHOR_NONE", it.prof, it.mapID, it.myProfs)
 			H.placeRowTip(self)
@@ -3541,6 +3588,8 @@ local function acquireListRow(idx, parent)
 		elseif it.kind == "moreSteps" then
 			S.dungeonSteps[it.questId] = not it.open or nil
 			updateMenuContent()
+		elseif it.kind == "trackDungeon" then
+			H.trackDungeon(not it.on and it.trackKey or nil)
 		elseif it.kind == "point" then
 			Core.setWaypoint(it.mapID, it.point.nx, it.point.ny, it.point.areaName, it.point.key)
 		elseif it.kind == "profession" and it.prof then
@@ -3580,35 +3629,7 @@ local function acquireListRow(idx, parent)
 				return
 			end
 			if btn == "RightButton" then
-				-- Right-click: set 3D Compass Arrow & Waypoint (active target/turn-in, chain starter, or quest giver)
-				local inLog = (it.quest.status == "active") or Core.isQuestInLog(it.quest.id)
-				local loc, label = nil, it.quest.name
-				if inLog then
-					local nav = Core.resolveActiveQuestNavTarget(it.quest.id, it.quest.targetMapID or it.mapID)
-					if nav then
-						loc = nav
-						label = nav.label or it.quest.name
-					end
-				end
-				if not loc and it.quest.status == "locked" then
-					local det = Core.getQuestDetails(it.quest.id, it.mapID)
-					if det and det.chainRoot and det.chainRoot.loc then
-						loc = det.chainRoot.loc
-						label = loc.giverName and (det.chainRoot.name .. " (" .. loc.giverName .. ")") or det.chainRoot.name
-					end
-				end
-				if not loc then
-					loc = Core.getQuestGiver(it.quest.id, it.mapID)
-					if loc and loc.giverName then
-						label = it.quest.name .. " (" .. loc.giverName .. ")"
-					end
-				end
-				if loc then
-					Core.setWaypoint(loc.mapID, loc.nx, loc.ny, label, nil)
-					Core.showMap(loc.mapID)
-				else
-					Core.print(L("Bu görevin haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "This quest has no static map start location (may start from an item/drop)."))
-				end
+				H.goToQuest(it)
 			else
 				-- Shift+Left-click on active quest toggles Focus; plain Left-click opens details
 				local inLog = (it.quest.status == "active") or Core.isQuestInLog(it.quest.id)
@@ -4084,13 +4105,49 @@ function H.buildDungeonQuestItem(q, dungeon, forQuest, stepNo)
 			end
 		end
 	end
-	it.sub = #parts > 0 and table.concat(parts, "  |cff776b5e|||r  ") or nil
+	local bar = "  |cff776b5e|||r  "
+	it.sub = #parts > 0 and table.concat(parts, bar) or nil
+	-- The same for the narrow window: a line for each objective, and one for the quests before it
+	if q.status == "active" and not it.complete then
+		it.lines = #parts > 0 and table.concat(parts, "\n") or nil
+	elseif #q.steps > 0 and #parts > 1 then
+		it.lines = parts[1] .. "\n" .. table.concat(parts, bar, 2)
+	else
+		it.lines = it.sub
+	end
 	if forQuest then
 		it.indent = 16
-		it.stepFor, it.stepNo, it.stepCount = forQuest.name, stepNo, #forQuest.steps
+		it.stepFor, it.stepNo, it.stepCount, it.stepForId = forQuest.name, stepNo, #forQuest.steps, forQuest.id
 		it.display = "|cff8c8276" .. stepNo .. ".|r " .. it.display
 	end
 	return it
+end
+
+-- The rows of a dungeon's quests: each with the ones to be done before it under it (all of them when `whole`)
+function H.addDungeonQuestRows(rows, quests, d, whole)
+	local listed = {}
+	for _, q in ipairs(quests) do listed[q.id] = true end
+	for _, q in ipairs(quests) do
+		rows[#rows + 1] = H.buildDungeonQuestItem(q, d)
+		-- A step that is in the list already, as a quest of the dungeon or before an earlier one, is not repeated
+		local steps = {}
+		for i, st in ipairs(q.steps) do
+			if not listed[st.id] then
+				listed[st.id] = true
+				steps[#steps + 1] = H.buildDungeonQuestItem(st, d, q, i)
+			end
+		end
+		local long = #steps > H.STEPS_SHOWN + 1 and not whole
+		local open = not long or S.dungeonSteps[q.id] == true
+		for i = 1, open and #steps or H.STEPS_SHOWN do rows[#rows + 1] = steps[i] end
+		if long then
+			rows[#rows + 1] = {
+				kind = "moreSteps", questId = q.id, open = open, indent = 16, right = "",
+				display = T(open and L("Daha az göster", "Show less")
+					or string.format(L("+%d ön görev daha", "+%d more pre-quests"), #steps - H.STEPS_SHOWN)),
+			}
+		end
+	end
 end
 
 -- The dungeons the list has for a map: those of its continent, on the world map all of them. The open one always stays:
@@ -4166,29 +4223,14 @@ function H.buildDungeonRows(query, mapID)
 				right = (known and not allDone) and "(" .. #quests .. ")" or "",
 			}
 			if open then
-				local listed = {}
-				for _, q in ipairs(quests) do listed[q.id] = true end
-				for _, q in ipairs(quests) do
-					rows[#rows + 1] = H.buildDungeonQuestItem(q, d)
-					-- A step that is in the list already, as a quest of the dungeon or before an earlier one, is not repeated
-					local steps = {}
-					for i, st in ipairs(q.steps) do
-						if not listed[st.id] then
-							listed[st.id] = true
-							steps[#steps + 1] = H.buildDungeonQuestItem(st, d, q, i)
-						end
-					end
-					local long = #steps > H.STEPS_SHOWN + 1
-					local whole = not long or S.dungeonSteps[q.id] == true
-					for i = 1, whole and #steps or H.STEPS_SHOWN do rows[#rows + 1] = steps[i] end
-					if long then
-						rows[#rows + 1] = {
-							kind = "moreSteps", questId = q.id, open = whole, indent = 16, right = "",
-							display = T(whole and L("Daha az göster", "Show less")
-								or string.format(L("+%d ön görev daha", "+%d more pre-quests"), #steps - H.STEPS_SHOWN)),
-						}
-					end
-				end
+				-- Out of the panel and beside the game: the same quests in a window of their own
+				local on = H.getTrackedKey() == d.key
+				rows[#rows + 1] = {
+					kind = "trackDungeon", trackKey = d.key, on = on, right = "",
+					display = T(on and L("Ayrı penceresini kapat", "Close its own window")
+						or L("Ayrı pencerede takip et", "Track in its own window")),
+				}
+				H.addDungeonQuestRows(rows, quests, d)
 			end
 		end
 	end
@@ -4870,6 +4912,12 @@ local function refreshQuestsList(mapID, qSum)
 			if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
 			row._icon:SetVertexColor(1, 1, 1, 0.9)
 			row._name:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
+		elseif it.kind == "trackDungeon" then
+			local art = H.RED_BUTTON[it.on and "close" or "expand"]
+			setTextureOrAtlas(row._icon, art[1], art[3])
+			if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
+			row._icon:SetVertexColor(1, 1, 1, 1)
+			row._name:SetTextColor(C_TITLE[1], C_TITLE[2], C_TITLE[3])
 		elseif it.kind == "dungeonHeader" then
 			setTextureOrAtlas(row._icon, "Dungeon", "Interface\\Minimap\\Dungeon_Icon")
 			if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
@@ -6369,9 +6417,11 @@ local function buildSettingsHolder(parent)
 		ns.db.infoBarOffset = nil
 		ns.db.hudPoint = nil
 		ns.db.questTimerPoint = nil
+		ns.db.dungeonTrackerPoint = nil
 		UI.applyMapScale()
 		UI.resetHudPosition()
 		UI.resetQuestTimerPosition()
+		UI.resetDungeonTrackerPosition()
 		UI.resetInfoBarPosition()
 		Core.print(L("Harita ölçeği ve konumlar sıfırlandı.", "Map scale and positions reset."))
 		updateMenuContent()
@@ -7518,17 +7568,24 @@ end
 local TIMER = { w = 240, head = 32, row = 46, pad = 12,
 	-- Forever's own timer-bar fills (its breath bar's, a channel's green, an interrupted cast's red)
 	fill = { normal = "ui-castingbar-filling-applyingcrafting", done = "ui-castingbar-filling-channel", low = "ui-castingbar-interrupted" },
-	-- The minimize / restore button in the game's own art: the world map's red condense / expand buttons on Forever
-	-- (atlas, pressed atlas), its smaller / bigger buttons on Classic Era (texture, pressed texture)
-	mini = {
-		[false] = { "RedButton-Condense", "RedButton-Condense-Pressed",
-			"Interface\\Buttons\\UI-Panel-SmallerButton-Up", "Interface\\Buttons\\UI-Panel-SmallerButton-Down" },
-		[true] = { "RedButton-Expand", "RedButton-Expand-Pressed",
-			"Interface\\Buttons\\UI-Panel-BiggerButton-Up", "Interface\\Buttons\\UI-Panel-BiggerButton-Down" },
-	} }
-local function buildQuestTimerFrame()
-	local f = CreateFrame("Frame", "NavigatorForeverQuestTimers", UIParent, BD)
-	f:SetSize(TIMER.w, TIMER.head + TIMER.row + 6)
+}
+
+-- The buttons at a window's top right in the game's own art: the world map's red buttons on Forever (atlas, pressed
+-- atlas), its older ones on Classic Era (texture, pressed texture)
+H.RED_BUTTON = {
+	condense = { "RedButton-Condense", "RedButton-Condense-Pressed",
+		"Interface\\Buttons\\UI-Panel-SmallerButton-Up", "Interface\\Buttons\\UI-Panel-SmallerButton-Down" },
+	expand = { "RedButton-Expand", "RedButton-Expand-Pressed",
+		"Interface\\Buttons\\UI-Panel-BiggerButton-Up", "Interface\\Buttons\\UI-Panel-BiggerButton-Down" },
+	close = { "RedButton-Exit", "RedButton-exit-pressed",
+		"Interface\\Buttons\\UI-Panel-MinimizeButton-Up", "Interface\\Buttons\\UI-Panel-MinimizeButton-Down" },
+}
+
+-- A window that stays on the screen, moved by dragging it; its place is kept in ns.db[pointKey]. pinTop: it hangs from
+-- its top right corner, so that the title row stays where it is while the window gets taller or shorter.
+function H.makeScreenWindow(name, w, h, pointKey, pinTop)
+	local f = CreateFrame("Frame", name, UIParent, BD)
+	f:SetSize(w, h)
 	-- In the minimap cluster's own layer (LOW) at its lowest level, so the minimap and anything opened from it (button
 	-- bins, menus, layer lines) draws over the window whole; the game's own quest timer frame sits low as well
 	f:SetFrameStrata("LOW")
@@ -7546,13 +7603,81 @@ local function buildQuestTimerFrame()
 		if self.SetUserPlaced then self:SetUserPlaced(false) end
 		if ns.db then
 			local p, _, rp, x, y = self:GetPoint()
-			ns.db.questTimerPoint = { p, rp, x, y }
+			ns.db[pointKey] = { p, rp, x, y }
+			if pinTop then H.pinTopRight(self, pointKey) end
 		end
 	end)
-
 	local icon = f:CreateTexture(nil, "ARTWORK")
 	icon:SetSize(18, 18)
 	icon:SetPoint("TOPLEFT", f, "TOPLEFT", TIMER.pad, -9)
+	f._icon = icon
+	return f
+end
+
+-- Hangs a window from its top right corner, at the place it is at
+function H.pinTopRight(f, pointKey)
+	if f:GetPoint() == "TOPRIGHT" then return end
+	local x, y = f:GetRight(), f:GetTop()
+	if x and y then
+		f:ClearAllPoints()
+		f:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", x, y)
+		ns.db[pointKey] = { "TOPRIGHT", "BOTTOMLEFT", x, y }
+	end
+end
+
+-- Puts a window to its kept place; false when it has none
+function H.placeScreenWindow(f, pointKey)
+	f:ClearAllPoints()
+	local pt = pointKey and ns.db and ns.db[pointKey]
+	if not (pt and pt[1]) then return false end
+	f:SetPoint(pt[1], UIParent, pt[2] or pt[1], pt[3] or 0, pt[4] or 0)
+	return true
+end
+
+-- A red button of a window, above its border art
+function H.makeRedButton(f, art, onClick)
+	local b = CreateFrame("Button", nil, f)
+	b:SetSize(22, 22)
+	b:SetFrameLevel((f:GetFrameLevel() or 1) + 4)
+	b._atlas = atlasExists(art[1]) and atlasExists(art[2])
+	b._normal = b:CreateTexture(nil, "ARTWORK")
+	b._normal:SetAllPoints(b)
+	b:SetNormalTexture(b._normal)
+	b._pushed = b:CreateTexture(nil, "ARTWORK")
+	b._pushed:SetAllPoints(b)
+	b:SetPushedTexture(b._pushed)
+	local hl = b:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetAllPoints(b)
+	if not (b._atlas and atlasExists("RedButton-Highlight") and setAtlas(hl, "RedButton-Highlight", false)) then
+		hl:SetTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Highlight")
+	end
+	if hl.SetBlendMode then hl:SetBlendMode("ADD") end
+	b:SetHighlightTexture(hl)
+	b:SetScript("OnClick", onClick)
+	H.paintRedButton(b, art)
+	return b
+end
+
+function H.paintRedButton(b, art)
+	if b._atlas then
+		setAtlas(b._normal, art[1], false)
+		setAtlas(b._pushed, art[2], false)
+	else
+		b._normal:SetTexture(art[3])
+		b._pushed:SetTexture(art[4])
+	end
+end
+
+-- The minimize button's art: condense while the window is whole, expand while it is minimized
+function H.paintMiniButton(b, minimized)
+	minimized = minimized == true
+	H.paintRedButton(b, H.RED_BUTTON[minimized and "expand" or "condense"])
+	b._minimized = minimized
+end
+
+local function buildQuestTimerFrame()
+	local f = H.makeScreenWindow("NavigatorForeverQuestTimers", TIMER.w, TIMER.head + TIMER.row + 6, "questTimerPoint")
+	local icon = f._icon
 	icon:SetTexture("Interface\\Icons\\INV_Misc_PocketWatch_01")
 	if icon.SetTexCoord then icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
 	local title = makeText(f, 12, FONT, C_TITLE[1], C_TITLE[2], C_TITLE[3])
@@ -7563,28 +7688,11 @@ local function buildQuestTimerFrame()
 	-- One button at the title row's right end, above the border art: minimize / restore, in the world map's own art.
 	-- There is no X: the window never hides while a timer runs (Settings > Show Quest Timers on Screen turns it off).
 	-- Minimized, only the title row stays, with the time left of the timer that runs out first.
-	local mini = CreateFrame("Button", nil, f)
-	mini:SetSize(22, 22)
-	mini:SetPoint("TOPRIGHT", f, "TOPRIGHT", -5, -6)
-	mini:SetFrameLevel((f:GetFrameLevel() or 1) + 4)
-	mini._atlas = atlasExists(TIMER.mini[false][1]) and atlasExists(TIMER.mini[true][1])
-	mini._normal = mini:CreateTexture(nil, "ARTWORK")
-	mini._normal:SetAllPoints(mini)
-	mini:SetNormalTexture(mini._normal)
-	mini._pushed = mini:CreateTexture(nil, "ARTWORK")
-	mini._pushed:SetAllPoints(mini)
-	mini:SetPushedTexture(mini._pushed)
-	local hl = mini:CreateTexture(nil, "HIGHLIGHT")
-	hl:SetAllPoints(mini)
-	if not (mini._atlas and atlasExists("RedButton-Highlight") and setAtlas(hl, "RedButton-Highlight", false)) then
-		hl:SetTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Highlight")
-	end
-	if hl.SetBlendMode then hl:SetBlendMode("ADD") end
-	mini:SetHighlightTexture(hl)
-	mini:SetScript("OnClick", function()
+	local mini = H.makeRedButton(f, H.RED_BUTTON.condense, function()
 		H.setQuestTimersMinimized(not (ns.db and ns.db.questTimersMinimized == true))
 	end)
-	H.paintQuestTimerMiniButton(mini, ns.db and ns.db.questTimersMinimized == true)
+	mini:SetPoint("TOPRIGHT", f, "TOPRIGHT", -5, -6)
+	H.paintMiniButton(mini, ns.db and ns.db.questTimersMinimized == true)
 	f._mini = mini
 
 	-- Minimized: the time left, between the title and the buttons
@@ -7692,37 +7800,14 @@ function H.paintQuestTimerBar(r, secs, complete)
 	end
 end
 
--- The minimize button's art: condense while the window is whole, expand while it is minimized
-function H.paintQuestTimerMiniButton(b, minimized)
-	minimized = minimized == true
-	local art = TIMER.mini[minimized]
-	if b._atlas then
-		setAtlas(b._normal, art[1], false)
-		setAtlas(b._pushed, art[2], false)
-	else
-		b._normal:SetTexture(art[3])
-		b._pushed:SetTexture(art[4])
-	end
-	b._minimized = minimized
-end
-
 -- Minimizes the window to its title row (true) or brings its rows back (false); kept over a reload
 function H.setQuestTimersMinimized(on)
 	if not ns.db then return end
 	ns.db.questTimersMinimized = on == true
 	local f = W.questTimers
-	if f then
-		-- Pinned by its top right corner, so the window shrinks and grows around its button: the button stays under
-		-- the mouse and the title row stays at its height
-		if f:GetPoint() ~= "TOPRIGHT" then
-			local x, y = f:GetRight(), f:GetTop()
-			if x and y then
-				f:ClearAllPoints()
-				f:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", x, y)
-				ns.db.questTimerPoint = { "TOPRIGHT", "BOTTOMLEFT", x, y }
-			end
-		end
-	end
+	-- Pinned by its top right corner, so the window shrinks and grows around its button: the button stays under the mouse
+	-- and the title row stays at its height
+	if f then H.pinTopRight(f, "questTimerPoint") end
 	H.updateQuestTimerFrame()
 end
 
@@ -7765,7 +7850,7 @@ function H.updateQuestTimerFrame()
 		end
 	end
 	for i = (mini and 1 or #timers + 1), #f._rows do f._rows[i]:Hide() end
-	if f._mini._minimized ~= mini then H.paintQuestTimerMiniButton(f._mini, mini) end
+	if f._mini._minimized ~= mini then H.paintMiniButton(f._mini, mini) end
 	-- The corner rivets are left out on the small title row, as on a minimized dock
 	for _, rv in ipairs(f._rivets or {}) do rv:SetShown(not mini) end
 	if mini then
@@ -7797,14 +7882,407 @@ end
 function UI.resetQuestTimerPosition(useSaved)
 	local f = W.questTimers
 	if not f then return end
-	f:ClearAllPoints()
-	local pt = useSaved and ns.db and ns.db.questTimerPoint
-	if pt and pt[1] then
-		f:SetPoint(pt[1], UIParent, pt[2] or pt[1], pt[3] or 0, pt[4] or 0)
-	else
+	if not H.placeScreenWindow(f, useSaved and "questTimerPoint") then
 		-- Below the navigation arrow's default place
 		f:SetPoint("TOP", UIParent, "TOP", 0, -232)
 	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- The dungeon tracker: a window beside the game, map open or closed, with every quest of the dungeon the player follows:
+-- what is left to do for the ones in the log, who gives the others, and under a locked one the quests that come first.
+-- A click leads the arrow to a quest's next place, and from there on it goes on by itself as the quest does: from the
+-- giver to the objectives, to the turn-in, and from a pre-quest to the next. Opened from the dungeon's own place in the
+-- Dungeons list; each character has a dungeon of its own.
+H.TRACKER = { w = 300, head = 32, pad = 12, gutter = 12, list = 360, empty = 34 }
+
+function H.getCharKey()
+	local ok, guid = pcall(UnitGUID, "player")
+	return ok and type(guid) == "string" and not ns.isSecret(guid) and guid or "?"
+end
+
+-- The key of the dungeon this character follows, or nil
+function H.getTrackedKey()
+	local all = ns.db and ns.db.trackedDungeons
+	return type(all) == "table" and all[H.getCharKey()] or nil
+end
+
+-- Follows a dungeon in the window, or closes it (nil)
+function H.trackDungeon(key)
+	if not ns.db then return end
+	ns.db.trackedDungeons = type(ns.db.trackedDungeons) == "table" and ns.db.trackedDungeons or {}
+	ns.db.trackedDungeons[H.getCharKey()] = key
+	if key then ns.db.dungeonTrackerMinimized = false end
+	S.follow = nil
+	if W.dungeonTracker then W.dungeonTracker._scroll:SetVerticalScroll(0) end
+	UI.updateDungeonTracker()
+	if W.menu and W.menu:IsShown() then updateMenuContent() end
+end
+
+function H.buildDungeonTracker()
+	local K = H.TRACKER
+	local f = H.makeScreenWindow("NavigatorForeverDungeonTracker", K.w, K.head + K.empty, "dungeonTrackerPoint", true)
+
+	local close = H.makeRedButton(f, H.RED_BUTTON.close, function() H.trackDungeon(nil) end)
+	close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -5, -6)
+	f._close = close
+	local mini = H.makeRedButton(f, H.RED_BUTTON.condense, function()
+		if not ns.db then return end
+		ns.db.dungeonTrackerMinimized = not ns.db.dungeonTrackerMinimized
+		UI.updateDungeonTracker()
+	end)
+	mini:SetPoint("RIGHT", close, "LEFT", 1, 0)
+	f._mini = mini
+
+	-- How many of the dungeon's quests are done, and its name in the room that is left
+	local count = makeText(f, 12, FONT, 1, 1, 1)
+	count:SetPoint("RIGHT", mini, "LEFT", -5, 0)
+	count:SetJustifyH("RIGHT")
+	f._count = count
+	local title = makeText(f, 12, FONT, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	title:SetPoint("LEFT", f._icon, "RIGHT", 6, 0)
+	title:SetPoint("RIGHT", count, "LEFT", -6, 0)
+	title:SetJustifyH("LEFT")
+	if title.SetWordWrap then title:SetWordWrap(false) end
+	f._title = title
+
+	local scroll = CreateFrame("ScrollFrame", nil, f)
+	scroll:SetPoint("TOPLEFT", f, "TOPLEFT", K.pad - 4, -K.head)
+	scroll:SetSize(K.w - K.pad - K.gutter, K.empty)
+	local child = CreateFrame("Frame", nil, scroll)
+	child:SetSize(K.w - K.pad - K.gutter, K.empty)
+	scroll:SetScrollChild(child)
+	f._scroll, f._child = scroll, child
+	f._bar, f._syncBar = attachNativeScrollBar(scroll, f)
+	if f._bar then
+		f._bar:ClearAllPoints()
+		f._bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", -1, -2)
+		f._bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", -1, 4)
+	end
+
+	local empty = makeText(child, 11, FONT, C_PARCH[1], C_PARCH[2], C_PARCH[3])
+	empty:SetPoint("TOPLEFT", child, "TOPLEFT", 6, -6)
+	empty:SetWidth(K.w - K.pad - K.gutter - 12)
+	empty:SetJustifyH("LEFT")
+	f._empty = empty
+
+	f._rows, f._items = {}, {}
+	f:Hide()
+	W.dungeonTracker = f
+	UI.resetDungeonTrackerPosition(true)
+	return f
+end
+
+function UI.resetDungeonTrackerPosition(useSaved)
+	local f = W.dungeonTracker
+	if not f then return end
+	if not H.placeScreenWindow(f, useSaved and "dungeonTrackerPoint") then
+		-- To the right of the party's frames, which stand at the left edge
+		f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 190, -200)
+	end
+end
+
+function H.getTrackerRow(f, i)
+	local r = f._rows[i]
+	if r then return r end
+	r = CreateFrame("Button", nil, f._child)
+	r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	-- The window moves from its rows as well
+	r:RegisterForDrag("LeftButton")
+	r:SetScript("OnDragStart", function() local fn = f:GetScript("OnDragStart") if fn then fn(f) end end)
+	r:SetScript("OnDragStop", function() local fn = f:GetScript("OnDragStop") if fn then fn(f) end end)
+
+	local hl = r:CreateTexture(nil, "BACKGROUND")
+	hl:SetAllPoints(r)
+	if atlasExists("questlog-quest-glow-yellow") and setAtlas(hl, "questlog-quest-glow-yellow", false) then
+		hl:SetBlendMode("ADD")
+	else
+		hl:SetTexture(WHITE)
+		hl:SetVertexColor(1, 0.85, 0.42, 0.30)
+	end
+	hl:Hide()
+	r._hl = hl
+	local icon = r:CreateTexture(nil, "ARTWORK")
+	icon:SetSize(14, 14)
+	r._icon = icon
+	local right = makeText(r, 11, FONT, 0.75, 0.70, 0.62)
+	right:SetPoint("TOPRIGHT", r, "TOPRIGHT", -4, -4)
+	r._right = right
+	-- A long name goes on in a second line
+	local name = makeText(r, 12, FONT, C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	name:SetPoint("TOPLEFT", icon, "TOPRIGHT", 5, -1)
+	name:SetJustifyH("LEFT")
+	r._name = name
+	local under = makeText(r, 11, FONT, 0.76, 0.72, 0.64)
+	under:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -2)
+	under:SetJustifyH("LEFT")
+	if under.SetSpacing then under:SetSpacing(1) end
+	r._sub = under
+
+	r:SetScript("OnEnter", function(self)
+		if not self._item then return end
+		self._hl:SetAlpha(0.55)
+		self._hl:Show()
+		if GameTooltip then H.showQuestTip(self, self._item) end
+	end)
+	r:SetScript("OnLeave", function(self)
+		H.lightTrackerRow(self)
+		if GameTooltip then GameTooltip:Hide() end
+	end)
+	r:SetScript("OnClick", function(self, btn)
+		local it = self._item
+		if not it or Core.tryLinkQuestToChat(it.quest.id) then return end
+		if btn == "RightButton" then
+			H.openTrackedQuest(it)
+		else
+			H.followQuest(it)
+			UI.updateDungeonTracker()
+		end
+	end)
+	f._rows[i] = r
+	return r
+end
+
+-- The quest the arrow follows stays lit
+function H.lightTrackerRow(r)
+	local on = S.follow ~= nil and r._item ~= nil and S.follow.id == r._item.quest.id
+	r._hl:SetAlpha(0.40)
+	r._hl:SetShown(on)
+end
+
+-- Beside the window, on the side that has more room
+function H.placeTrackerTip(row)
+	local f = W.dungeonTracker
+	local cx, half = num(f:GetCenter()), num(UIParent:GetWidth())
+	GameTooltip:ClearAllPoints()
+	if cx and half and cx > half / 2 then
+		GameTooltip:SetPoint("TOPRIGHT", row, "TOPLEFT", -18, 0)
+	else
+		GameTooltip:SetPoint("TOPLEFT", row, "TOPRIGHT", 22, 0)
+	end
+end
+
+function H.getTrackedItem(id)
+	for _, it in ipairs(W.dungeonTracker and W.dungeonTracker._items or {}) do
+		if it.quest.id == id then return it end
+	end
+	return nil
+end
+
+-- How far a quest of the player's is: 0 locked, 1 to be taken, 2 in the log (a little more with each objective done, a
+-- little less while it has none: just taken, the game may not have them yet), 3 to be turned in
+function H.getQuestStage(it)
+	local st = it.quest.status
+	if st ~= "active" then return st == "available" and 1 or 0 end
+	if it.complete then return 3 end
+	local objectives, done = Core.getQuestObjectives(it.quest.id) or {}, 0
+	for _, o in ipairs(objectives) do
+		if o.done then done = done + 1 end
+	end
+	return (#objectives > 0 and 2 or 1.9) + done / 100
+end
+
+-- Leads the arrow to a quest and stays with it. A locked one starts with the first quest before it that can be done now.
+function H.followQuest(it)
+	local rootId = it.stepForId or it.quest.id
+	if it.quest.status == "locked" then
+		local root = H.getTrackedItem(rootId)
+		for _, st in ipairs(root and root.quest.steps or {}) do
+			local step = st.status ~= "locked" and H.getTrackedItem(st.id)
+			if step then
+				it = step
+				break
+			end
+		end
+	end
+	S.follow = nil
+	if H.goToQuest(it) then
+		S.follow = { id = it.quest.id, root = rootId, stage = H.getQuestStage(it), target = ns.activeTarget }
+	end
+end
+
+-- Called when something changed in the quests: the arrow goes on with the quest it follows. It stops once the player
+-- takes it away or points it somewhere else.
+function H.followOn()
+	local fo = S.follow
+	if not fo then return end
+	local at = ns.activeTarget
+	-- Dead, the arrow leads to the corpse; after that it comes back to the same place
+	if at and at.isCorpse then return end
+	if at and at.mapID == fo.target.mapID and at.nx == fo.target.nx and at.ny == fo.target.ny then fo.target = at end
+	if at ~= fo.target and not (at == nil and ns.arrivedAt == fo.target) then
+		S.follow = nil
+		return
+	end
+	local it = H.getTrackedItem(fo.id)
+	if it then
+		if it.quest.status == "locked" then
+			-- None of the ones before it could be taken when it was clicked, or Questie heard late that one was turned in
+			local root = H.getTrackedItem(fo.root)
+			for _, st in ipairs(root and root.quest.steps or {}) do
+				if st.status ~= "locked" and H.getTrackedItem(st.id) then
+					H.followQuest(root)
+					return
+				end
+			end
+		end
+		local stage = H.getQuestStage(it)
+		if stage <= fo.stage then return end
+		if stage < 3 and fo.stage > 1 then
+			-- One objective done: on to the next one, unless that is at the same place. Inside the dungeon there is
+			-- nothing to lead to: looked at again outside, or once the quest is to be turned in
+			if Core.getCurrentInstanceInfo() then return end
+			local nav = Core.resolveActiveQuestNavTarget(fo.id, it.mapID)
+			local t = fo.target
+			if not nav or nav.mapID == t.mapID and math.abs(nav.nx - t.nx) < 0.01 and math.abs(nav.ny - t.ny) < 0.01 then
+				fo.stage = stage
+				return
+			end
+		end
+		it.stepForId = fo.root
+		H.followQuest(it)
+		return
+	end
+	-- It is done: the quest it was for, or the next one before that
+	local root = fo.root ~= fo.id and H.getTrackedItem(fo.root)
+	if root then
+		H.followQuest(root)
+	else
+		S.follow = nil
+	end
+end
+
+-- Opens a quest of the window on the map: in the Quest Log, or its details in the panel with its giver marked
+function H.openTrackedQuest(it)
+	local q = it.quest
+	if Core.mapLocked(true) then return end
+	if q.status == "active" then
+		Core.openQuestDetails(q.id)
+		return
+	end
+	S.questFilter, S.dungeonPick = "dungeons", H.getTrackedKey()
+	-- Opening the map can open the panel by itself, and openMenu would then close it again
+	for _ = 1, 2 do
+		if not (W.menu and W.menu:IsShown()) then UI.openMenu("quests") end
+	end
+	if not (W.menu and W.menu:IsShown()) then return end
+	setActiveTab("quests")
+	openInPanelQuestDetail(q.id, it.mapID, q.status, false, 0)
+end
+
+-- Fills the window, or hides it when this character follows no dungeon
+function UI.updateDungeonTracker()
+	local f = W.dungeonTracker
+	if not f then return end
+	local key = H.getTrackedKey()
+	local dungeon
+	for _, d in ipairs(key and Core.getDungeonList() or {}) do
+		if d.key == key then dungeon = d end
+	end
+	if not dungeon then
+		f:Hide()
+		-- Questie needs a while after the login: looked for again until it is there
+		if key and #Core.getDungeonList() == 0 and (S.trackerTries or 0) < 60 and not S.trackerWaiting
+			and C_Timer and C_Timer.After then
+			S.trackerTries, S.trackerWaiting = (S.trackerTries or 0) + 1, true
+			C_Timer.After(2, function()
+				S.trackerWaiting = false
+				UI.updateDungeonTracker()
+			end)
+		end
+		return
+	end
+	S.trackerTries = 0
+
+	local K = H.TRACKER
+	local sum = Core.getDungeonQuests(dungeon)
+	local quests, items = {}, {}
+	for _, q in ipairs(sum and sum.quests or {}) do
+		if not H.isHiddenLow(q) then quests[#quests + 1] = q end
+	end
+	H.addDungeonQuestRows(items, quests, dungeon, true)
+	for _, it in ipairs(items) do it.tracked = true end
+	f._items = items
+	H.followOn()
+
+	setTextureOrAtlas(f._icon, dungeon.isRaid and "Raid" or "Dungeon",
+		dungeon.isRaid and "Interface\\Minimap\\Raid_Icon" or "Interface\\Minimap\\Dungeon_Icon")
+	f._title:SetText(T(dungeon.name))
+	local done = sum and sum.completed or 0
+	f._count:SetText(done .. "/" .. (done + #(sum and sum.quests or {})))
+
+	local mini = ns.db.dungeonTrackerMinimized == true
+	if f._mini._minimized ~= mini then H.paintMiniButton(f._mini, mini) end
+	for _, rv in ipairs(f._rivets or {}) do rv:SetShown(not mini) end
+	f._scroll:SetShown(not mini)
+	if mini then
+		if f._bar then f._bar:Hide() end
+		f:SetSize(K.w, K.head + 2)
+		f:Show()
+		return
+	end
+
+	local rowW, y = K.w - K.pad - K.gutter, 0
+	for i, it in ipairs(items) do
+		local r = H.getTrackerRow(f, i)
+		r._item = it
+		local x = it.indent or 0
+		local st = it.quest.status
+		r._icon:ClearAllPoints()
+		r._icon:SetPoint("TOPLEFT", r, "TOPLEFT", 4 + x, -3)
+		-- The game's own marks: a yellow ? to turn in, a grey one while it is under way, ! to be taken, a dim one later
+		r._icon:SetTexture(st ~= "active" and "Interface\\GossipFrame\\AvailableQuestIcon"
+			or it.complete and "Interface\\GossipFrame\\ActiveQuestIcon" or "Interface\\GossipFrame\\IncompleteQuestIcon")
+		if r._icon.SetDesaturated then r._icon:SetDesaturated(st == "locked") end
+		if st == "locked" then
+			r._icon:SetVertexColor(0.65, 0.62, 0.58, 0.58)
+			r._name:SetTextColor(0.62, 0.58, 0.52)
+		else
+			r._icon:SetVertexColor(1, 1, 1, 1)
+			r._name:SetTextColor(it.diffR, it.diffG, it.diffB)
+		end
+		-- Only what its icon does not say: the level or the reputation a locked one needs
+		local need = (st == "locked" and (it.quest.needLevel or it.quest.needReputation)) and T(it.right) or ""
+		r._right:SetText(need)
+		local needW = need ~= "" and math.ceil(H.textWidth(r._right)) + 1 or 1
+		r._right:SetWidth(needW)
+		r._name:SetWidth(rowW - 31 - x - needW)
+		r._name:SetText(it.display)
+		local text = it.lines or ""
+		r._sub:SetWidth(rowW - 27 - x)
+		r._sub:SetText(text)
+		r._sub:SetShown(text ~= "")
+		local h = 8 + math.max(12, r._name.GetStringHeight and num(r._name:GetStringHeight()) or 12)
+		if text ~= "" then
+			local _, breaks = text:gsub("\n", "")
+			h = h + (r._sub.GetStringHeight and num(r._sub:GetStringHeight()) or (breaks + 1) * 12) + 3
+		end
+		r:ClearAllPoints()
+		r:SetPoint("TOPLEFT", f._child, "TOPLEFT", 0, -y)
+		r:SetSize(rowW, h)
+		H.lightTrackerRow(r)
+		r:Show()
+		y = y + h
+	end
+	for i = #items + 1, #f._rows do
+		f._rows[i]._item = nil
+		f._rows[i]:Hide()
+	end
+	f._empty:SetShown(#items == 0)
+	if #items == 0 then
+		f._empty:SetText(T(#(sum and sum.quests or {}) > 0
+			and L("Kalan zindan görevlerinin tümü düşük seviyeli (gizli).", "All remaining dungeon quests are low-level (hidden).")
+			or L("Bu zindanın bütün görevleri tamam!", "Every quest of this dungeon is done!")))
+		y = K.empty
+	end
+
+	local view = math.min(y, K.list)
+	f._child:SetHeight(y)
+	f._scroll:SetHeight(view)
+	f:SetSize(K.w, K.head + view + 10)
+	if f._scroll:GetVerticalScroll() > y - view then f._scroll:SetVerticalScroll(math.max(0, y - view)) end
+	f._syncBar()
+	f:Show()
 end
 
 function UI.resetHudPosition(useSaved)
@@ -9299,6 +9777,7 @@ end
 
 function UI.updateTimersOnly()
 	H.updateQuestTimerFrame()
+	UI.updateDungeonTracker()
 end
 
 function UI.refreshAll()
@@ -9326,6 +9805,7 @@ function UI.refreshAll()
 	if W.hud then H.applyHudArrowStyle(W.hud) end
 	updateTrackerHUDVisibility()
 	H.updateQuestTimerFrame()
+	UI.updateDungeonTracker()
 end
 
 function UI.scheduleRefresh()
@@ -9595,6 +10075,7 @@ function UI.init()
 	H.hookTaxiTooltip()
 	buildTrackerHUD()
 	buildQuestTimerFrame()
+	H.buildDungeonTracker()
 	buildMinimapButton()
 	H.buildMinimapPins()
 	buildFadeWatcher()

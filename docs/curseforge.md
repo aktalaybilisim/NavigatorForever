@@ -89,6 +89,12 @@ own.
 The map marks who gives them. Click a quest, and the map goes to its giver. Press **Start Navigation**, and the 3D arrow
 and the dots on your map lead you there.
 
+![Your dungeon's quests, beside you](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/26_tracker.jpg)
+
+**Keep them beside you while you play.** Click **Track in its own window**, and the dungeon's quests stay on your screen
+with the map closed. Click one, and the arrow stays with it: to its giver, to what it asks for, to where you turn it in,
+then to the next quest you must do first.
+
 ## Beside your World Map
 
 ![Open your map. It is already there](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/03_map.jpg)
@@ -309,6 +315,10 @@ sırasıyla önce yapmanız gerekenler ve zaten aldıklarınız önünüze gelir
 
 Harita, görevleri kimin verdiğini işaretler. Bir göreve tıklayın, harita görevi verene gitsin. **Navigasyon Başlat**'a
 basın, 3D ok ve haritanızdaki noktalar sizi oraya götürsün.
+
+**Oynarken de yanınızda dursunlar.** **Ayrı pencerede takip et**'e tıklayın; zindanın görevleri harita kapalıyken de
+ekranınızda kalır. Birine tıklayın, ok onunla kalsın: önce görevi verene, sonra istediği yere, sonra teslime, oradan da
+önce yapmanız gereken sıradaki göreve.
 
 ### Dünya Haritanızın yanında
 

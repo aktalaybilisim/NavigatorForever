@@ -2,7 +2,7 @@
 
 # Navigator Forever
 
-Version 0.6.3 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
+Version 0.6.4 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [Türkçe README & Kullanım Rehberi](README.tr.md)
 
 Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that name, so from 0.3.0 the folder is `NavigatorForever` and the command is `/nf`.
 
@@ -32,6 +32,7 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 - **The current zone's quests you haven't done yet, the ones in your Quest Log, and quest chains** (where each chain starts, and locked quests with the quest they require), each row with level, XP, money and reputation rewards. Only your faction's quests and the ones both factions share are listed. The filters show what is left at a glance: `All`, `Avail (21)`, `Active (1)`, `Chain (16)`. An active quest whose objectives are done says `Complete`; a timed quest shows its time left instead (`Time Left: 34:30`, see Quest timers below), and an elite quest shows `+` in its level (`[46+]`). Hovering a quest you are on lists its objectives with progress (`0/4 Thick Leather (4 left)`); one you have not picked up shows its objective summary. The map opens on `Active`, your quests in that zone; where you have none it opens on `Avail`, and a filter you pick stays until you close the map. The quests of a dungeon whose entrance is in the zone are listed too, after the zone's own quests under a header with the dungeon's name, each with a `D` after the level (`[41] D Key Ingredients` under `Krol'dok Stronghold` in Riverglades) — and while you are **inside a dungeon or raid**, opening the map automatically displays that instance's quests, level range, progress, and entrance zone right in the panel (including active Quest Log entries and cross-zone dungeon objectives) instead of an empty `Azeroth` world view.
 - **`Dungeons`: pick a dungeon and see what to do for it.** The last filter lists the dungeons and raids that have quests for your character, by level, with how many are left: those of the continent on the map (or of the zone's continent), and all of them on the world map. A search goes through all of them. Click one to open it: the quests in your Quest Log first with what is left to do, then the ones you can take, then the ones that need something first. Under those stand their pre-quests, numbered in the order you do them, wherever in the world they are (`4 pre-quests left`). Only your own side, race and class. Inside a dungeon its list opens by itself.
 - **Who gives them, on the map:** while a dungeon is open there, a yellow `!` with a small dungeon door marks everyone who gives you one of its quests or pre-quests now, on zone and continent maps; a giver inside the dungeon is marked at its entrance. Left-click sets the 3D arrow (on a continent map it opens the zone), Right-click always sets the arrow. Left-click on a row opens the quest's details and moves the map to its giver, marked with a bigger, pulsing `!` (`Start Navigation` sets the arrow); Right-click on a row sets the arrow at once. On a quest you cannot take yet both lead to the first one before it. The other lists mark the giver of the quest whose details are open too.
+- **A window of its own for the dungeon you follow:** `Track in its own window`, under an open dungeon, keeps all its remaining quests beside the game, map open or closed: the objectives left, who gives the others, and the pre-quests in their order. Left-click a quest, and the 3D arrow stays with it: giver, objectives, turn-in, then the next pre-quest, until you clear it or point it elsewhere. Right-click opens the quest on the map (or in the Quest Log), `Shift+Left-click` while typing in chat links it. Drag it anywhere, fold it down to its title; the place and the dungeon are kept, the dungeon per character.
 - **Collapsible Crafting, Profession & Class categories on every map:** Crafting (`Craftsman's Writ`), Camping, Fishing, Cooking, First Aid, primary profession and your own Class quests appear in Blizzard Quest Log-style collapsible bars (`+` / `-`) on every zone and continent map. Categories with work on the map you are viewing open expanded and highlight `Here`; active quests in other zones stay collapsed (`+`) until expanded, list their target zone right on the row, and right-clicking jumps the World Map straight to that zone and sets the 3D arrow.
 - **A header for each dungeon and raid on the continent maps:** on Kalimdor, Eastern Kingdoms and Azeroth, every dungeon or raid you have quests for in your Quest Log has its own collapsible bar (`Maraudon (2)`), the ones with a quest ready to turn in first; the zone rows count only the quests outside dungeons. Hover it for its level range, entrance and quests, Left-click to open or close it, Right-click for the map of the zone with the entrance.
 - **Active quests from other zones:** a quest filed under another zone in your Quest Log is listed on the map where its live objective or turn-in is too (`Testing the Vessel` from Feralas while you look at The Hinterlands), with the zone it is filed under on its row and in its tooltip. It counts as active work on the continent maps and leaves the list once its work is elsewhere; the zone's own quest total stays its own.
@@ -59,6 +60,8 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 <p align="center"><img src="media/gallery/24_dungeons.jpg" width="860" alt="The Dungeons list: Kalimdor's dungeons, and Blackmaw Hold open with its quests and the ones before them"></p>
 
 <p align="center"><img src="media/gallery/25_givers.jpg" width="860" alt="A quest's giver marked in Azshara, with the way there on the map and the 3D arrow"></p>
+
+<p align="center"><img src="media/gallery/26_tracker.jpg" width="860" alt="The dungeon's own window beside the game: the quests of Blackmaw Hold, the ones before them, and the arrow of the one clicked"></p>
 
 <p align="center"><img src="media/shot_quest_detail.png" width="49%" alt="In-panel quest detail with summary, rewards and chain"> <img src="media/shot_chains.png" width="49%" alt="Chain filter: locked quests and what they require"></p>
 
@@ -192,13 +195,13 @@ Everything above can be switched on or off in the **Settings** tab (gear button 
 | `/nf lang tr\|en` | `/nf dil` | Switch between Turkish and English |
 | `/nf letters` | `/nf harf` | Toggle real Turkish letters (`ş ğ ı`) vs font-safe ASCII fallback (`s g i`) |
 | `/nf timer` | `/nf sure` | Timer test: made-up quest timers (1:30 and 45:00) on the first two quests of your Quest Log, to see the countdown and the timer window without a timed quest; run it again to stop |
-| `/nf reset` | `/nf sifirla` | Reset map scale, Zone Info Plaque size, and HUD position |
+| `/nf reset` | `/nf sifirla` | Reset map scale, Zone Info Plaque size, and the positions of the HUD, the Quest Timers and the dungeon window |
 
 ---
 
 ## Installation
 
-1. Download the latest `NavigatorForever-0.6.3.zip` release (or install via CurseForge).
+1. Download the latest `NavigatorForever-0.6.4.zip` release (or install via CurseForge).
 2. Extract the `NavigatorForever` folder into your client's `Interface\AddOns\` directory:
    - WoW Forever: `...\World of Warcraft\_forever_\Interface\AddOns\NavigatorForever`
    - WoW Classic Era: `...\World of Warcraft\_classic_era_\Interface\AddOns\NavigatorForever`
@@ -221,7 +224,7 @@ npm install   # first time only
 npm test
 npm run globals
 
-# Package CurseForge / GitHub release zip (.release/NavigatorForever-0.6.3.zip)
+# Package CurseForge / GitHub release zip (.release/NavigatorForever-0.6.4.zip)
 powershell -NoProfile -File tools\package.ps1
 ```
 
