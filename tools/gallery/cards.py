@@ -10,8 +10,8 @@ Two crops are retouched and have no crop() line here, so they must be kept:
 - src/hyjal.png: 120726_111222 (350,165,1496,698) with the tooltip's last line as the addon writes it since 0.3.
 
 src/route_ship.png, route_island.png, route_dalaran.png, route_auberdine.png and steps_boat.png were cut straight from
-the running game (no screenshot of them was kept), so they must be kept too.
-The same goes for src/entrances_map.png, entrances_gate.png and entrances_bar.png (Orgrimmar with the zone entrances).
+the running game (no screenshot of them was kept), so they must be kept too. So was src/entrances_bar.png (the info bar of
+Orgrimmar before 0.6.2), which no card uses.
 """
 import math
 import os
@@ -47,6 +47,11 @@ crop("121826_165547", (909, 85, 1686, 604), "road_map")  # the same way as on th
 crop("121926_215356", (528, 276, 1304, 792), "road_city")  # Thunder Bluff: over the bridge to The Elder Rise
 crop("121926_215322", (26, 162, 674, 806), "flight_map")  # the game's flight map with our line under the price
 crop("121926_215322", (359, 562, 606, 643), "flight_tip")
+crop("122026_021219", (424, 78, 1216, 688), "entrances_map")  # Orgrimmar with the arrow at its gate, the passes hidden
+crop("122026_021219", (751, 581, 901, 681), "entrances_gate")
+crop("122026_015638", (684, 178, 1004, 676), "passes_map")  # Kalimdor with its 29 passes and tunnels
+crop("122026_015638", (627, 690, 1021, 717), "passes_bar")
+crop("122026_021239", (524, 300, 894, 478), "passes_tip")
 crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 206, 1148, 420), "set_explore")
 crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 424, 1148, 604), "set_map")
 
@@ -268,6 +273,13 @@ C["21_entrances"] = page("bg_forest", LEFT, '''<div class=in><div style="width:7
 <p class=s>A green arrow marks each road, gate, bridge and lift into the next zone. Point at it to see where it goes, and the levels there.</p>
 <p class=s>Click it, and the 3D arrow takes you there. Right-click opens the next map.</p></div></div>
 <img class="shot abs" src=entrances_gate.png style="left:96px;top:676px;width:470px">
-<img class=abs src=entrances_map.png style="left:900px;top:150px;width:960px;%s">''' % BARE)
+<img class="shot abs" src=entrances_map.png style="left:900px;top:166px;width:948px">''')
+
+C["22_passes"] = page("bg_coast", LEFT, '''<div class=in><div style="width:800px"><h1>The ways your map does not draw</h1>
+<p class=s>58 passes and tunnels, 48 on Classic Era. Point at one to see what it links, click it and the 3D arrow takes you there.</p>
+<p class=s>They stay hidden until you click the small cave on the bar under the map.</p></div></div>
+<img class="shot abs" src=passes_tip.png style="left:96px;top:664px;width:640px">
+<img class="shot abs" src=passes_map.png style="left:1200px;top:50px;width:570px">
+<img class="shot abs" src=passes_bar.png style="left:1115px;top:968px;width:740px">''')
 
 render(C)

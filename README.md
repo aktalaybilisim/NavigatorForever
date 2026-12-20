@@ -111,7 +111,9 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 
 <p align="center"><img src="media/gallery/20_flights.jpg" width="860" alt="The flight map with the estimated flight time under the price"></p>
 
-<p align="center"><img src="media/gallery/21_entrances.jpg" width="860" alt="Orgrimmar with a green arrow at its main gate and the info bar under the map"></p>
+<p align="center"><img src="media/gallery/21_entrances.jpg" width="860" alt="Orgrimmar with a green arrow at its main gate"></p>
+
+<p align="center"><img src="media/gallery/22_passes.jpg" width="860" alt="Kalimdor with its passes and tunnels, and the cave on the info bar that shows and hides them"></p>
 
 <p align="center"><img src="media/shot_corpse_3d.png" alt="Live in-game true-3D navigation arrow pointing to your corpse with distance and ETA"> <img src="media/arrows_3d_showcase.png" width="440" alt="All 8 true-3D perspective navigation arrow styles across 5 angles"></p>
 

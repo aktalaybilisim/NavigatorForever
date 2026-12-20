@@ -49,10 +49,13 @@ you go out. So you can follow the road without opening your map.
 
 - **In the six capitals it knows the streets.** The way goes over the bridges, up the ramps and through the tunnels of
   Orgrimmar, Thunder Bluff, Undercity, Stormwind, Ironforge and Darnassus. From outside, it leads in through the gate.
-- **It knows passes and tunnels your map does not draw:** there are 58 pins, 48 on Classic Era, from the sewers of
-  Undercity to the path into Twilight Grove. Each says what it links, on the zone's map and on the continent's.
-  They stay hidden until you click the small cave on the bar under the map.
 - **Right-click your minimap,** and the arrow points at that spot. On a Questie icon, it points at that quest.
+
+![The ways your map does not draw](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/22_passes.jpg)
+
+**It knows passes and tunnels your map does not draw:** there are 58 pins, 48 on Classic Era, from the sewers of
+Undercity to the path into Twilight Grove. Each says what it links, on the zone's map and on the continent's.
+They stay hidden until you click the small cave on the bar under the map.
 
 ## Every quest you have not done here
 

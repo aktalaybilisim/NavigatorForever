@@ -109,7 +109,9 @@ Sürüm 0.6.2 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 
 <p align="center"><img src="media/gallery/20_flights.jpg" width="860" alt="Uçuş haritasında ücretin altında tahmini uçuş süresi"></p>
 
-<p align="center"><img src="media/gallery/21_entrances.jpg" width="860" alt="Orgrimmar: ana kapıda yeşil ok, haritanın altında bilgi çubuğu"></p>
+<p align="center"><img src="media/gallery/21_entrances.jpg" width="860" alt="Orgrimmar: ana kapıda yeşil ok"></p>
+
+<p align="center"><img src="media/gallery/22_passes.jpg" width="860" alt="Kalimdor'un geçitleri ve tünelleri, altında onları gösterip gizleyen mağara düğmesi"></p>
 
 <p align="center"><img src="media/shot_corpse_3d.png" alt="Oyun içi gerçek 3D navigasyon oku ile ceset takibi, mesafe ve ETA"> <img src="media/arrows_3d_showcase.png" width="440" alt="8 farklı gerçek 3D perspektifli navigasyon oku stili"></p>
 
