@@ -71,6 +71,9 @@ Click one, and the 3D arrow leads you to its mouth. Your minimap marks it too.
   difficulty. A box hides the ones too low for you.
 - **Dungeon quests too,** under the name of each dungeon in the zone. Inside a dungeon, the panel shows that dungeon's
   quests.
+- **Pick a dungeon, and see what to do for it.** The **Dungeons** list has the dungeons and raids of the continent you
+  look at, and all of them on the world map. Open one, and you see its quests, the ones you must do first, in their order,
+  and the ones you already have. The map marks who gives them. Each side sees only its own.
 - **Class, profession, camping and crafting quests** have their own lists, which open and close, on every zone and
   continent map.
 
@@ -285,6 +288,9 @@ Forever'da ve Classic Era'da iki kıta, bir de Zephras Isle.
   fazla düşük olanları gizler.
 - **Zindan görevleri de burada,** bölgedeki her zindanın adı altında. Zindanın içindeyken panel o zindanın görevlerini
   gösterir.
+- **Zindanı seçin, onun için ne yapacağınızı görün.** **Zindan** listesinde baktığınız kıtanın zindan ve baskınları,
+  dünya haritasında ise hepsi var. Birini açın: görevleri, sırasıyla önce yapmanız gerekenler ve zaten aldıklarınız
+  önünüze gelir. Harita, görevleri kimin verdiğini işaretler. Her taraf yalnız kendininkini görür.
 - **Sınıf, meslek, kampçılık ve zanaat görevleri** her bölge ve kıta haritasında, açılıp kapanan kendi listelerindedir.
 
 Okumak için göreve tıklayın. Sağ tıklayın, ok orayı göstersin.

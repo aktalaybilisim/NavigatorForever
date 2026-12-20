@@ -50,7 +50,10 @@ local S = {
 	lastMapID = nil,
 	fadeApplied = false,
 	activeTab = nil,         -- "quests" | "explore" | "professions" | "settings"
-	questFilter = nil,       -- nil = automatic (active, else available) | "all" | "available" | "active" | "locked"
+	questFilter = nil,       -- nil = automatic (active, else available) | "all" | "available" | "active" | "locked" | "dungeons"
+	dungeonPick = nil,       -- the dungeon opened in the Dungeons list (its key); false = closed by the player
+	dungeonSteps = {},       -- [quest id] = true: its long row of pre-quests is shown whole
+	dungeonScroll = false,   -- one-shot: bring the opened dungeon (or the first of the player's level) into view
 	profFilter = "mine",     -- "mine" | "tier150" | "tier225" | "all"
 	searchQuery = "",
 	hoverZoneID = nil,
@@ -68,6 +71,7 @@ local Pools = {
 	professions = {},
 	hiddenPasses = {},
 	zoneEntrances = {},
+	questGivers = {},
 	miniPins = {},
 	miniDots = {},
 	listRows = {},
@@ -1100,23 +1104,16 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Discovery Pins (WoW-native antique bronze spyglass & lantern medallion, matched 20x20 POI size)
 
-local function acquireDiscoveryPin(idx)
-	local pin = Pools.discovery[idx]
-	if pin then return pin end
-
-	pin = CreateFrame("Button", nil, W.overlay)
-	pin:SetSize(20, 20)
-	pin:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-
+-- The slow pulse behind the one pin the player is after (pin._pulse, pin._pulseAnim)
+function H.addPulse(pin, size)
 	local pulse = pin:CreateTexture(nil, "BACKGROUND")
 	pulse:SetPoint("CENTER")
-	pulse:SetSize(28, 28)
+	pulse:SetSize(size, size)
 	pulse:SetTexture("Interface\\Minimap\\Ping\\ping2")
 	pulse:SetBlendMode("ADD")
 	pulse:Hide()
 	pin._pulse = pulse
 
-	-- Smooth pulse animation for the single active routed target pin
 	if pulse.CreateAnimationGroup then
 		local ag = pulse:CreateAnimationGroup()
 		if ag and ag.SetLooping and ag.CreateAnimation then
@@ -1136,6 +1133,17 @@ local function acquireDiscoveryPin(idx)
 			pin._pulseAnim = ag
 		end
 	end
+end
+
+local function acquireDiscoveryPin(idx)
+	local pin = Pools.discovery[idx]
+	if pin then return pin end
+
+	pin = CreateFrame("Button", nil, W.overlay)
+	pin:SetSize(20, 20)
+	pin:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+	H.addPulse(pin, 28)
 
 	local icon = pin:CreateTexture(nil, "ARTWORK")
 	icon:SetPoint("CENTER")
@@ -1441,6 +1449,132 @@ function H.acquireZoneEntrancePin(idx)
 	return pin
 end
 
+-- A giver of the picked dungeon's quests (the Dungeons list): the game's own "!", with the dungeon's door at its corner
+-- so it is told from the "!" Questie may have at the same place. The giver of the quest whose details are open is bigger
+-- and pulses, in every list.
+function H.acquireQuestGiverPin(idx)
+	local pin = Pools.questGivers[idx]
+	if pin then return pin end
+
+	pin = CreateFrame("Button", nil, W.overlay)
+	pin:SetSize(20, 20)
+	pin:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+	H.addPulse(pin, 40)
+	pin._pulse:SetVertexColor(1.0, 0.82, 0.20, 1)
+
+	local icon = pin:CreateTexture(nil, "ARTWORK")
+	icon:SetAllPoints()
+	icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+
+	local hl = pin:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetAllPoints()
+	hl:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+	hl:SetBlendMode("ADD")
+
+	local badge = pin:CreateTexture(nil, "OVERLAY")
+	badge:SetSize(13, 13)
+	badge:SetPoint("BOTTOMRIGHT", pin, "BOTTOMRIGHT", 5, -4)
+	pin._badge = badge
+
+	pin:SetScript("OnEnter", function(self) H.populateQuestGiverTooltip(self) end)
+	pin:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	pin:SetScript("OnClick", function(self, btn)
+		local spot = self._spot
+		if not spot then return end
+		local first = spot.picked or spot.quests[1].quest
+		if spot.loc.mapID ~= self._mapID and btn ~= "RightButton" then
+			H.showMapAtQuest(spot.loc.mapID, first.id)
+			return
+		end
+		local at = ns.activeTarget
+		if at and at.mapID == spot.loc.mapID and not at.isCorpse
+			and math.abs((at.nx or -9) - spot.loc.nx) < 0.005 and math.abs((at.ny or -9) - spot.loc.ny) < 0.005 then
+			Core.clearWaypoint()
+		else
+			Core.setWaypoint(spot.loc.mapID, spot.loc.nx, spot.loc.ny,
+				spot.loc.giverName and (first.name .. " (" .. spot.loc.giverName .. ")") or first.name, nil)
+		end
+	end)
+
+	Pools.questGivers[idx] = pin
+	return pin
+end
+
+-- Who gives the quest whose details are open (for a locked one, the first quest before it): place, quest, the quest it is
+-- for. nil when that one is in the Quest Log already, or has no place.
+function H.getDetailGiver()
+	local m = W.menu
+	local d = S.detailQuest and m and m:IsShown() and m._detailHolder
+	if not d or not d:IsShown() or not d._navQuest then return nil end
+	return d._navLoc, d._navQuest, d._navFor
+end
+
+-- The mark on the map follows the details
+function H.syncGiverMark()
+	local loc = H.getDetailGiver()
+	local key = loc and (loc.mapID .. ":" .. loc.nx .. ":" .. loc.ny) or false
+	if key == (S.giverMark or false) then return end
+	S.giverMark = key
+	H.schedulePinsRefresh()
+end
+
+-- The givers on the map shown; a continent and the world map have them at their place in the world
+function H.placeQuestGiverPins(mapID, cw, ch, pScale, baseLvl)
+	local dungeon = S.questFilter == "dungeons" and H.getPickedDungeon() or nil
+	local spots = dungeon and H.getDungeonGivers(dungeon) or {}
+	local pickLoc, pickQuest, pickFor = H.getDetailGiver()
+	if pickLoc then
+		local at
+		for _, spot in ipairs(spots) do
+			if spot.loc.mapID == pickLoc.mapID and math.abs(spot.loc.nx - pickLoc.nx) < 0.005
+				and math.abs(spot.loc.ny - pickLoc.ny) < 0.005 then at = spot end
+		end
+		if not at then
+			at = { loc = pickLoc, quests = { { quest = pickQuest, forName = pickFor } } }
+			spots[#spots + 1] = at
+		end
+		at.picked = pickQuest
+	end
+	local Travel = ns.Travel
+	local wide = ns.CONTINENT_MAPS[mapID] and Travel ~= nil
+	local mapCont = wide and mapID ~= 947 and Core.getWorldPos(mapID, 0, 0) or nil
+	local n = 0
+	for _, spot in ipairs(spots) do
+		local loc = spot.loc
+		local x, y
+		if loc.mapID == mapID then
+			x, y = loc.nx, loc.ny
+		elseif wide then
+			local c, wx, wy = Core.getWorldPos(loc.mapID, loc.nx, loc.ny)
+			if c and (c == mapCont or mapID == 947) then x, y = Travel.mapPos({ c = c, x = wx, y = wy }, mapID) end
+		end
+		if x and x >= 0 and x <= 1 and y >= 0 and y <= 1 then
+			n = n + 1
+			local pin = H.acquireQuestGiverPin(n)
+			pin._spot, pin._dungeon, pin._mapID = spot, dungeon, mapID
+			if dungeon then
+				setTextureOrAtlas(pin._badge, dungeon.isRaid and "Raid" or "Dungeon",
+					dungeon.isRaid and "Interface\\Minimap\\Raid_Icon" or "Interface\\Minimap\\Dungeon_Icon")
+			end
+			pin._badge:SetShown(dungeon ~= nil)
+			local picked = spot.picked ~= nil
+			pin:SetSize(picked and 27 or 20, picked and 27 or 20)
+			pin._pulse:SetShown(picked)
+			if pin._pulseAnim and pin._pulseAnim.Play then
+				if picked then pin._pulseAnim:Play() else pin._pulseAnim:Stop() end
+			end
+			pin:SetScale(pScale)
+			pin:SetFrameLevel(baseLvl + (picked and 13 or 9))
+			pin:ClearAllPoints()
+			-- Someone inside the dungeon is marked at its door, beside the door's own icon
+			local off = loc.inside and 13 or 0
+			pin:SetPoint("CENTER", W.overlay, "TOPLEFT", (x * cw) / pScale + off, -(y * ch) / pScale + off)
+			pin:Show()
+		end
+	end
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- Refresh map canvas pins
 
@@ -1741,6 +1875,7 @@ local function refreshCanvasPins()
 	hidePool(Pools.professions)
 	hidePool(Pools.hiddenPasses)
 	hidePool(Pools.zoneEntrances)
+	hidePool(Pools.questGivers)
 	hideHoverRegion()
 	hideActiveRegion()
 
@@ -1952,6 +2087,9 @@ local function refreshCanvasPins()
 			end
 		end
 	end
+
+	-- 4d. Who gives the quests of the dungeon picked in the Dungeons list, and the quest whose details are open
+	H.placeQuestGiverPins(mapID, cw, ch, pScale, baseLvl)
 
 	-- 5. The travel advice's route
 	pcall(H.drawRoute, mapID, cw, ch)
@@ -2525,6 +2663,46 @@ local function styleNativeTextTab(btn, active, rgb)
 	end
 end
 
+-- The room a text needs on one line; 0 when the game does not tell
+function H.textWidth(fs)
+	local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+	return (type(w) == "number" and not ns.isSecret(w)) and w or 0
+end
+
+function H.setTextSize(fs, size)
+	if fs._size == size then return end
+	fs._size = size
+	fs:SetFont(H.getUiFont(), size, "")
+	for i = #Pools.texts, 1, -1 do
+		if Pools.texts[i].fs == fs then
+			Pools.texts[i].size = size
+			break
+		end
+	end
+end
+
+-- Shares a row of text tabs out by what each one says, so a long count gets the room a short word leaves. Should even
+-- that be too tight, the letters get a point smaller.
+function H.fitTextTabs(host, tabs)
+	local room = num(host:GetWidth()) or 0
+	if room < 200 or room > 400 then room = 301 end
+	room = room - 2 * (#tabs - 1)
+	local widths, pad
+	for size = 10, 9, -1 do
+		local sum = 0
+		widths = {}
+		for i, b in ipairs(tabs) do
+			H.setTextSize(b._label, size)
+			widths[i] = H.textWidth(b._label)
+			if widths[i] <= 0 then return end
+			sum = sum + widths[i]
+		end
+		pad = (room - sum) / #tabs
+		if pad >= 5 then break end
+	end
+	for i, b in ipairs(tabs) do b:SetWidth(widths[i] + pad) end
+end
+
 -- Attach Blizzard's real MinimalScrollBar to a ScrollFrame (graceful wheel-only fallback on Classic Era)
 local function attachNativeScrollBar(scroll, host)
 	local bar = nil
@@ -2624,19 +2802,36 @@ local function formatQuestSubtitle(q)
 	return " - " .. table.concat(parts, "  |cff776b5e|||r  ")
 end
 
+-- A pre-quest in the Dungeons list stands a little to the right, under the quest it leads to
+function H.indentRow(row, it)
+	if it.kind == "categoryHeader" then return end
+	local x = it.indent or 0
+	row._icon:ClearAllPoints()
+	row._icon:SetPoint("TOPLEFT", 4 + x, -5)
+	if row._focusBtn then
+		row._focusBtn:ClearAllPoints()
+		row._focusBtn:SetPoint("TOPLEFT", 2 + x, -3)
+	end
+end
+
 -- Style/reset Blizzard Quest Log style collapsible header bar chrome on a pooled list row
 function H.applyCategoryChrome(row, show, hasHere, expanded, hovered)
 	if not row then return end
 	if row._focusBtn then row._focusBtn:Hide() end
 	if row._focusEdge then row._focusEdge:Hide() end
 	if row._icon then row._icon:Show() end
+	if row._catTick then row._catTick:Hide() end
 	if not show then
 		if row._catBg then row._catBg:Hide() end
 		if row._catEdges then
 			for i = 1, #row._catEdges do row._catEdges[i]:Hide() end
 		end
 		if row._catToggle then row._catToggle:Hide() end
-		if row._right then row._right:Show() end
+		if row._right then
+			row._right:ClearAllPoints()
+			row._right:SetPoint("TOPRIGHT", -4, -6)
+			row._right:Show()
+		end
 		if row._icon then
 			row._icon:ClearAllPoints()
 			row._icon:SetSize(15, 15)
@@ -2708,6 +2903,26 @@ function H.applyCategoryChrome(row, show, hasHere, expanded, hovered)
 		row._catToggle:SetText(expanded and "-" or "+")
 		row._catToggle:SetTextColor(tgR, tgG, tgB)
 		row._catToggle:Show()
+		local it = row._item
+		if it and it.pickKey then
+			-- A dungeon of the Dungeons list: name, quests left, toggle; a tick in the toggle's place when none is left
+			row._catToggle:SetShown(not it.allDone)
+			if it.allDone then
+				if not row._catTick then
+					row._catTick = row:CreateTexture(nil, "ARTWORK")
+					row._catTick:SetSize(14, 14)
+					row._catTick:SetPoint("CENTER", row._catToggle, "CENTER", 0, 0)
+					row._catTick:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+				end
+				row._catTick:Show()
+			end
+			row._right:ClearAllPoints()
+			row._right:SetPoint("RIGHT", row._catToggle, "LEFT", 1, 0)
+			row._right:SetWidth(it.right ~= "" and math.ceil(H.textWidth(row._right)) + 1 or 1)
+			row._right:SetTextColor(nmR, nmG, nmB)
+			row._right:Show()
+			row._name:SetPoint("RIGHT", row._right, "LEFT", -4, 0)
+		end
 	end
 end
 
@@ -2932,6 +3147,17 @@ local function acquireListRow(idx, parent)
 							0.90, 0.85, 0.72
 						)
 					end
+					if it.counts then
+						GameTooltip:AddLine(" ")
+						for _, part in ipairs({
+							{ it.counts.active, L("Devam eden: %d", "In your Quest Log: %d"), 0.46, 0.85, 1.0 },
+							{ it.counts.available, L("Alınabilir: %d", "Available: %d"), 0.54, 0.84, 0.54 },
+							{ it.counts.locked, L("Önce başka görev veya seviye isteyen: %d", "Needs another quest or a level first: %d"), 0.80, 0.73, 0.60 },
+							{ it.counts.completed, L("Tamamlanan: %d", "Completed: %d"), 0.62, 0.62, 0.62 },
+						}) do
+							if part[1] > 0 then GameTooltip:AddLine(T(string.format(part[2], part[1])), part[3], part[4], part[5]) end
+						end
+					end
 					if it.quests and #it.quests > 0 then
 						GameTooltip:AddLine(" ")
 						local actHdr = (it.completeCount and it.completeCount > 0)
@@ -2961,10 +3187,11 @@ local function acquireListRow(idx, parent)
 						end
 					end
 					GameTooltip:AddLine(" ")
-					GameTooltip:AddLine(
-						T(it.expanded and L("<Sol tık: Daralt>", "<Left-click: Collapse>") or L("<Sol tık: Genişlet>", "<Left-click: Expand>")),
-						0.10, 1.00, 0.10
-					)
+					local openHint = it.expanded and L("<Sol tık: Daralt>", "<Left-click: Collapse>") or L("<Sol tık: Genişlet>", "<Left-click: Expand>")
+					if it.pickKey and not it.picked then
+						openHint = L("<Sol tık: Görevlerini ve görevi verenleri göster>", "<Left-click: Show its quests and who gives them>")
+					end
+					if not it.allDone then GameTooltip:AddLine(T(openHint), 0.10, 1.00, 0.10) end
 					if it.entranceMapID and it.entranceZoneName and it.entranceZoneName ~= "" then
 						GameTooltip:AddLine(
 							T(string.format(L("<Sağ tık: %s haritasını aç>", "<Right-click: Open %s map>"), it.entranceZoneName)),
@@ -3001,7 +3228,7 @@ local function acquireListRow(idx, parent)
 			local inLog = (it.kind == "focusedQuest") or q.status == "active" or Core.isQuestInLog(q.id)
 			local isFocusedRow = inLog and Core.getFocusedQuestID and (Core.getFocusedQuestID() == q.id) or false
 			local navLoc = inLog and Core.resolveActiveQuestNavTarget(q.id, q.targetMapID or it.mapID) or nil
-			local loc = Core.resolveQuestStartLocation(q.id, it.mapID)
+			local loc, starterItem = Core.getQuestGiver(q.id, it.mapID)
 			local det = Core.getQuestDetails(q.id, it.mapID)
 			GameTooltip:SetOwner(self, "ANCHOR_NONE")
 			GameTooltip:ClearAllPoints()
@@ -3037,8 +3264,17 @@ local function acquireListRow(idx, parent)
 				add(T(L("Kalan süre: ", "Time left: ") .. H.formatQuestTimerWords(timeLeft)), 0.53, 0.81, 0.98)
 				H.tipTimerLine = GameTooltip.NumLines and GameTooltip:NumLines() or nil
 			end
-			if q.status == "locked" then
+			if it.stepFor then
+				add(T(string.format(L("Ön görev %d/%d: ", "Pre-quest %d/%d for: "), it.stepNo, it.stepCount) .. it.stepFor), 1.0, 0.85, 0.40)
+			end
+			if q.status == "locked" and not (q.steps and #q.steps == 0 and (q.needLevel or q.needReputation)) then
 				add(T(L("Önce bir ön görev gerekiyor", "Requires a prerequisite quest")), 1.00, 0.13, 0.13)
+			end
+			if q.needLevel then
+				add(T(string.format(L("%d. seviye gerekiyor", "Requires level %d"), q.needLevel)), 1.00, 0.13, 0.13)
+			end
+			if q.needReputation then
+				add(T(L("Daha yüksek itibar gerekiyor", "Requires a higher reputation")), 1.00, 0.13, 0.13)
 			end
 			gap()
 
@@ -3070,7 +3306,20 @@ local function acquireListRow(idx, parent)
 			end
 
 			-- Chain prerequisites & upcoming chain steps
-			if det and det.preQuests and #det.preQuests > 0 then
+			if q.steps and #q.steps > 0 then
+				-- From the Dungeons list: everything that comes first, in the order it is to be done
+				add(T(string.format(L("Önce yapılacaklar (%d):", "To be done first (%d):"), #q.steps)), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+				for i = 1, math.min(#q.steps, 10) do
+					local st = q.steps[i]
+					local mark = st.status == "active" and ("|cff5cc8ff" .. T(L("[Aktif]", "[Active]")) .. "|r ")
+						or st.status == "available" and "|cffffd140[!]|r " or ""
+					local pl = (st.level and st.level > 0) and ("[" .. tostring(st.level) .. "] ") or ""
+					add("  " .. i .. ". " .. mark .. T(pl .. st.name), 1, 1, 1)
+				end
+				if #q.steps > 10 then
+					add(T(string.format(L("  ... +%d görev daha", "  ... +%d more quests"), #q.steps - 10)), GREY[1], GREY[2], GREY[3])
+				end
+			elseif det and det.preQuests and #det.preQuests > 0 then
 				local reqHdr = (det.preMode == "all")
 					and L("Gerekli Ön Görevler (Hepsi):", "Requires All Pre-Quests:")
 					or L("Başlangıç / Ön Görev:", "Prerequisite / Chain Start:")
@@ -3133,7 +3382,7 @@ local function acquireListRow(idx, parent)
 				local rl = det.chainRoot.loc
 				add(T(L("Zincir Başlangıcı: ", "Chain Starter: ") .. det.chainRoot.name), C_TITLE[1], C_TITLE[2], C_TITLE[3])
 				if rl.giverName then
-					add(T(L("Görev Veren: ", "Quest Giver: ") .. rl.giverName), 1, 1, 1)
+					add(T(L("Görev Veren: ", "Quest Giver: ") .. H.giverName(rl)), 1, 1, 1)
 				end
 				add(T(L("Konum: ", "Location: ") .. Core.getMapName(rl.mapID) .. " (" .. Explore.formatCoords(rl.nx, rl.ny) .. ")"), 0.80, 0.80, 0.80)
 				hints = {
@@ -3142,7 +3391,7 @@ local function acquireListRow(idx, parent)
 				}
 			elseif showLoc then
 				if not inLog and loc and loc.giverName then
-					add(T(L("Görev Veren: ", "Quest Giver: ") .. loc.giverName), 1, 1, 1)
+					add(T(L("Görev Veren: ", "Quest Giver: ") .. H.giverName(loc)), 1, 1, 1)
 				elseif inLog and loc and loc.giverName and (not navLoc or navLoc.mapID == loc.mapID) then
 					add(T(L("Görev Veren: ", "Quest Giver: ") .. loc.giverName), 1, 1, 1)
 				end
@@ -3172,7 +3421,8 @@ local function acquireListRow(idx, parent)
 					}
 				end
 			else
-				add(T(L("Haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "No static map starter (may start from an item/drop).")), GREY[1], GREY[2], GREY[3], true)
+				add(T(starterItem and (L("Bir eşyadan başlıyor: ", "Starts from an item: ") .. starterItem)
+					or L("Haritada sabit başlangıç noktası yok (eşya/drop görevi olabilir).", "No static map starter (may start from an item/drop).")), GREY[1], GREY[2], GREY[3], true)
 				if inLog then
 					hints = { L("<Sol tık: Görev Günlüğünde aç>", "<Left-click: Open in Quest Log>") }
 				else
@@ -3279,13 +3529,18 @@ local function acquireListRow(idx, parent)
 		if not it then return end
 		if (it.kind == "quest" or it.kind == "focusedQuest") and Core.tryLinkQuestToChat(it.quest.id) then return end
 		if it.kind == "categoryHeader" then
-			if btn == "LeftButton" and it.catKey then
+			if btn == "LeftButton" and it.pickKey then
+				if not it.allDone then H.pickDungeon(it.pickKey) end
+			elseif btn == "LeftButton" and it.catKey then
 				S.catExpanded[it.catKey] = not it.expanded
 				updateMenuContent()
 			elseif btn == "RightButton" and it.isDungeonCat then
 				Core.showMap(it.entranceMapID)
 			end
 			return
+		elseif it.kind == "moreSteps" then
+			S.dungeonSteps[it.questId] = not it.open or nil
+			updateMenuContent()
 		elseif it.kind == "point" then
 			Core.setWaypoint(it.mapID, it.point.nx, it.point.ny, it.point.areaName, it.point.key)
 		elseif it.kind == "profession" and it.prof then
@@ -3343,7 +3598,7 @@ local function acquireListRow(idx, parent)
 					end
 				end
 				if not loc then
-					loc = Core.resolveQuestStartLocation(it.quest.id, it.mapID)
+					loc = Core.getQuestGiver(it.quest.id, it.mapID)
 					if loc and loc.giverName then
 						label = it.quest.name .. " (" .. loc.giverName .. ")"
 					end
@@ -3522,10 +3777,7 @@ end
 -- A row's right tag takes the room its text needs ("Kalan Süre: 40:15"), never less than 72 px; the name gives way.
 -- Rounded up to 6 px so a countdown's changing digits do not make the name jitter.
 function H.fitRightTag(row)
-	local fs = row._right
-	local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
-	w = (type(w) == "number" and not ns.isSecret(w)) and w or 0
-	fs:SetWidth(math.max(72, math.ceil((w + 2) / 6) * 6))
+	row._right:SetWidth(math.max(72, math.ceil((H.textWidth(row._right) + 2) / 6) * 6))
 end
 
 -- A timed quest's countdown in its row's tag
@@ -3535,7 +3787,8 @@ function H.setQuestTimerTag(row, it, secs)
 	row._right:SetTextColor(H.questTimerColor(secs, it.complete))
 end
 
-function H.buildQuestListItem(q, mapID)
+-- In a list of one dungeon's quests (ownList) the "D" after the level says nothing
+function H.buildQuestListItem(q, mapID, ownList)
 	local tag
 	local isDone = q.status == "active" and Core.isQuestComplete(q.id)
 	local timeLeft = q.status == "active" and Core.getQuestTimeLeft(q.id) or nil
@@ -3558,7 +3811,7 @@ function H.buildQuestListItem(q, mapID)
 	-- An elite (group) quest gets a "+" in its level, as in Questie: [46+] The Mind's Eye
 	local lvlPrefix = (q.level and q.level > 0) and ("[" .. tostring(q.level) .. (q.elite and "+" or "") .. "] ") or ""
 	-- A dungeon's quest gets a "D" after its level (a raid's an "R"): [41] D Key Ingredients
-	local dTag = q.dungeon and (q.raid and "R " or "D ") or ""
+	local dTag = (q.dungeon and not ownList) and (q.raid and "R " or "D ") or ""
 	-- A locked quest keeps a dim name; only its level shows the difficulty colour
 	local display = lvlPrefix .. dTag .. T(q.name)
 	if q.status == "locked" and lvlPrefix ~= "" then
@@ -3623,6 +3876,325 @@ function H.styleFocusButton(btn, isFocused, isSelected, isComplete, isGray)
 	end
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- The Dungeons list (the Quests tab's last filter): the dungeons and raids of the continent on the map, on the world map
+-- all of them, by level; the one the player picks opens, with its quests and, under a quest that needs others first, those
+-- in their order. The givers of what can be taken now are marked on the map (H.placeQuestGiverPins).
+
+-- Rows of pre-quests shown under one quest until the player asks for the rest
+H.STEPS_SHOWN = 5
+
+-- The name of a giver; someone inside a dungeon has the dungeon's entrance for a place
+function H.giverName(loc)
+	return loc.giverName .. (loc.inside and L(" (zindanın içinde)", " (inside the dungeon)") or "")
+end
+
+-- The dungeon opened in the list; before the player has picked one, the one they are in
+function H.getPickedDungeon()
+	if S.dungeonPick == false then return nil end
+	local inst = S.dungeonPick == nil and Core.getCurrentInstanceInfo() or nil
+	for _, d in ipairs(Core.getDungeonList()) do
+		if d.key == S.dungeonPick then return d end
+		for _, aid in ipairs(inst and inst.areaIds or {}) do
+			if d.areaIds[aid] then return d end
+		end
+	end
+	return nil
+end
+
+-- The continent of the map shown; nil on the world map
+function H.getShownContinent()
+	return Core.getContinentOf(WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID())
+end
+
+-- Opens a dungeon, or closes the one that is open
+function H.pickDungeon(key)
+	local cur = H.getPickedDungeon()
+	local close = cur ~= nil and cur.key == key
+	S.dungeonPick = not close and key or false
+	S.dungeonScroll = not close
+	updateMenuContent()
+	H.schedulePinsRefresh()
+	if not close then H.showDungeonGivers() end
+end
+
+-- A zone's map with none of the opened dungeon's givers on it makes way for the continent that has most of them
+function H.showDungeonGivers()
+	local mapID = WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+	local dungeon = H.getPickedDungeon()
+	if not mapID or not dungeon or ns.CONTINENT_MAPS[mapID] or (InCombatLockdown and InCombatLockdown()) then return end
+	local count, best = {}, nil
+	for _, spot in ipairs(H.getDungeonGivers(dungeon)) do
+		if spot.loc.mapID == mapID then return end
+		local cont = Core.getContinentOf(spot.loc.mapID)
+		if cont then
+			count[cont] = (count[cont] or 0) + 1
+			if not best or count[cont] > count[best] then best = cont end
+		end
+	end
+	if best then Core.showMap(best) end
+end
+
+-- Opens the dungeon that has a quest among the ones known so far, all its pre-quests shown; false when none has it
+function H.revealDungeonQuest(questId)
+	local picked = H.getPickedDungeon()
+	local list = { picked }
+	for _, d in ipairs(Core.getDungeonList()) do
+		if d ~= picked then list[#list + 1] = d end
+	end
+	for _, d in ipairs(list) do
+		local sum = d.questIds[questId] and Core.getDungeonQuests(d) or Core.peekDungeonQuests(d)
+		for _, q in ipairs(sum and sum.quests or {}) do
+			local here = q.id == questId
+			for _, st in ipairs(q.steps) do
+				if st.id == questId then
+					here = true
+					S.dungeonSteps[q.id] = true
+				end
+			end
+			if here then
+				S.dungeonPick = d.key
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- A quest picked outside the list (Questie's tracker) that no dungeon has: back to the quests of the map
+function H.leaveDungeonsFor(questId)
+	if S.questFilter ~= "dungeons" then return end
+	H.clearSearchBoxSilently()
+	if not H.revealDungeonQuest(questId) then S.questFilter = "active" end
+	H.schedulePinsRefresh()
+end
+
+-- Who gives a quest of the list (or nil) and the item it starts from, looked up once
+function H.getListedGiver(q, dungeon)
+	if q.giver == nil then
+		local loc, item = Core.getQuestGiver(q.id, dungeon.mapID)
+		q.giver, q.giverItem = loc or false, item
+	end
+	return q.giver or nil, q.giverItem
+end
+
+function H.isHiddenLow(q)
+	return ns.db.hideLowLevelQuests == true and q.status ~= "active"
+		and Explore.isLowLevelQuest(q.level, Core.getPlayerLevel(), H.getQuestGreenRange())
+end
+
+-- Where the picked dungeon's quests, and the ones before them, can be taken now: { loc, quests = { { quest, forName } } }
+function H.getDungeonGivers(dungeon)
+	local sum = Core.getDungeonQuests(dungeon)
+	local spots, byPlace, seen = {}, {}, {}
+	local function add(q, forName)
+		if q.status ~= "available" or seen[q.id] then return end
+		seen[q.id] = true
+		local loc = H.getListedGiver(q, dungeon)
+		if not loc then return end
+		local place = loc.mapID .. ":" .. math.floor(loc.nx * 250 + 0.5) .. ":" .. math.floor(loc.ny * 250 + 0.5)
+		local spot = byPlace[place]
+		if not spot then
+			spot = { loc = loc, quests = {} }
+			byPlace[place] = spot
+			spots[#spots + 1] = spot
+		end
+		spot.quests[#spot.quests + 1] = { quest = q, forName = forName }
+	end
+	local shown = {}
+	for _, q in ipairs(sum and sum.quests or {}) do
+		if not H.isHiddenLow(q) then
+			shown[#shown + 1] = q
+			add(q)
+		end
+	end
+	for _, q in ipairs(shown) do
+		for _, st in ipairs(q.steps) do add(st, q.name) end
+	end
+	return spots
+end
+
+function H.populateQuestGiverTooltip(pin)
+	local spot = pin._spot
+	if not spot or not GameTooltip then return end
+	local loc = spot.loc
+	GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	GameTooltip:AddLine(T(loc.giverName and H.giverName(loc) or L("Görev Veren", "Quest Giver")), C_TITLE[1], C_TITLE[2], C_TITLE[3])
+	if pin._dungeon then
+		GameTooltip:AddLine(T((pin._dungeon.isRaid and L("Baskın: ", "Raid: ") or L("Zindan: ", "Dungeon: ")) .. pin._dungeon.name), 1, 1, 1)
+	end
+	for i = 1, math.min(#spot.quests, 8) do
+		local e = spot.quests[i]
+		local q = e.quest
+		local r, g, b = H.getQuestDifficultyColor(q.level)
+		local lvl = (q.level and q.level > 0) and ("[" .. q.level .. (q.elite and "+" or "") .. "] ") or ""
+		GameTooltip:AddLine(lvl .. T(q.name), r, g, b)
+		if e.forName then GameTooltip:AddLine("    " .. T(L("Şunun ön görevi: ", "Pre-quest for: ") .. e.forName), 0.80, 0.73, 0.60) end
+	end
+	if #spot.quests > 8 then
+		GameTooltip:AddLine(T(string.format(L("... +%d görev daha", "... +%d more quests"), #spot.quests - 8)), 0.62, 0.62, 0.62)
+	end
+	GameTooltip:AddLine(T(L("Konum: ", "Location: ") .. Core.getMapName(loc.mapID) .. " (" .. Explore.formatCoords(loc.nx, loc.ny) .. ")"), 0.80, 0.84, 0.90)
+	GameTooltip:AddLine(" ")
+	if loc.mapID ~= pin._mapID then
+		GameTooltip:AddLine(T(L("Sol tık: Bölge haritasını aç", "Left-click: Open zone map")), 0.65, 0.78, 0.92)
+		GameTooltip:AddLine(T(L("Sağ tık: 3D ok ve yol rotası koy", "Right-click: Set 3D arrow & road route")), 0.65, 0.78, 0.92)
+	else
+		GameTooltip:AddLine(T(L("Sol tık: 3D ok koy / Kaldır", "Left-click: Set / Clear 3D arrow")), 0.65, 0.78, 0.92)
+	end
+	GameTooltip:Show()
+end
+
+-- A row of the list: a quest of the dungeon, or (with its number) one of the quests before another
+function H.buildDungeonQuestItem(q, dungeon, forQuest, stepNo)
+	local it = H.buildQuestListItem(q, nil, true)
+	local loc, starterItem = H.getListedGiver(q, dungeon)
+	it.mapID = loc and loc.mapID or dungeon.mapID
+	local parts = {}
+	if q.status == "active" then
+		if it.complete then
+			local to = Core.resolveQuestFinishLocation(q.id, dungeon.mapID)
+			if to then
+				parts[1] = "|cff66c8ff" .. T(Core.getMapName(to.mapID)) .. "|r"
+				parts[2] = to.giverName and ("|cff66f266" .. T(L("Teslim: ", "Turn in: ") .. to.giverName) .. "|r") or nil
+			end
+		else
+			for _, o in ipairs(Core.getQuestObjectives(q.id) or {}) do
+				if not o.done then parts[#parts + 1] = "|cffc8beaa" .. T(o.text) .. "|r" end
+			end
+		end
+	else
+		if q.status == "locked" then
+			it.right = q.needLevel and (L("Sv ", "Lv ") .. q.needLevel)
+				or q.needReputation and L("İtibar", "Reputation")
+				or forQuest and "" or it.right
+		end
+		if #q.steps > 0 then
+			parts[1] = "|cffffd866" .. T(string.format(#q.steps == 1 and L("%d ön görev kaldı", "%d pre-quest left")
+				or L("%d ön görev kaldı", "%d pre-quests left"), #q.steps)) .. "|r"
+		end
+		-- A step that cannot be taken yet keeps to one line
+		if q.status == "available" or not forQuest then
+			if loc then
+				parts[#parts + 1] = "|cff66c8ff" .. T(Core.getMapName(loc.mapID)) .. "|r"
+				if loc.giverName then parts[#parts + 1] = "|cffc8beaa" .. T(loc.giverName) .. "|r" end
+			elseif starterItem then
+				parts[#parts + 1] = "|cffc8beaa" .. T(L("Eşyadan başlar: ", "From an item: ") .. starterItem) .. "|r"
+			end
+		end
+	end
+	it.sub = #parts > 0 and table.concat(parts, "  |cff776b5e|||r  ") or nil
+	if forQuest then
+		it.indent = 16
+		it.stepFor, it.stepNo, it.stepCount = forQuest.name, stepNo, #forQuest.steps
+		it.display = "|cff8c8276" .. stepNo .. ".|r " .. it.display
+	end
+	return it
+end
+
+-- The dungeons the list has for a map: those of its continent, on the world map all of them. The open one always stays:
+-- its quests may lead to the other continent.
+function H.getDungeonsFor(mapID, picked)
+	local cont = Core.getContinentOf(mapID)
+	local out = {}
+	for _, d in ipairs(Core.getDungeonList()) do
+		if not cont or d == picked or not d.mapID or Core.getContinentOf(d.mapID) == cont then out[#out + 1] = d end
+	end
+	return out
+end
+
+-- The rows, how many low-level quests are left out, and whether some dungeons are still to be worked out (a few a frame).
+-- A search goes through all of them, whatever the map.
+function H.buildDungeonRows(query, mapID)
+	local rows, lowCount, pending = {}, 0, false
+	local picked = H.getPickedDungeon()
+	local pLvl = Core.getPlayerLevel()
+	local hideLow = ns.db.hideLowLevelQuests == true
+	local profFn = _G.debugprofilestop
+	local t0 = type(profFn) == "function" and profFn() or nil
+	local computed = 0
+	local function has(text) return text ~= nil and text:lower():find(query, 1, true) ~= nil end
+
+	for _, d in ipairs(query == "" and H.getDungeonsFor(mapID, picked) or Core.getDungeonList()) do
+		local sum, known = Core.peekDungeonQuests(d)
+		if not known then
+			if d == picked or (computed < 6 and (not t0 or profFn() - t0 < 3.5)) then
+				sum, known = Core.getDungeonQuests(d), true
+				computed = computed + 1
+			else
+				pending = true
+			end
+		end
+
+		-- Searched for: the dungeon by its name, or a quest of it (its pre-quests count as its part)
+		local nameHit = query == "" or has(d.name) or query == "zindan" or query == "dungeon"
+			or (d.isRaid and (query == "raid" or query == "baskın"))
+		local quests = {}
+		for _, q in ipairs(sum and sum.quests or {}) do
+			local low = q.status ~= "active" and Explore.isLowLevelQuest(q.level, pLvl, H.getQuestGreenRange())
+			if low then lowCount = lowCount + 1 end
+			if not (low and hideLow) then
+				local hit = nameHit or has(q.name)
+				for _, st in ipairs(q.steps) do hit = hit or has(st.name) end
+				if hit then quests[#quests + 1] = q end
+			end
+		end
+
+		local allDone = known and sum ~= nil and #sum.quests == 0
+		if (nameHit and (not known or allDone)) or #quests > 0 then
+			local open = #quests > 0 and (d == picked or not nameHit)
+			local lv = d.minLvl and ((d.minLvl == d.maxLvl) and tostring(d.minLvl) or (d.minLvl .. "-" .. d.maxLvl)) or nil
+			rows[#rows + 1] = {
+				kind = "categoryHeader",
+				isDungeonCat = true,
+				isRaid = d.isRaid,
+				pickKey = d.key,
+				picked = d == picked,
+				allDone = allDone,
+				-- Lit: the open one and the ones of the player's level
+				hasHere = not allDone and (open or (d.minLvl ~= nil and type(pLvl) == "number" and pLvl >= d.minLvl and pLvl <= d.maxLvl)),
+				expanded = open,
+				entranceMapID = d.mapID,
+				entranceZoneName = d.mapID and Core.getMapName(d.mapID) or nil,
+				minLvl = d.minLvl,
+				maxLvl = d.maxLvl,
+				counts = sum,
+				display = (lv and (rgbHex(Explore.levelColor(d.minLvl, d.maxLvl, pLvl)) .. "[" .. lv .. "]|r ") or "") .. T(d.name),
+				plainName = d.name,
+				-- How many quests are left has its own place, so a long name does not push it out; a tick when none is
+				right = (known and not allDone) and "(" .. #quests .. ")" or "",
+			}
+			if open then
+				local listed = {}
+				for _, q in ipairs(quests) do listed[q.id] = true end
+				for _, q in ipairs(quests) do
+					rows[#rows + 1] = H.buildDungeonQuestItem(q, d)
+					-- A step that is in the list already, as a quest of the dungeon or before an earlier one, is not repeated
+					local steps = {}
+					for i, st in ipairs(q.steps) do
+						if not listed[st.id] then
+							listed[st.id] = true
+							steps[#steps + 1] = H.buildDungeonQuestItem(st, d, q, i)
+						end
+					end
+					local long = #steps > H.STEPS_SHOWN + 1
+					local whole = not long or S.dungeonSteps[q.id] == true
+					for i = 1, whole and #steps or H.STEPS_SHOWN do rows[#rows + 1] = steps[i] end
+					if long then
+						rows[#rows + 1] = {
+							kind = "moreSteps", questId = q.id, open = whole, indent = 16, right = "",
+							display = T(whole and L("Daha az göster", "Show less")
+								or string.format(L("+%d ön görev daha", "+%d more pre-quests"), #steps - H.STEPS_SHOWN)),
+						}
+					end
+				end
+			end
+		end
+	end
+	return rows, lowCount, pending
+end
+
 local function refreshQuestsList(mapID, qSum)
 	local m = W.menu
 	if not m then return end
@@ -3636,11 +4208,15 @@ local function refreshQuestsList(mapID, qSum)
 	local contDungeonGroups = (isContView and Core.getActiveDungeonGroups) and Core.getActiveDungeonGroups(mapID) or {}
 	local focusedId = Core.getFocusedQuestID and Core.getFocusedQuestID() or nil
 	local scrollTargetId = S.pendingScrollQuestId
+	local dungeonsMode = S.questFilter == "dungeons"
+	if dungeonsMode and scrollTargetId and not H.revealDungeonQuest(scrollTargetId) then
+		scrollTargetId, S.pendingScrollQuestId = nil, nil
+	end
 
 	-- Pre-check whether the focused or pending-scroll quest lives on this map (or in a collapsible category):
 	-- auto-expand its category, ensure active filter reveals it, and clear any blocking search filter.
 	local focusedOnThisMap = false
-	if focusedId or scrollTargetId then
+	if not dungeonsMode and (focusedId or scrollTargetId) then
 		local function scanMatch(q, sg, checkContFilter)
 			if scrollTargetId and q.id == scrollTargetId then
 				if sg and sg.catKey then
@@ -3854,7 +4430,7 @@ local function refreshQuestsList(mapID, qSum)
 					includeZone = (activeCount > 0) or (not hit) or (zq ~= nil and zq.remaining > 0)
 				end
 
-				if includeZone then
+				if includeZone and not dungeonsMode then
 					local zName = Core.getMapName(zid)
 					local matchZ = (query == "") or (zName:lower():find(query, 1, true) ~= nil)
 					if not matchZ and activeQuests then
@@ -4078,7 +4654,7 @@ local function refreshQuestsList(mapID, qSum)
 
 	-- Cross-zone Focused Quest pinned card: when the focused quest belongs to another zone (or is absent from this map's list),
 	-- surface it right at the top so the player always knows what is focused and can jump to its zone or unfocus in 1 click.
-	if focusedId and not focusedOnThisMap and Core.getQuestFocusMeta then
+	if focusedId and not focusedOnThisMap and not dungeonsMode and Core.getQuestFocusMeta then
 		local fmeta = Core.getQuestFocusMeta(focusedId)
 		if fmeta then
 			local matchF = (query == "")
@@ -4113,6 +4689,19 @@ local function refreshQuestsList(mapID, qSum)
 		end
 	end
 
+	local dungeonsPending = false
+	if dungeonsMode then
+		items, lowCount, dungeonsPending = H.buildDungeonRows(query, mapID)
+		if dungeonsPending and C_Timer and C_Timer.After then
+			local gen = (S.contBatchGen or 0) + 1
+			S.contBatchGen = gen
+			C_Timer.After(0.01, function()
+				if S.contBatchGen ~= gen or S.questFilter ~= "dungeons" then return end
+				if W.menu and W.menu:IsShown() and S.activeTab == "quests" then updateMenuContent() end
+			end)
+		end
+	end
+
 	if qSum or #specialGroups > 0 or #contDungeonGroups > 0 or (isContView and (visAvail + visActive + visLocked) > 0) then
 		setCamelotButtonText(sub._fltAll, L("Tümü", "All"))
 		setCamelotButtonText(sub._fltAvail, string.format(L("Alınabilir (%d)", "Avail (%d)"), visAvail))
@@ -4127,6 +4716,7 @@ local function refreshQuestsList(mapID, qSum)
 		setCamelotButtonText(sub._fltActive, L("Aktif", "Active"))
 		setCamelotButtonText(sub._fltLocked, L("Ön Görev", "Chain"))
 	end
+	H.fitTextTabs(sub, { sub._fltAll, sub._fltAvail, sub._fltActive, sub._fltLocked, sub._fltDungeons })
 	if sub._lowCountText then
 		if lowCount > 0 then
 			sub._lowCountText:SetText(T(string.format(
@@ -4142,6 +4732,7 @@ local function refreshQuestsList(mapID, qSum)
 	styleNativeTextTab(sub._fltAvail, flt == "available", GREEN_RGB)
 	styleNativeTextTab(sub._fltActive, flt == "active", C_PARCH)
 	styleNativeTextTab(sub._fltLocked, flt == "locked", C_PARCH)
+	styleNativeTextTab(sub._fltDungeons, dungeonsMode, C_TITLE)
 
 	hidePool(Pools.listRows)
 	local holder = m._listHolder
@@ -4172,7 +4763,11 @@ local function refreshQuestsList(mapID, qSum)
 		if scrollTargetId and it.quest and it.quest.id == scrollTargetId then
 			scrollTargetTop = -y
 			scrollTargetH = rowH
+		elseif S.dungeonScroll and dungeonsMode and it.pickKey and not scrollTargetId
+			and (it.picked or (it.hasHere and not scrollTargetTop)) then
+			scrollTargetTop = -y
 		end
+		H.indentRow(row, it)
 
 		if row._icon.SetTexCoord then row._icon:SetTexCoord(0, 1, 0, 1) end
 		if it.kind == "quest" or it.kind == "focusedQuest" then
@@ -4270,6 +4865,11 @@ local function refreshQuestsList(mapID, qSum)
 			if row._icon.SetDesaturated then row._icon:SetDesaturated(not it.hasHere) end
 			row._icon:SetVertexColor(1, 1, 1, it.hasHere and 1 or 0.72)
 			H.applyCategoryChrome(row, true, it.hasHere, it.expanded, false)
+		elseif it.kind == "moreSteps" then
+			row._icon:SetTexture(it.open and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
+			if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
+			row._icon:SetVertexColor(1, 1, 1, 0.9)
+			row._name:SetTextColor(C_PARCH[1], C_PARCH[2], C_PARCH[3])
 		elseif it.kind == "dungeonHeader" then
 			setTextureOrAtlas(row._icon, "Dungeon", "Interface\\Minimap\\Dungeon_Icon")
 			if row._icon.SetDesaturated then row._icon:SetDesaturated(false) end
@@ -4303,8 +4903,13 @@ local function refreshQuestsList(mapID, qSum)
 		local msg
 		if not Core.hasQuestTracker() then
 			msg = L("Görev takibi için Questie gerekli.", "Install Questie for per-zone quest counts.")
+		elseif dungeonsPending then
+			msg = L("Zindan görevleri aranıyor...", "Looking up the dungeon quests...")
 		elseif query ~= "" then
 			msg = L("Aramaya uygun görev bulunamadı.", "No quests match your search.")
+		elseif dungeonsMode then
+			msg = lowCount > 0 and L("Kalan zindan görevlerinin tümü düşük seviyeli (gizli).", "All remaining dungeon quests are low-level (hidden).")
+				or L("Questie bu karakter için zindan görevi bilmiyor.", "Questie knows no dungeon quests for this character.")
 		elseif qSum and qSum.remaining == 0 then
 			msg = qSum.isInstance
 				and L("Bu zindandaki tüm görevler tamamlandı!", "All doable quests in this dungeon completed!")
@@ -4341,12 +4946,15 @@ local function refreshQuestsList(mapID, qSum)
 		local viewH = (m._scroll.GetHeight and num(m._scroll:GetHeight())) or 300
 		if viewH <= 20 then viewH = 300 end
 		local maxScroll = math.max(0, contentH - viewH)
-		local desired = scrollTargetTop - math.floor(math.max(0, (viewH - (scrollTargetH or 36)) * 0.35))
+		-- A quest comes to the upper third, a dungeon's header to the top
+		local desired = scrollTargetTop - (scrollTargetH and math.floor(math.max(0, (viewH - scrollTargetH) * 0.35)) or 2)
 		desired = math.max(0, math.min(maxScroll, desired))
 		m._scroll:SetVerticalScroll(desired)
 		m._syncScrollBar()
 		S.pendingScrollQuestId = nil
 	end
+	-- Dungeons still to be worked out may drop out of the list (nothing for this character): the place is found again then
+	if not dungeonsPending then S.dungeonScroll = false end
 end
 
 local function refreshExploreList(mapID, analysis)
@@ -4648,6 +5256,13 @@ local function refreshQuestDetailContent()
 	end
 	d._navLoc = navLoc
 	d._navLabel = navLabel
+	-- The mark on the map (H.getDetailGiver): not for a quest before it that is in the log, whose place is its target
+	d._navQuest, d._navFor = nil, nil
+	if navLoc and navLoc == (det.chainRoot and det.chainRoot.loc) then
+		if not Core.isQuestInLog(det.chainRoot.id) then d._navQuest, d._navFor = det.chainRoot, qName end
+	elseif navLoc then
+		d._navQuest = { id = dq.id, name = qName, level = qLvl }
+	end
 
 	local navBtn = m._subBars and m._subBars.detail and m._subBars.detail._navBtn
 	if navBtn then
@@ -4749,7 +5364,7 @@ local function refreshQuestDetailContent()
 		locLines[#locLines + 1] = T(L("Veren: ", "Giver: ") .. rName .. " — " .. Core.getMapName(rl.mapID) .. " (" .. Explore.formatCoords(rl.nx, rl.ny) .. ")")
 	elseif det and det.startLoc then
 		local sl = det.startLoc
-		local sName = sl.giverName or L("Görev Veren", "Quest Giver")
+		local sName = sl.giverName and H.giverName(sl) or L("Görev Veren", "Quest Giver")
 		local dNote = ""
 		local px, py = Core.getPlayerPosOnMap(sl.mapID)
 		if px and py then
@@ -4907,6 +5522,7 @@ openInPanelQuestDetail = function(questId, mapID, status, pushHistory, savedScro
 	elseif not pushHistory then
 		S.detailHistory = {}
 		S.detailReturnScroll = savedScroll or 0
+		S.detailReturnCont = H.getShownContinent()
 	end
 	S.detailQuest = {
 		id = questId,
@@ -4927,6 +5543,10 @@ openInPanelQuestDetail = function(questId, mapID, status, pushHistory, savedScro
 	if m._scroll and m._scroll.SetVerticalScroll then m._scroll:SetVerticalScroll(0) end
 	hideHoverRegion()
 	refreshQuestDetailContent()
+	H.syncGiverMark()
+	-- The Dungeons list has quests from all over the world: the map goes to the one who gives this one
+	local loc = S.questFilter == "dungeons" and H.getDetailGiver()
+	if loc and not (InCombatLockdown and InCombatLockdown()) then Core.showMap(loc.mapID) end
 	return true
 end
 
@@ -4937,7 +5557,12 @@ closeInPanelQuestDetail = function()
 		S.detailQuest = prev
 		if m and m._scroll and m._scroll.SetVerticalScroll then m._scroll:SetVerticalScroll(0) end
 		refreshQuestDetailContent()
+		H.syncGiverMark()
 		return
+	end
+	-- The map went to another continent, whose dungeons are others: the quest is looked up in the list anew
+	if S.questFilter == "dungeons" and S.detailQuest and H.getShownContinent() ~= S.detailReturnCont then
+		S.pendingScrollQuestId, S.detailReturnScroll = S.detailQuest.id, nil
 	end
 	S.detailQuest = nil
 	S.detailHistory = nil
@@ -5240,6 +5865,7 @@ updateMenuContent = function()
 	else
 		refreshSettingsContent()
 	end
+	H.syncGiverMark()
 end
 
 local function buildTopToolbar(m)
@@ -5839,6 +6465,7 @@ local function buildMenu()
 		hideHoverRegion()
 		if m._searchBox and m._searchBox.ClearFocus then m._searchBox:ClearFocus() end
 		if W.mapBtn and W.mapBtn._activeGlow then W.mapBtn._activeGlow:Hide() end
+		H.syncGiverMark()
 	end)
 
 	-- 1. Top Toolbar (exact Blizzard SearchBoxTemplate + Count Capsule + Settings Gear + Close!)
@@ -5949,23 +6576,30 @@ local function buildMenu()
 	qSub:SetPoint("TOPRIGHT", subHost, "TOPRIGHT", 0, 0)
 	qSub:SetHeight(46)
 	local function setFlt(k)
+		local pins = k == "dungeons" or S.questFilter == "dungeons"
 		S.questFilter = k
+		S.dungeonScroll = k == "dungeons"
+		if pins then H.schedulePinsRefresh() end
 		if m._scroll and m._scroll.SetVerticalScroll then m._scroll:SetVerticalScroll(0) end
 		updateMenuContent()
 	end
 	local fAll = makeNativeTextTab(qSub, L("Tümü", "All"), 10, function() setFlt("all") end)
 	fAll:SetPoint("TOPLEFT", 0, 0)
-	fAll:SetWidth(42)
+	fAll:SetWidth(34)
 	local fAvail = makeNativeTextTab(qSub, L("Alınabilir", "Avail"), 10, function() setFlt("available") end)
 	fAvail:SetPoint("LEFT", fAll, "RIGHT", 2, 0)
-	fAvail:SetWidth(94)
+	fAvail:SetWidth(84)
 	local fActive = makeNativeTextTab(qSub, L("Aktif", "Active"), 10, function() setFlt("active") end)
 	fActive:SetPoint("LEFT", fAvail, "RIGHT", 2, 0)
-	fActive:SetWidth(66)
+	fActive:SetWidth(60)
 	local fLocked = makeNativeTextTab(qSub, L("Ön Görev", "Chain"), 10, function() setFlt("locked") end)
 	fLocked:SetPoint("TOPLEFT", fActive, "TOPRIGHT", 2, 0)
-	fLocked:SetPoint("TOPRIGHT", qSub, "TOPRIGHT", 0, 0)
+	fLocked:SetWidth(58)
+	local fDungeons = makeNativeTextTab(qSub, L("Zindan", "Dungeons"), 10, function() setFlt("dungeons") end)
+	fDungeons:SetPoint("TOPLEFT", fLocked, "TOPRIGHT", 2, 0)
+	fDungeons:SetPoint("TOPRIGHT", qSub, "TOPRIGHT", 0, 0)
 	qSub._fltAll, qSub._fltAvail, qSub._fltActive, qSub._fltLocked = fAll, fAvail, fActive, fLocked
+	qSub._fltDungeons = fDungeons
 
 	local hideLowCb = makeCamelotCheck(qSub, L("Düşük seviye görevleri gizle", "Hide low-level quests"), function(self)
 		if not ns.db then return end
@@ -6176,6 +6810,7 @@ function UI.onQuestFocused(questId, source)
 		end
 		if source == "trackerFocus" then
 			S.forceQuestsTabOnce = true
+			H.leaveDungeonsFor(qid)
 		end
 		if W.menu and W.menu:IsShown() then
 			if source == "trackerFocus" then
@@ -6209,6 +6844,7 @@ function UI.onQuestSelectedFromTracker(questId)
 	S.trackerSelectedQuestId = qid
 	S.pendingScrollQuestId = qid
 	S.forceQuestsTabOnce = true
+	H.leaveDungeonsFor(qid)
 	if W.menu and W.menu:IsShown() then
 		if S.detailQuest or S.activeTab ~= "quests" then
 			S.detailQuest = nil
@@ -6396,7 +7032,7 @@ function H.openQuestContextMenu(anchorRow, item)
 					end
 				end
 				if not loc then
-					loc = Core.resolveQuestStartLocation(qid, item.mapID)
+					loc = Core.getQuestGiver(qid, item.mapID)
 					if loc and loc.giverName then label = q.name .. " (" .. loc.giverName .. ")" end
 				end
 				if loc then
@@ -8984,7 +9620,9 @@ function UI.init()
 	WorldMapFrame:HookScript("OnShow", function()
 		H.refreshFonts()
 		Core.hookFogOfWar()
-		if not S.pendingScrollQuestId and Core.getFocusedQuestID then
+		if S.questFilter == "dungeons" then
+			S.dungeonScroll = true
+		elseif not S.pendingScrollQuestId and Core.getFocusedQuestID then
 			local fqid = Core.getFocusedQuestID()
 			if fqid then S.pendingScrollQuestId = fqid end
 		end
@@ -9001,7 +9639,9 @@ function UI.init()
 		if H.closeQuestContextMenu then H.closeQuestContextMenu() end
 		S.returnToMenu = nil
 		S.reopenWithQuestLog = nil
-		S.questFilter = nil -- the next map opening starts on the active quests again
+		-- The next map opening starts on the active quests again, unless the player is after a dungeon's quests: its list
+		-- and the givers on the map stay until they close it or take another filter
+		if S.questFilter ~= "dungeons" or not H.getPickedDungeon() then S.questFilter = nil end
 		S.trackerSelectedQuestId = nil
 		S.pendingScrollQuestId = nil
 		S.forceQuestsTabOnce = false

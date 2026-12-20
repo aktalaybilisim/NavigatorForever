@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.3
+
+- **Pick a dungeon, see what to do for it:** the Quests tab has a new list, `Dungeons`. It holds the dungeons and raids that have quests for your character, by level: those of the continent you look at, and all of them on the world map. Click the one you want to run, and it opens with all its quests you have not done. Under a quest that needs others first stand those pre-quests, numbered in the order you do them, wherever in the world they are. Quests you already have are in the list too, with what is left to do.
+- **The quest givers are on the map:** while a dungeon is open in that list, a yellow `!` with a small dungeon door marks everyone who gives you one of its quests or pre-quests now, on the zone maps and the continent maps. Point at it for the quests and what each one leads to. Click it, and the arrow takes you there; on a continent map the click opens the zone first.
+- **Click a quest, see who gives it:** the map goes to the giver of the quest you click in that list, with a bigger, pulsing `!` on the spot, and `Start Navigation` sets the arrow. In the other lists the giver of the quest you read about is marked the same way. For a quest you cannot take yet, it is the giver of the first one before it.
+- **Each side sees its own:** the Horde gets the Horde's dungeon quests, pre-quests and quest givers, the Alliance its own. The same goes for quests of other races and classes.
+- **More said about a quest:** a row tells the level you need (`Lv 25`), the item a quest starts from, or that its giver stands inside the dungeon.
+- **Fixed: quests you could not take yet were shown as available.** With Questie 12.19 and newer, a quest that needs another one first stood under `Avail`, and `Chain` was empty. Both are right again.
+- **Fixed:** a quest that both sides can take could name the other side's quest giver.
+
+### Türkçe
+
+- **Zindanı seç, onun için ne yapacağını gör:** Görevler sekmesinde yeni bir liste var: `Zindan`. Karakterine görevi olan zindan ve baskınlar seviye sırasıyla burada: baktığın kıtanınkiler, dünya haritasında ise hepsi. Gitmek istediğine tıkla, yapmadığın bütün görevleriyle açılsın. Önce başka görev isteyen bir görevin altında o ön görevler durur; dünyanın neresinde olurlarsa olsunlar, yapılış sırasıyla numaralıdırlar. Zaten aldığın görevler de kalan işleriyle listededir.
+- **Görevi verenler haritada:** o listede bir zindan açıkken, görevlerini ya da ön görevlerini sana şimdi verebilecek herkes, bölge ve kıta haritalarında küçük bir zindan kapısı taşıyan sarı `!` ile işaretlenir. Üzerine gelince görevleri ve her birinin neye götürdüğünü görürsün. Tıkla, ok seni oraya götürsün; kıta haritasında tık önce bölgeyi açar.
+- **Göreve tıkla, kimin verdiğini gör:** o listede bir göreve tıklayınca harita görevi verene gider; yeri daha büyük, nabız gibi atan bir `!` ile belli olur ve `Navigasyon Başlat` oku koyar. Öbür listelerde de detayını açtığın görevin vereni aynı şekilde işaretlenir. Henüz alamadığın bir görevde, ondan önceki ilk görevi verendir.
+- **Her taraf kendininkini görür:** Horde kendi zindan görevlerini, ön görevlerini ve görev verenlerini görür, Alliance kendininkileri. Başka ırkların ve sınıfların görevleri için de öyle.
+- **Görev hakkında daha çok bilgi:** satırda gereken seviye (`Sv 25`), görevin başladığı eşya ya da görevi verenin zindanın içinde durduğu yazar.
+- **Düzeltildi: henüz alamayacağın görevler alınabilir görünüyordu.** Questie 12.19 ve sonrasında, önce başka görev isteyen görevler `Alınabilir` altında duruyor, `Ön Görev` boş kalıyordu. İkisi de yeniden doğru.
+- **Düzeltildi:** iki tarafın da alabildiği bir görevde öbür tarafın görev vereni gösterilebiliyordu.
+
 ## 0.6.2
 
 - **Passes and tunnels show when you want them:** their pins are hidden at first now. The bar under the map counts the passes and tunnels of the map you look at, beside a small cave mouth: click it, and they appear on the maps and the Minimap; click again, and they are gone. If you had them on before, one click brings them back. It is the same switch as `Hidden Passes & Tunnels (Bonus)` in Settings.

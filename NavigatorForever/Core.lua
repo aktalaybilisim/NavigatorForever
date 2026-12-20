@@ -27,6 +27,8 @@ local PerfCache = {
 	focusMeta = {},
 	otherFaction = {},
 	entranceDungeons = {},
+	questStatus = {},  -- [quest id] = how the player stands with it, for the Dungeons tab
+	dungeonList = nil,
 	logSig = nil,
 	logIdsSig = nil,
 	logUpdateQueued = false,
@@ -523,6 +525,15 @@ function Core.formatMoney(copper, useTextures)
 	return table.concat(parts, " ")
 end
 
+-- How Questie judges a quest for this player: one of QDB.DoableStates, or nil.
+-- Questie 12.19 took the second argument (debugPrint) out of IsDoableVerbose, so the ones after it moved up. It only
+-- names the state when it is asked for a text, and true, true asks for one in the old and in the new order.
+local function questDoableState(QDB, qid)
+	local ok, _, _, state = pcall(QDB.IsDoableVerbose, qid, true, true, false)
+	if ok then return state end
+	return nil
+end
+
 local function queryQuestNameAndLevel(QDB, qid)
 	local okN, n = pcall(QDB.QueryQuestSingle, qid, "name")
 	local okL, l = pcall(QDB.QueryQuestSingle, qid, "questLevel")
@@ -579,6 +590,9 @@ function Core.clearQuestCache(resetSpecialIndex, keepCounts)
 	for k in pairs(PerfCache.focusMeta) do
 		PerfCache.focusMeta[k] = nil
 	end
+	for k in pairs(PerfCache.questStatus) do
+		PerfCache.questStatus[k] = nil
+	end
 	PerfCache.activeByZone = nil
 	PerfCache.activeDungeons = nil
 	PerfCache.activeDungeonIds = nil
@@ -593,6 +607,7 @@ function Core.clearQuestCache(resetSpecialIndex, keepCounts)
 	if resetSpecialIndex then
 		Special.starterIndex = nil
 		Special.starterZoneMapRef = nil
+		PerfCache.dungeonList = nil
 		for k in pairs(PerfCache.otherFaction) do PerfCache.otherFaction[k] = nil end
 		for k in pairs(PerfCache.entranceDungeons) do PerfCache.entranceDungeons[k] = nil end
 	end
@@ -822,8 +837,8 @@ function Core.getZoneQuestCounts(mapID)
 							if doneNow then zoneLogComplete = zoneLogComplete + 1 end
 						end
 					else
-						local okV, _, _, state = pcall(QDB.IsDoableVerbose, qidNum, false, true, false)
-						if okV then
+						local state = questDoableState(QDB, qidNum)
+						if state then
 							if state == DS.COMPLETED
 								or state == DS.NEXTQUESTINCHAIN_ACTIVE_OR_COMPLETED
 								or state == DS.EXCLUSIVE_COMPLETED then
@@ -868,6 +883,18 @@ function Core.getZoneQuestCounts(mapID)
 	return res
 end
 
+-- A quest before another one that this player can never take: the other faction's, another race's or class's version.
+-- Where either of two versions will do, only their own is worth naming.
+function Special.isForOthers(m, qid)
+	if isQuestOnLogAPI(qid) or isQuestCompletedAPI(qid) then return false end
+	local DS = m.DB.DoableStates
+	local state = questDoableState(m.DB, qid)
+	if state and (state == DS.WRONG_RACE or state == DS.WRONG_CLASS) then return true end
+	local myFaction = UnitFactionGroup and UnitFactionGroup("player")
+	if ns.isSecret(myFaction) then return false end
+	return isOtherFactionQuest(m, qid, myFaction)
+end
+
 local function buildMissingQuestRecord(m, qidNum, status, prio, dungeonName, logTitle, logLevel, forceRaid)
 	local QDB = m and m.DB or nil
 	local hidden = m and m.Corrections and m.Corrections.hiddenQuests or nil
@@ -893,7 +920,8 @@ local function buildMissingQuestRecord(m, qidNum, status, prio, dungeonName, log
 		local pickId = preList[1]
 		for pi = 1, #preList do
 			local pid = preList[pi]
-			if type(pid) == "number" and pid > 0 and not isQuestCompletedAPI(pid) then
+			if type(pid) == "number" and pid > 0 and not isQuestCompletedAPI(pid)
+				and not (#preList > 1 and Special.isForOthers(m, pid)) then
 				pickId = pid
 				break
 			end
@@ -974,8 +1002,8 @@ local function collectGroupsQuestSummary(m, groups, forceRaid)
 					added[qidNum] = true
 					missing[#missing + 1] = buildMissingQuestRecord(m, qidNum, "active", 2, group.dungeon, nil, nil, forceRaid)
 				else
-					local okV, _, _, state = pcall(QDB.IsDoableVerbose, qidNum, false, true, false)
-					if okV then
+					local state = questDoableState(QDB, qidNum)
+					if state then
 						if state == DS.COMPLETED
 							or state == DS.NEXTQUESTINCHAIN_ACTIVE_OR_COMPLETED
 							or state == DS.EXCLUSIVE_COMPLETED then
@@ -1879,7 +1907,8 @@ function Special.buildQuestRecord(m, qidNum, status, prio, cat, mapID, onMap, wo
 		local pickId = preList[1]
 		for pi = 1, #preList do
 			local pid = preList[pi]
-			if type(pid) == "number" and pid > 0 and not isQuestCompletedAPI(pid) then
+			if type(pid) == "number" and pid > 0 and not isQuestCompletedAPI(pid)
+				and not (#preList > 1 and Special.isForOthers(m, pid)) then
 				pickId = pid
 				break
 			end
@@ -2067,8 +2096,8 @@ function Core.getSpecialQuestGroups(mapID)
 					local isOtherFaction = isOtherFactionQuest(m, qidNum, myFaction)
 						and not isQuestOnLogAPI(qidNum) and not isQuestCompletedAPI(qidNum)
 					if not isHidden and not isRep and not isEvent and not isOtherFaction then
-						local okV, _, _, state = pcall(QDB.IsDoableVerbose, qidNum, false, true, false)
-						if okV then
+						local state = questDoableState(QDB, qidNum)
+						if state then
 							local isDone = (state == DS.COMPLETED)
 								or (state == DS.NEXTQUESTINCHAIN_ACTIVE_OR_COMPLETED)
 								or (state == DS.EXCLUSIVE_COMPLETED)
@@ -2151,6 +2180,37 @@ local function resolveContinentForMap(mid)
 	return nil
 end
 
+-- The continent a map lies on (1414 or 1415), also for a map inside a zone; nil for the world map and for an island on
+-- neither
+function Core.getContinentOf(mapID)
+	for _ = 1, 5 do
+		if not mapID then return nil end
+		if mapID == 1414 or mapID == 1415 then return mapID end
+		local cid = resolveContinentForMap(mapID)
+		if cid then return cid ~= 947 and cid or nil end
+		mapID = Core.getParentMapID(mapID)
+	end
+	return nil
+end
+
+-- Standard multi-wing instance aliases (Blackrock Mountain, Ahn'Qiraj, Sunken Temple, Stratholme)
+Special.EXTRA_DUNGEONS = {
+	{ "Blackrock Depths",        1427, 0.348, 0.853, 52, 60, false },
+	{ "Blackrock Spire",         1428, 0.294, 0.383, 55, 60, false },
+	{ "Lower Blackrock Spire",   1428, 0.294, 0.383, 55, 60, false },
+	{ "Upper Blackrock Spire",   1428, 0.294, 0.383, 58, 60, false },
+	{ "Molten Core",             1427, 0.348, 0.853, 60, 60, true  },
+	{ "Blackwing Lair",          1428, 0.294, 0.383, 60, 60, true  },
+	{ "Sunken Temple",           1435, 0.699, 0.536, 50, 56, false },
+	{ "Temple of Atal'Hakkar",   1435, 0.699, 0.536, 50, 56, false },
+	{ "The Temple of Atal'Hakkar", 1435, 0.699, 0.536, 50, 56, false },
+	{ "Stratholme",              1423, 0.308, 0.144, 58, 60, false },
+	{ "Ruins of Ahn'Qiraj",      1451, 0.286, 0.924, 60, 60, true  },
+	{ "Temple of Ahn'Qiraj",     1451, 0.286, 0.924, 60, 60, true  },
+	{ "Ahn'Qiraj",               1451, 0.286, 0.924, 60, 60, true  },
+	{ "Stormwind Stockade",      1453, 0.423, 0.590, 24, 32, false },
+}
+
 -- Fast cached index of the player's active Quest Log quests grouped by zone uiMapID and by dungeon/raid
 -- (skips Special categories like Crafting/Professions/Class that already have their own collapsible bars).
 -- Used by continent maps so zones and individual dungeon headers surface instantly with zero heavy DB scans.
@@ -2225,23 +2285,7 @@ function Core.getActiveQuestsByZone()
 				end
 			end
 		end
-		-- Standard multi-wing instance aliases (Blackrock Mountain, Ahn'Qiraj, Sunken Temple, Stratholme)
-		local extraDungeons = {
-			{ "Blackrock Depths",        1427, 0.348, 0.853, 52, 60, false },
-			{ "Blackrock Spire",         1428, 0.294, 0.383, 55, 60, false },
-			{ "Lower Blackrock Spire",   1428, 0.294, 0.383, 55, 60, false },
-			{ "Upper Blackrock Spire",   1428, 0.294, 0.383, 58, 60, false },
-			{ "Molten Core",             1427, 0.348, 0.853, 60, 60, true  },
-			{ "Blackwing Lair",          1428, 0.294, 0.383, 60, 60, true  },
-			{ "Sunken Temple",           1435, 0.699, 0.536, 50, 56, false },
-			{ "Temple of Atal'Hakkar",   1435, 0.699, 0.536, 50, 56, false },
-			{ "The Temple of Atal'Hakkar", 1435, 0.699, 0.536, 50, 56, false },
-			{ "Stratholme",              1423, 0.308, 0.144, 58, 60, false },
-			{ "Ruins of Ahn'Qiraj",      1451, 0.286, 0.924, 60, 60, true  },
-			{ "Temple of Ahn'Qiraj",     1451, 0.286, 0.924, 60, 60, true  },
-			{ "Ahn'Qiraj",               1451, 0.286, 0.924, 60, 60, true  },
-			{ "Stormwind Stockade",      1453, 0.423, 0.590, 24, 32, false },
-		}
+		local extraDungeons = Special.EXTRA_DUNGEONS
 		for ei = 1, #extraDungeons do
 			local ed = extraDungeons[ei]
 			local info = {
@@ -3084,6 +3128,335 @@ function Core.getInstanceQuestSummary(inst)
 	return summary
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- The Dungeons tab: every dungeon and raid with the player's quests for it and the quests to be done before them
+
+-- Questie keeps these among its dungeons, but nobody goes there for a dungeon's quests: the battlegrounds, the tram,
+-- the two halls of honour and the Darkmoon Faire
+Special.NOT_DUNGEONS = { [2597] = true, [3277] = true, [3358] = true, [2257] = true, [2917] = true, [2918] = true, [5861] = true }
+
+-- Our own entrance and levels for a dungeon's English name: { mapID, nx, ny, minLvl, maxLvl, isRaid }, or nil
+function Special.dungeonMeta(name)
+	local index = Special.dungeonMetaIndex
+	if not index then
+		index = {}
+		local function add(alias, meta, over)
+			local k = normDungeonName(alias)
+			if k ~= "" and (over or not index[k]) then index[k] = meta end
+		end
+		for mid, list in pairs(ns.DUNGEONS or {}) do
+			for _, e in ipairs(list) do
+				if not e[7] or ns.isForever then
+					local meta = { mapID = mid, nx = e[1], ny = e[2], minLvl = e[4], maxLvl = e[5], isRaid = e[6] == true }
+					add(e[3], meta)
+					add((e[3]:gsub("%s*%b()", "")), meta)
+				end
+			end
+		end
+		for _, e in ipairs(Special.EXTRA_DUNGEONS) do
+			add(e[1], { mapID = e[2], nx = e[3], ny = e[4], minLvl = e[5], maxLvl = e[6], isRaid = e[7] == true }, true)
+		end
+		Special.dungeonMetaIndex = index
+	end
+	return index[normDungeonName(name)]
+end
+
+-- The dungeons and raids Questie has quests for, for this character's race and class. Wings with a place of their own
+-- in Questie (Dire Maul) are one dungeon here. maps = the zones one of its entrances is in.
+function Core.getDungeonList()
+	local m = getQuestieModules()
+	local ZDB = m and m.ZoneDB
+	if not ZDB or type(ZDB.GetDungeons) ~= "function" then return {} end
+	if PerfCache.dungeonList then return PerfCache.dungeonList end
+	local okD, dungeons = pcall(ZDB.GetDungeons, ZDB)
+	if not okD or type(dungeons) ~= "table" then return {} end
+
+	local ids = {}
+	for id, entry in pairs(dungeons) do
+		if type(id) == "number" and not Special.NOT_DUNGEONS[id] and type(entry) == "table" and type(entry[1]) == "string" then
+			ids[#ids + 1] = id
+		end
+	end
+	table.sort(ids)
+
+	local list, byKey = {}, {}
+	for _, id in ipairs(ids) do
+		local entry = dungeons[id]
+		local key = normDungeonName(entry[1])
+		local areas = { id }
+		if type(entry[2]) == "table" then
+			for _, alt in ipairs(entry[2]) do areas[#areas + 1] = alt end
+		end
+		local quests = nil
+		for _, aid in ipairs(areas) do
+			for qid in pairs(type(m.Journey.zoneMap[aid]) == "table" and m.Journey.zoneMap[aid] or {}) do
+				local n = tonumber(qid)
+				if n then
+					quests = quests or {}
+					quests[n] = true
+				end
+			end
+		end
+		local d = byKey[key]
+		if quests and not d then
+			local meta = Special.dungeonMeta(entry[1]) or {}
+			local name = entry[1]
+			if type(ZDB.GetLocalizedDungeonName) == "function" then
+				local okN, n = pcall(ZDB.GetLocalizedDungeonName, ZDB, id)
+				if okN and type(n) == "string" and n ~= "" and not ns.isSecret(n) then name = n end
+			end
+			d = {
+				key = key, id = id, name = name, questIds = {}, areaIds = {}, maps = {},
+				mapID = meta.mapID, nx = meta.nx, ny = meta.ny,
+				minLvl = meta.minLvl, maxLvl = meta.maxLvl, isRaid = meta.isRaid == true,
+			}
+			if meta.mapID then d.maps[meta.mapID] = true end
+			byKey[key] = d
+			list[#list + 1] = d
+		end
+		if d then
+			for _, aid in ipairs(areas) do d.areaIds[aid] = true end
+			for qid in pairs(quests or {}) do d.questIds[qid] = true end
+			for _, loc in ipairs(type(entry[4]) == "table" and entry[4] or {}) do
+				local okM, mid = pcall(ZDB.GetUiMapIdByAreaId, ZDB, loc[1])
+				if okM and type(mid) == "number" then
+					d.maps[mid] = true
+					if not d.mapID then d.mapID, d.nx, d.ny = mid, (loc[2] or 0) / 100, (loc[3] or 0) / 100 end
+				end
+			end
+		end
+	end
+	-- A dungeon we have no levels for takes them from its quests
+	for _, d in ipairs(list) do
+		if not d.minLvl then
+			for qid in pairs(d.questIds) do
+				local _, lvl = queryQuestNameAndLevel(m.DB, qid)
+				if lvl > 0 then
+					d.minLvl = math.min(d.minLvl or lvl, lvl)
+					d.maxLvl = math.max(d.maxLvl or lvl, lvl)
+				end
+			end
+		end
+	end
+	table.sort(list, function(a, b)
+		if a.isRaid ~= b.isRaid then return b.isRaid end
+		if (a.minLvl or 0) ~= (b.minLvl or 0) then return (a.minLvl or 0) < (b.minLvl or 0) end
+		if (a.maxLvl or 0) ~= (b.maxLvl or 0) then return (a.maxLvl or 0) < (b.maxLvl or 0) end
+		return a.name < b.name
+	end)
+	if #list > 0 then PerfCache.dungeonList = list end
+	return list
+end
+
+-- How the player stands with a quest: "done", "active" (in the log), "available", "locked" (another quest comes first),
+-- "level" or "reputation" (too low for it), or nil when it is none of theirs: the other faction's, another class's,
+-- a repeatable or event quest, or one that is not in the game
+function Special.questStatus(m, qid)
+	local memo = PerfCache.questStatus[qid]
+	if memo ~= nil then return memo or nil end
+	local QDB = m.DB
+	local DS = QDB.DoableStates
+	local hidden = m.Corrections and m.Corrections.hiddenQuests
+	local hideOnMap = m.Blacklist and m.Blacklist.HIDE_ON_MAP
+	local status = nil
+	if isQuestOnLogAPI(qid) then
+		status = "active"
+	elseif isQuestCompletedAPI(qid) then
+		status = "done"
+	elseif not (QDB.QuestPointers and not QDB.QuestPointers[qid])
+		and not (hidden and hidden[qid] and hidden[qid] ~= hideOnMap)
+		and not (m.Event and m.Event.IsEventQuest and m.Event.IsEventQuest(qid))
+		and not (QDB.IsRepeatable and QDB.IsRepeatable(qid))
+		and not (QDB.IsDailyQuest and QDB.IsDailyQuest(qid))
+		and not (QDB.IsWeeklyQuest and QDB.IsWeeklyQuest(qid))
+		and not Special.isForOthers(m, qid) then
+		local state = questDoableState(QDB, qid)
+		if state == nil then
+			status = nil
+		elseif state == DS.AVAILABLE or state == DS.PARENT_ACTIVE then
+			status = "available"
+		elseif state == DS.COMPLETED or state == DS.NEXTQUESTINCHAIN_ACTIVE_OR_COMPLETED
+			or state == DS.EXCLUSIVE_COMPLETED or state == DS.BREADCRUMB_FOLLOWUP then
+			status = "done"
+		elseif state == DS.NO_PREQUESTSINGLE or state == DS.NO_PREQUESTGROUP or state == DS.PARENT_INACTIVE
+			or state == DS.ENABLING_QUEST_MISSING then
+			status = "locked"
+		elseif state == DS.LEVEL_TOO_LOW then
+			status = "level"
+		elseif state == DS.MISSING_REPUTATION then
+			status = "reputation"
+		end
+	end
+	PerfCache.questStatus[qid] = status or false
+	return status
+end
+
+-- The quests still to be done before this one, in the order they are to be done: { { id, status }, ... }
+function Special.questsBefore(m, questId)
+	local out, seen = {}, { [questId] = true }
+	local function visit(qid, depth)
+		local pres, mode = getQuestPreIDs(m.DB, qid)
+		if not pres then
+			-- Not a quest that must be finished, but one that must be in the log (or done) for this one to show up
+			for _, field in ipairs({ "parentQuest", "availableStartingWith" }) do
+				local okP, p = pcall(m.DB.QueryQuestSingle, qid, field)
+				if okP and type(p) == "number" and p > 0 then pres, mode = { p }, "one" break end
+			end
+		end
+		if not pres then return end
+		local todo = {}
+		for _, p in ipairs(pres) do
+			p = type(p) == "number" and math.abs(p) or 0 -- Questie marks some with a minus
+			local st = p > 0 and Special.questStatus(m, p) or nil
+			if mode == "one" and st == "done" then return end
+			if st and st ~= "done" then todo[#todo + 1] = { id = p, status = st } end
+		end
+		if mode == "one" and #todo > 1 then
+			-- Any one of them will do: the one in the log, else one that can be taken now, else the first
+			local rank = { active = 1, available = 2 }
+			local best = todo[1]
+			for i = 2, #todo do
+				if (rank[todo[i].status] or 3) < (rank[best.status] or 3) then best = todo[i] end
+			end
+			todo = { best }
+		end
+		for _, t in ipairs(todo) do
+			if not seen[t.id] then
+				seen[t.id] = true
+				if t.status ~= "active" and t.status ~= "available" and depth < 40 then visit(t.id, depth + 1) end
+				out[#out + 1] = t
+			end
+		end
+	end
+	visit(questId, 1)
+	return out
+end
+
+-- What is already known of a dungeon's quests without working anything out: summary (or nil), known
+function Core.peekDungeonQuests(dungeon)
+	local cached = questCache["dungeon:" .. dungeon.key]
+	return cached or nil, cached ~= nil
+end
+
+-- The player's quests for a dungeon that are not done: first the ones in the log, then the ones to be taken now, then
+-- the ones that need something first. `steps` has the quests to be done before it, in their order (none for most). A
+-- quest that several others need is one and the same record in all of them, also when it is one of the dungeon's own.
+function Core.getDungeonQuests(dungeon)
+	local cacheKey = "dungeon:" .. dungeon.key
+	local cached = questCache[cacheKey]
+	if cached ~= nil then return cached or nil end
+	local m = getQuestieModules()
+	if not m then return nil end
+
+	local sum = { quests = {}, completed = 0, available = 0, active = 0, locked = 0 }
+	local own = {}
+	local pLvl = Core.getPlayerLevel()
+	local function record(qid, status, title, level)
+		local shown = (status == "level" or status == "reputation") and "locked" or status
+		local prio = status == "active" and 1 or (status == "available" and 2 or 3)
+		local rec = buildMissingQuestRecord(m, qid, shown, prio, dungeon.name, title, level, dungeon.isRaid)
+		if shown ~= "active" then
+			local okR, need = pcall(m.DB.QueryQuestSingle, qid, "requiredLevel")
+			if okR and type(need) == "number" and type(pLvl) == "number" and need > pLvl then rec.needLevel = need end
+			rec.needReputation = status == "reputation"
+		end
+		return rec
+	end
+	local function addOwn(qid, status, title, level)
+		local rec = record(qid, status, title, level)
+		own[qid] = rec
+		sum[rec.status] = sum[rec.status] + 1
+		sum.quests[#sum.quests + 1] = rec
+	end
+
+	for qid in pairs(dungeon.questIds) do
+		local status = Special.questStatus(m, qid)
+		if status == "done" then
+			sum.completed = sum.completed + 1
+		elseif status then
+			addOwn(qid, status)
+		end
+	end
+	-- Quests in the log that the game files under this dungeon, but Questie does not (or does not know)
+	Core.getActiveQuestsByZone()
+	for _, dg in ipairs(PerfCache.activeDungeons or {}) do
+		local k = normDungeonName(dg.name)
+		if k == dungeon.key or k == normDungeonName(dungeon.name) then
+			for _, aq in ipairs(dg.quests) do
+				if not own[aq.id] then addOwn(aq.id, "active", aq.name, aq.level) end
+			end
+		end
+	end
+	if #sum.quests == 0 and sum.completed == 0 then
+		questCache[cacheKey] = false
+		return nil
+	end
+
+	for _, rec in ipairs(sum.quests) do
+		rec.complete = rec.status == "active" and Core.isQuestComplete(rec.id) or false
+	end
+	for _, rec in ipairs(sum.quests) do
+		rec.steps = {}
+		for i, t in ipairs(rec.status == "locked" and Special.questsBefore(m, rec.id) or {}) do
+			local step = own[t.id]
+			if not step then
+				step = record(t.id, t.status)
+				step.dungeon, step.steps = nil, {}
+				step.complete = t.status == "active" and Core.isQuestComplete(t.id) or false
+				own[t.id] = step
+			end
+			rec.steps[i] = step
+		end
+	end
+	table.sort(sum.quests, function(a, b)
+		if a.complete ~= b.complete then return a.complete end
+		if a.prio ~= b.prio then return a.prio < b.prio end
+		if #a.steps ~= #b.steps then return #a.steps < #b.steps end
+		if a.level ~= b.level then return a.level < b.level end
+		if a.name ~= b.name then return a.name < b.name end
+		return a.id < b.id
+	end)
+	questCache[cacheKey] = sum
+	return sum
+end
+
+-- Who gives a quest and where: as resolveQuestStartLocation, and for someone who stands inside a dungeon the dungeon's
+-- entrance (inside = true). A quest that starts from an item has no place: nil and the item's name.
+function Core.getQuestGiver(questId, preferredMapID)
+	local loc = Core.resolveQuestStartLocation(questId, preferredMapID)
+	if loc then return loc end
+	local m = getQuestieModules()
+	if not m or not questId then return nil end
+	local QDB, ZDB = m.DB, m.ZoneDB
+	local okS, by = pcall(QDB.QueryQuestSingle, questId, "startedBy")
+	if not okS or type(by) ~= "table" then return nil end
+	if type(ZDB.GetDungeonLocation) == "function" then
+		for group, query in ipairs({ QDB.QueryNPCSingle or false, QDB.QueryObjectSingle or false }) do
+			for _, eid in ipairs(query and type(by[group]) == "table" and by[group] or {}) do
+				local okSp, spawns = pcall(query, eid, "spawns")
+				for aid in pairs(okSp and type(spawns) == "table" and spawns or {}) do
+					local okL, locs = pcall(ZDB.GetDungeonLocation, ZDB, aid)
+					local at = okL and type(locs) == "table" and locs[1]
+					local okM, mid = pcall(ZDB.GetUiMapIdByAreaId, ZDB, at and at[1])
+					if at and okM and type(mid) == "number" and type(at[2]) == "number" and type(at[3]) == "number" then
+						local okN, name = pcall(query, eid, "name")
+						return {
+							mapID = mid, nx = at[2] / 100, ny = at[3] / 100, inside = true,
+							giverName = okN and type(name) == "string" and name or nil,
+							giverKind = group == 1 and "NPC" or "Object",
+						}
+					end
+				end
+			end
+		end
+	end
+	if type(by[3]) == "table" and type(by[3][1]) == "number" and QDB.QueryItemSingle then
+		local okN, name = pcall(QDB.QueryItemSingle, by[3][1], "name")
+		if okN and type(name) == "string" and name ~= "" then return nil, name end
+	end
+	return nil
+end
+
 -- Detailed chain, reward, and (when includeFull=true) description + starter/finisher info for a quest
 function Core.getQuestDetails(questId, preferredMapID, includeFull)
 	local m = getQuestieModules()
@@ -3097,7 +3470,7 @@ function Core.getQuestDetails(questId, preferredMapID, includeFull)
 	if preList then
 		for i = 1, #preList do
 			local pid = preList[i]
-			if type(pid) == "number" and pid > 0 then
+			if type(pid) == "number" and pid > 0 and not (#preList > 1 and Special.isForOthers(m, pid)) then
 				local pn, pl = queryQuestNameAndLevel(QDB, pid)
 				preQuests[#preQuests + 1] = {
 					id = pid,
@@ -3128,8 +3501,9 @@ function Core.getQuestDetails(questId, preferredMapID, includeFull)
 	local chainRoot = nil
 	if #preQuests > 0 then
 		local backVis = { [questId] = true }
-		local walkId = questId
-		for _ = 1, 8 do
+		local first = Special.questsBefore(m, questId)[1]
+		local walkId = first and first.id or questId
+		for _ = 1, first and 0 or 8 do
 			local pIds = getQuestPreIDs(QDB, walkId)
 			local pick = nil
 			if pIds then
@@ -3151,7 +3525,8 @@ function Core.getQuestDetails(questId, preferredMapID, includeFull)
 				id = walkId,
 				name = rn,
 				level = rl,
-				loc = Core.resolveQuestStartLocation(walkId, preferredMapID),
+				loc = first and first.status == "active" and Core.resolveActiveQuestNavTarget(walkId, preferredMapID)
+					or Core.getQuestGiver(walkId, preferredMapID),
 			}
 		end
 	end
@@ -3203,7 +3578,7 @@ function Core.getQuestDetails(questId, preferredMapID, includeFull)
 		elseif okO and type(ot) == "string" and ot ~= "" then
 			objLines = { ot }
 		end
-		startLoc = Core.resolveQuestStartLocation(questId, preferredMapID)
+		startLoc = Core.getQuestGiver(questId, preferredMapID)
 		finishLoc = Core.resolveQuestFinishLocation(questId, preferredMapID)
 	end
 
@@ -4426,6 +4801,19 @@ local function resolveQuestEntityLocation(questId, fieldName, preferredMapID)
 
 	local function pickFromEntities(idList, queryFn, kind)
 		if type(idList) ~= "table" or #idList == 0 then return nil end
+		if kind == "NPC" and #idList > 1 then
+			-- A quest may have someone on each side (one in Stormwind, one in Orgrimmar): the player's own come first
+			local myFaction = UnitFactionGroup and UnitFactionGroup("player")
+			local other = not ns.isSecret(myFaction) and (myFaction == "Alliance" and "H" or myFaction == "Horde" and "A") or nil
+			local mine, theirs = {}, {}
+			for i = 1, #idList do
+				local okF, friendly = pcall(queryFn, idList[i], "friendlyToFaction")
+				local to = (okF and other and friendly == other) and theirs or mine
+				to[#to + 1] = idList[i]
+			end
+			for i = 1, #theirs do mine[#mine + 1] = theirs[i] end
+			idList = mine
+		end
 		local fallback = nil
 		for i = 1, #idList do
 			local eid = idList[i]

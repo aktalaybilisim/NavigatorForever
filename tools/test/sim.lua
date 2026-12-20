@@ -339,6 +339,8 @@ local mockQuestieDungeons = {
 	[16842] = { "Krol'dok Stronghold", { 16843 }, nil, { { 16700, 37.5, 37.3 } } },
 	[1581] = { "The Deadmines", {}, nil, { { 40, 42.5, 71.7 } } },
 }
+-- Questie before 12.19: IsDoableVerbose(questId, debugPrint, returnText, returnBrief); since then without debugPrint
+mockOldQuestie = false -- a global: the main chunk is at its limit of 200 locals
 local mockQuestieMods = {
 	QuestieSearchResults = {
 		GetDetailFrame = function(_, kind, id) mockOpenedQuestieDetail = kind .. ":" .. tostring(id) end,
@@ -372,7 +374,10 @@ local mockQuestieMods = {
 		IsWeeklyQuest = function() return false end,
 		IsGroupQuest = function(id) return id == 1101 end, -- elite
 		IsRaidQuest = function() return false end,
-		IsDoableVerbose = function(id)
+		IsDoableVerbose = function(id, a, b)
+			local returnText = a
+			if mockOldQuestie then returnText = b end
+			if not returnText then return nil, nil, 0 end -- Questie names the reason only along with a text
 			if mockCompletedQuests[id] then return false, nil, 1 end
 			if id == 1002 then return true, nil, 0 end -- available
 			if id == 1003 then return false, nil, 2 end -- active in log
@@ -1898,6 +1903,432 @@ for _, line in ipairs(doneTip) do if line:find("Teslim edilmeye haz", 1, true) t
 expect(doneTipStatus, "The completed quest's tooltip says it is complete and ready to turn in")
 mockReadyTurnIn[1102] = nil
 nsC.UI.refreshMenu()
+
+-- Scenario 15b: The Dungeons filter: a dungeon picked by the player shows its quests, the ones to be done before them in
+-- their order, and the givers of what can be taken now on the map; each faction only its own
+;(function()
+	-- Both forms of Questie's function tell a locked quest from an available one
+	for _, old in ipairs({ false, true }) do
+		mockOldQuestie = old
+		nsC.Core.clearQuestCache(true)
+		local st = {}
+		for _, q in ipairs(nsC.Core.getZoneQuestSummary(1429).missing) do st[q.id] = q.status end
+		expect(st[1002] == "available" and st[1004] == "locked" and st[1003] == "active" and st[1006] == nil,
+			"Questie " .. (old and "before" or "since") .. " 12.19: a quest behind another one is locked, another race's is left out")
+	end
+	mockOldQuestie = false
+
+	local Q, Z, J = mockQuestieMods.QuestieDB, mockQuestieMods.ZoneDB, mockQuestieMods.QuestieJourney
+	local old = { query = Q.QueryQuestSingle, npc = Q.QueryNPCSingle, item = Q.QueryItemSingle, doable = Q.IsDoableVerbose, ptr = Q.QuestPointers,
+		zoneMap = J.zoneMap, byArea = Z.GetUiMapIdByAreaId, dungeons = mockQuestieDungeons, onQuest = C_QuestLog.IsOnQuest,
+		faction = UnitFactionGroup, level = UnitLevel, info = C_Map.GetMapInfo, toWorld = C_Map.GetWorldPosFromMapPos,
+		fromWorld = C_Map.GetMapPosFromWorldPos, vector = CreateVector2D }
+	local DS = Q.DoableStates
+	DS.LEVEL_TOO_LOW, DS.MISSING_REPUTATION = 4, 9
+	-- [id] = { name, level, zone area, giver, { before }, "one" | "all", only for, needs level }
+	local quests = {
+		[8001] = { "Red Silk Bandanas", 17, 1581, 8104, { 8002 } },
+		[8002] = { "The Defias Brotherhood 3", 18, 40, 8103, { 8003 } },
+		[8003] = { "The Defias Brotherhood 2", 18, 40, 8103, { 8004, 8005 }, "all" },
+		[8004] = { "The Defias Brotherhood 1", 18, 40, 8103 },
+		[8005] = { "Poor Old Blanchy", 12, 40, 8103 },
+		[8006] = { "Collecting Memories", 18, 1581, 8101 },
+		[8007] = { "Oh Brother", 20, 1581, 8101 },
+		[8008] = { "Slay the Alliance in Deadmines", 18, 1581, 8102 },       -- a Horde giver, no race set in the data
+		[8009] = { "An Underground Letter", 22, 1581, nil, nil, nil, nil, nil, 7001 }, -- starts from an item
+		[8010] = { "Too Early", 30, 1581, 8101, nil, nil, nil, 25 },
+		[8011] = { "Two Ways In", 19, 1581, 8107, { 8012, 8013 } },
+		[8012] = { "The Horde's Way", 18, 40, 8102, nil, nil, "Horde" },
+		[8013] = { "The Alliance's Way", 18, 40, 8103, nil, nil, "Alliance" },
+		[8014] = { "The Second Half", 21, 1581, 8105, { 8001 } },
+		[8021] = { "Deep Fires", 16, 2437, 8102, nil, nil, "Horde" },
+		[8031] = { "Core Matters", 60, 2717, 8106 },
+	}
+	for i = 1, 9 do -- a long row of quests before the last one
+		quests[8040 + i] = { "Link " .. i, 50 + i, i == 9 and 2437 or 1637, 8102, i > 1 and { 8039 + i } or nil, nil, "Horde" }
+	end
+	local npcs = {
+		[8101] = { "Wilder Thistlenettle", "A", 1519, 65.4, 21.2 },
+		[8102] = { "Neeru Fireblade", "H", 1637, 49.5, 50.6 },
+		[8103] = { "Gryan Stoutmantle", "A", 40, 56.3, 47.5 },
+		[8104] = { "Scout Riell", "A", 40, 56.7, 47.3 },
+		[8105] = { "A Captive", "AH", 1581, -1, -1 }, -- stands inside the dungeon
+		[8106] = { "Lothos Riftwaker", "AH", 51, 35, 85 },
+		[8107] = { "A Wanderer", "AH", 40, 30, 30 },
+	}
+	local mapOf = { [40] = 1436, [1519] = 1453, [1637] = 1454, [51] = 1427 }
+	local done, log, ready = {}, { [8007] = true }, {}
+	local side, level = "Alliance", 20
+	local function state(id)
+		local q = quests[id]
+		if not q then return nil end
+		if done[id] then return DS.COMPLETED end
+		if log[id] then return DS.QUEST_LOG end
+		if q[7] and q[7] ~= side then return DS.WRONG_RACE end
+		if q[8] and level < q[8] then return DS.LEVEL_TOO_LOW end
+		local met, all = false, true
+		for _, p in ipairs(q[5] or {}) do met, all = met or done[p] == true, all and done[p] == true end
+		if q[5] and not (q[6] == "all" and all or q[6] ~= "all" and met) then return q[6] == "all" and DS.NO_PREQUESTGROUP or DS.NO_PREQUESTSINGLE end
+		return DS.AVAILABLE
+	end
+	Q.IsDoableVerbose = function(id, returnText, ...)
+		if quests[id] then return nil, nil, returnText and state(id) or DS.AVAILABLE end
+		return old.doable(id, returnText, ...)
+	end
+	Q.QueryQuestSingle = function(id, field)
+		local q = quests[id]
+		if not q then return old.query(id, field) end
+		if field == "name" then return q[1] elseif field == "questLevel" then return q[2] elseif field == "zoneOrSort" then return q[3] end
+		if field == "startedBy" then return { q[4] and { q[4] } or nil, nil, q[9] and { q[9] } or nil } end
+		if field == "finishedBy" then return { { q[4] or 8103 } } end
+		if field == "preQuestSingle" then return q[6] ~= "all" and q[5] or nil elseif field == "preQuestGroup" then return q[6] == "all" and q[5] or nil end
+		if field == "requiredLevel" then return q[8] or 1 end
+		return nil
+	end
+	Q.QueryNPCSingle = function(id, field)
+		local n = npcs[id]
+		if not n then return old.npc(id, field) end
+		if field == "name" then return n[1] elseif field == "friendlyToFaction" then return n[2] elseif field == "spawns" then return { [n[3]] = { { n[4], n[5] } } } end
+	end
+	Q.QueryItemSingle = function(id, field) return id == 7001 and field == "name" and "A Torn Letter" or nil end
+	Q.QuestPointers = setmetatable({}, { __index = function(_, id) return quests[id] and 1 or old.ptr[id] end })
+	mockQuestieDungeons = {
+		[1581] = { "The Deadmines", {}, 40, { { 40, 42.5, 71.7 } } },
+		[2437] = { "Ragefire Chasm", {}, 1637, { { 1637, 52.6, 49.0 } } },
+		[2717] = { "Molten Core", {}, 51, { { 51, 34.8, 85.3 } } },
+		[2597] = { "Alterac Valley", {}, 36, { { 36, 40, 40 } } },
+	}
+	J.zoneMap = { [12] = old.zoneMap[12], [1581] = {}, [2437] = {}, [2717] = {}, [2597] = { [8006] = true } }
+	for id, q in pairs(quests) do if J.zoneMap[q[3]] then J.zoneMap[q[3]][id] = true end end
+	Z.GetUiMapIdByAreaId = function(self, aid) return mapOf[aid] or old.byArea(self, aid) end
+	C_QuestLog.IsOnQuest = function(id) return log[id] == true end
+	mockQuestObjectives[8007] = { { text = "1/4 Miners' Union Card", finished = false, numFulfilled = 1, numRequired = 4 } }
+	UnitFactionGroup = function() return side end
+	UnitLevel = function() return level end
+	C_Map.GetMapInfo = function(id)
+		local names = { [1436] = "Westfall", [1453] = "Stormwind City", [1454] = "Orgrimmar", [1427] = "Searing Gorge" }
+		return names[id] and { mapID = id, name = names[id], mapType = 3 } or old.info(id)
+	end
+
+	local m = NavigatorForeverMenuFrame
+	local sub = m._subBars.quests
+	local function reset()
+		nsC.Core.clearQuestCache(true)
+		nsC.UI.refreshAll()
+		runTimers()
+	end
+	-- The list as text: a header with "+" (closed) or "-" (open), a pre-quest with its number, a quest with its status
+	local function rows()
+		local out = {}
+		for _, ch in ipairs(m._listHolder._children) do
+			local it = ch:IsShown() and ch._item
+			if it and it.kind == "categoryHeader" then
+				out[#out + 1] = (it.expanded and "-" or "+") .. it.plainName
+			elseif it and it.kind == "quest" then
+				out[#out + 1] = (it.stepNo and (it.stepNo .. "/" .. it.stepCount .. ":") or "") .. it.quest.id .. it.quest.status:sub(1, 2)
+			elseif it then
+				out[#out + 1] = it.kind
+			end
+		end
+		return table.concat(out, " ")
+	end
+	local function row(what)
+		for _, ch in ipairs(m._listHolder._children) do
+			local it = ch:IsShown() and ch._item
+			if it and (it.plainName == what and it.kind == "categoryHeader" or it.quest and it.quest.id == what or it.kind == what) then return ch end
+		end
+	end
+	local function click(what, btn)
+		local r = row(what)
+		r._OnClick(r, btn or "LeftButton")
+		runTimers()
+	end
+	local function pins()
+		local out = {}
+		for _, f in ipairs(frames) do
+			if f._spot and f._shown then out[#out + 1] = f end
+		end
+		local function lowest(pin)
+			local id = math.huge
+			for _, e in ipairs(pin._spot.quests) do id = math.min(id, e.quest.id) end
+			return id
+		end
+		table.sort(out, function(a, b) return lowest(a) < lowest(b) end)
+		return out
+	end
+	local function pinIds()
+		local out = {}
+		for _, p in ipairs(pins()) do
+			local ids = {}
+			for _, e in ipairs(p._spot.quests) do ids[#ids + 1] = e.quest.id end
+			table.sort(ids)
+			out[#out + 1] = table.concat(ids, "+")
+		end
+		return table.concat(out, " ")
+	end
+	local function tipOf(frame)
+		local lines = {}
+		GameTooltip.AddLine = function(_, line) lines[#lines + 1] = tostring(line) end
+		frame._OnEnter(frame)
+		GameTooltip.AddLine = nil
+		return table.concat(lines, "\n")
+	end
+	local function has(text, what) return text ~= nil and text:find(what, 1, true) ~= nil end
+
+	WorldMapFrame:SetMapID(1436)
+	reset()
+	local countsBefore = sub._fltAvail._label:GetText()
+	sub._fltDungeons._OnClick(sub._fltDungeons)
+	runTimers()
+	expect(rows() == "+The Deadmines +Molten Core" and sub._fltDungeons._active == true and sub._fltAll._active == false,
+		"Dungeons: the dungeons with quests for an Alliance character, by level, raids last, no battleground (" .. rows() .. ")")
+	expect(sub._fltAvail._label:GetText() == countsBefore and #pins() == 0, "The other filters keep their counts, and nothing is marked before a dungeon is picked")
+	expect(row("The Deadmines")._item.hasHere == true and row("Molten Core")._item.hasHere == false
+		and has(row("The Deadmines")._item.display, "[17-26]") and row("The Deadmines")._item.right == "(7)"
+		and row("The Deadmines")._right:IsShown() and row("The Deadmines")._catToggle:IsShown(),
+		"A dungeon of the player's level is lit; the header has its levels and how many quests are left")
+
+	click("The Deadmines")
+	expect(rows() == "-The Deadmines 8007ac 8006av 8009av 8010lo 8011lo 1/1:8013av 8001lo 1/4:8004av 2/4:8005av 3/4:8003lo 4/4:8002lo 8014lo +Molten Core",
+		"The picked dungeon: the quest in the log, the available ones, then each locked one with what comes before it, in order, nothing twice, nothing of the Horde's (" .. rows() .. ")")
+	expect(has(row(8007)._item.sub, "1/4 Miners' Union Card") and has(row(8006)._item.sub, "Stormwind City") and has(row(8006)._item.sub, "Wilder Thistlenettle")
+		and has(row(8009)._item.sub, "A Torn Letter") and row(8010)._item.right == "Sv 25" and has(row(8001)._item.sub, "4 ön görev"),
+		"A row says what is left to do, who gives the quest and where, the item it starts from, the level it needs or how many come first")
+	expect(row(8004)._item.indent == 16 and row(8004)._icon._at[2] == 20 and row(8001)._icon._at[2] == 4 and not has(row(8001)._item.display, " D "),
+		"A pre-quest stands a little to the right; a quest under its dungeon's header needs no D")
+	local tip = tipOf(row(8001))
+	expect(has(tip, "caklar (4):") and has(tip, "1. |cffffd140[!]|r [18] The Defias Brotherhood 1") and has(tip, "4. [18] The Defias Brotherhood 3")
+		and tip:find("Brotherhood 1", 1, true) < tip:find("Brotherhood 3", 1, true), "A locked quest's tooltip lists all that comes before it, in order")
+	expect(has(tipOf(row(8003)), "Ön görev 3/4: Red Silk Bandanas") and has(tipOf(row(8010)), "25. seviye gerekiyor")
+		and has(tipOf(row(8009)), "yor: A Torn Letter") and has(tipOf(row(8014)), "Zincir Ba"), "A pre-quest's tooltip names the quest it is for; a level or an item is told")
+
+	-- On the map: who gives what can be taken now
+	expect(pinIds() == "8004+8005+8013", "Westfall: one mark at Gryan Stoutmantle for his three quests (" .. pinIds() .. ")")
+	local gryan = pins()[1]
+	tip = tipOf(gryan)
+	expect(has(tip, "Gryan Stoutmantle") and has(tip, "Zindan: The Deadmines") and has(tip, "Two Ways In") and has(tip, "Red Silk Bandanas") and gryan._badge._atlas == "Dungeon",
+		"The mark's tooltip has the giver, the dungeon and the quest each one leads to")
+	nsC.Core.clearWaypoint()
+	gryan._OnClick(gryan, "LeftButton")
+	expect(nsC.activeTarget ~= nil and nsC.activeTarget.mapID == 1436 and math.abs(nsC.activeTarget.nx - 0.563) < 0.001, "A click on the mark leads the arrow to the giver")
+	gryan._OnClick(gryan, "LeftButton")
+	expect(nsC.activeTarget == nil, "A second click takes the arrow away")
+
+	-- A right-click in the list: to the first quest of the row, and the map goes there
+	click(8006, "RightButton")
+	expect(WorldMapFrame:GetMapID() == 1453 and nsC.activeTarget.mapID == 1453 and pinIds() == "8006" and has(rows(), "-The Deadmines 8007ac"),
+		"A right-click on a quest opens its giver's map, with the mark there and the list still on the dungeon")
+	click(8001, "RightButton")
+	expect(WorldMapFrame:GetMapID() == 1436 and nsC.activeTarget.mapID == 1436, "A right-click on a locked quest leads to the first one before it")
+
+	-- A left-click opens the quest's details, and the map goes to the one who gives it, whose mark is the big one
+	local function pickedPin()
+		for _, p in ipairs(pins()) do if p._spot.picked then return p end end
+	end
+	local function detail() return m._detailHolder:IsShown() end
+	local function back()
+		m._subBars.detail._backBtn._OnClick(m._subBars.detail._backBtn)
+		runTimers()
+	end
+	nsC.Core.clearWaypoint()
+	click(8006)
+	expect(detail() and WorldMapFrame:GetMapID() == 1453 and pickedPin() ~= nil and pickedPin()._spot.picked.id == 8006 and pickedPin()._pulse:IsShown()
+		and nsC.activeTarget == nil, "A click on a quest shows its details and its giver's map, with the giver marked")
+	m._subBars.detail._navBtn._OnClick(m._subBars.detail._navBtn)
+	runTimers()
+	expect(nsC.activeTarget ~= nil and nsC.activeTarget.mapID == 1453 and math.abs(nsC.activeTarget.nx - 0.654) < 0.001 and detail(),
+		"Start Navigation leads the arrow to the same giver")
+	back()
+	expect(not detail() and has(rows(), "-The Deadmines 8007ac") and pickedPin() == nil and pinIds() == "8006" and not pins()[1]._pulse:IsShown(),
+		"Back in the list the giver is marked like the others")
+	click(8001)
+	expect(WorldMapFrame:GetMapID() == 1436 and pickedPin() ~= nil and pickedPin()._spot.picked.id == 8004 and #pins() == 1,
+		"For a locked quest the mark is at the giver of the first one before it")
+	back()
+
+	-- In the other lists too, where the map stays
+	sub._fltAvail._OnClick(sub._fltAvail)
+	WorldMapFrame:SetMapID(1429)
+	reset()
+	click(1002)
+	expect(detail() and WorldMapFrame:GetMapID() == 1429 and #pins() == 1 and pickedPin()._spot.loc.giverName == "Deputy Willem" and not pickedPin()._badge:IsShown()
+		and has(tipOf(pickedPin()), "Deputy Willem") and not has(tipOf(pickedPin()), "Zindan"), "The details of a zone's quest mark its giver as well")
+	back()
+	expect(#pins() == 0, "The mark goes with the details")
+
+	-- A zone with none of the givers makes way for the continent
+	sub._fltDungeons._OnClick(sub._fltDungeons)
+	runTimers()
+	click("The Deadmines")
+	click("The Deadmines")
+	expect(WorldMapFrame:GetMapID() == 1415 and has(rows(), "-The Deadmines 8007ac"), "A dungeon opened on a map with none of its givers shows the continent with them")
+
+	-- The continent: the same givers at their place in the world; a click opens the zone
+	CreateVector2D = function(x, y) return { x = x, y = y } end
+	C_Map.GetWorldPosFromMapPos = function(id, pos)
+		if id == 1414 or id == 1454 then return 1, { x = pos.x, y = pos.y } end
+		if id == 1415 then return 0, { x = pos.x, y = pos.y } end
+		return 0, { x = 0.4 + pos.x / 10, y = 0.6 + pos.y / 10 }
+	end
+	C_Map.GetMapPosFromWorldPos = function(_, pos, id) return id, { x = pos.x, y = pos.y } end
+	WorldMapFrame:SetMapID(1415)
+	nsC.UI.refreshAll()
+	runTimers()
+	expect(pinIds() == "8004+8005+8013 8006", "The Eastern Kingdoms map has the givers of both zones (" .. pinIds() .. ")")
+	WorldMapFrame:SetMapID(1414)
+	nsC.UI.refreshAll()
+	runTimers()
+	expect(#pins() == 0, "Kalimdor has none of them")
+	WorldMapFrame:SetMapID(1415)
+	nsC.UI.refreshAll()
+	runTimers()
+	pins()[1]._OnClick(pins()[1], "LeftButton")
+	runTimers()
+	expect(WorldMapFrame:GetMapID() == 1436, "A click on a continent's mark opens the giver's zone")
+
+	-- The player goes on: what is done drops out, the next one can be taken
+	done[8004], done[8005], done[8013] = true, true, true
+	log[8007], done[8007] = nil, true
+	reset()
+	expect(rows() == "-The Deadmines 8006av 8011av 8009av 8010lo 8001lo 1/2:8003av 2/2:8002lo 8014lo +Molten Core",
+		"Finished quests leave the list and the next pre-quest can be taken (" .. rows() .. ")")
+	done[8003], done[8002], done[8001] = true, true, true
+	reset()
+	expect(pinIds() == "8011 8014" and pins()[2]._spot.loc.inside == true and has(tipOf(pins()[2]), "A Captive (zindan"),
+		"A giver inside the dungeon is marked at its entrance (" .. pinIds() .. ")")
+
+	-- The other filters and the closed map
+	sub._fltAll._OnClick(sub._fltAll)
+	runTimers()
+	expect(#pins() == 0 and not has(rows(), "+Molten Core"), "Another filter takes the marks and the dungeons away")
+	sub._fltDungeons._OnClick(sub._fltDungeons)
+	runTimers()
+	expect(has(rows(), "-The Deadmines 8006av") and #pins() == 2, "Back in Dungeons the picked one is still open")
+	WorldMapFrame:Hide()
+	WorldMapFrame:Show()
+	runTimers()
+	if not m:IsShown() then nsC.UI.openMenu("quests") end
+	runTimers()
+	expect(has(rows(), "-The Deadmines 8006av") and #pins() == 2, "So it is when the map is opened again")
+	click("The Deadmines")
+	expect(rows() == "+The Deadmines +Molten Core" and #pins() == 0, "A click on the open dungeon closes it, and its marks go")
+	WorldMapFrame:Hide()
+	WorldMapFrame:Show()
+	runTimers()
+	if not m:IsShown() then nsC.UI.openMenu("quests") end
+	runTimers()
+	expect(sub._fltDungeons._active == false, "With no dungeon open, the map opens on the zone's own quests again")
+
+	-- Everything done, and quests too low for the player
+	sub._fltDungeons._OnClick(sub._fltDungeons)
+	for id, q in pairs(quests) do if q[3] == 1581 then done[id] = true end end
+	reset()
+	expect(row("The Deadmines")._item.allDone == true and row("The Deadmines")._catTick:IsShown() and not row("The Deadmines")._catToggle:IsShown()
+		and not row("Molten Core")._catTick, "A dungeon with nothing left has a tick and nothing to open")
+	done, log = {}, {}
+	level = 60
+	nsC.db.hideLowLevelQuests = true
+	reset()
+	expect(rows() == "+Molten Core" and has(sub._lowCountText:GetText(), "7 gizli"), "Hide low-level quests counts here too (" .. rows() .. ", " .. tostring(sub._lowCountText:GetText()) .. ")")
+	nsC.db.hideLowLevelQuests = false
+	reset()
+
+	-- The Horde's side of the same data, with a long row of pre-quests
+	side = "Horde"
+	local byMap = {}
+	for _, id in ipairs({ 1415, 1414, 1454, 947 }) do
+		WorldMapFrame:SetMapID(id)
+		reset()
+		byMap[id] = rows()
+	end
+	expect(byMap[1415] == "+The Deadmines +Molten Core" and byMap[1414] == "+Ragefire Chasm" and byMap[1454] == "+Ragefire Chasm",
+		"A continent and its zones list the dungeons of that continent (" .. byMap[1415] .. " | " .. byMap[1414] .. " | " .. byMap[1454] .. ")")
+	expect(byMap[947] == "+Ragefire Chasm +The Deadmines +Molten Core", "The world map lists all of them together, by level (" .. byMap[947] .. ")")
+	click("Ragefire Chasm")
+	expect(#pins() == 1 and WorldMapFrame:GetMapID() == 947, "The givers are marked on the world map too")
+	expect(has(rows(), "-Ragefire Chasm 8021av 8049lo 1/8:8041av 2/8:8042lo 3/8:8043lo 4/8:8044lo 5/8:8045lo moreSteps"),
+		"Horde: its own dungeon, a long row of pre-quests cut after five (" .. rows() .. ")")
+	click("moreSteps")
+	expect(has(rows(), "8/8:8048lo moreSteps") , "The rest is shown on a click (" .. rows() .. ")")
+	click("moreSteps")
+	expect(not has(rows(), "8048"), "And put away by another")
+	local theirs = {}
+	for _, d in ipairs(nsC.Core.getDungeonList()) do
+		local sum = nsC.Core.getDungeonQuests(d)
+		for _, q in ipairs(sum and sum.quests or {}) do
+			theirs[#theirs + 1] = q.id
+			for _, st in ipairs(q.steps) do theirs[#theirs + 1] = st.id end
+		end
+	end
+	local mixed = 0
+	for _, id in ipairs(theirs) do
+		local giver = quests[id][4]
+		if quests[id][7] == "Alliance" or (giver and npcs[giver][2] == "A") then mixed = mixed + 1 end
+	end
+	expect(#theirs > 5 and mixed == 0, "No quest of the Alliance's, and none whose giver is the Alliance's, is listed for the Horde (" .. mixed .. " of " .. #theirs .. ")")
+	click("The Deadmines")
+	expect(has(rows(), "8008av") and has(rows(), "1/1:8012av") and not has(rows(), "8013") and not has(rows(), "8006"),
+		"The Deadmines as the Horde has it, with its own version of a pre-quest (" .. rows() .. ")")
+
+	-- A quest that leads to the other continent: its dungeon stays in the list among the ones of that continent
+	WorldMapFrame:SetMapID(1415)
+	reset()
+	click(8008)
+	expect(WorldMapFrame:GetMapID() == 1454 and pickedPin() ~= nil and pickedPin()._spot.picked.id == 8008, "The giver on the other continent is shown there")
+	back()
+	expect(has(rows(), "-The Deadmines 8008av") and has(rows(), "+Ragefire Chasm") and not has(rows(), "Molten Core"),
+		"The open dungeon stays in the list of the other continent (" .. rows() .. ")")
+	WorldMapFrame:SetMapID(1415)
+	reset()
+
+	-- The filters share the row by what they say; a point smaller when it gets tight
+	local tabs = { sub._fltAll, sub._fltAvail, sub._fltActive, sub._fltLocked, sub._fltDungeons }
+	local function fit(words)
+		for i, b in ipairs(tabs) do
+			b._label.GetUnboundedStringWidth = function(self) return words[i] * (self._size or 10) / 10 end
+		end
+		nsC.UI.refreshMenu()
+		local sum, tight = 2 * (#tabs - 1), false
+		for i, b in ipairs(tabs) do
+			sum = sum + b._w
+			if b._w < words[i] * b._label._size / 10 + 5 then tight = true end
+		end
+		return math.abs(sum - 301) < 0.01 and not tight, tabs[1]._label._size
+	end
+	local okA, sizeA = fit({ 14, 58, 57, 61, 51 })  -- All, Avail (201), Active (14), Chain (238), Dungeons
+	local okB, sizeB = fit({ 24, 88, 62, 62, 45 })
+	expect(okA and sizeA == 10 and okB and sizeB == 9, "Each filter has the room its text needs, all five fill the row")
+	for _, b in ipairs(tabs) do b._label.GetUnboundedStringWidth = nil end
+
+	-- Searching, and a quest picked in Questie's tracker
+	m._searchBox:SetText("link 3")
+	nsC.UI.refreshMenu()
+	local searchBox = m._searchBox
+	if searchBox._OnTextChanged then searchBox._OnTextChanged(searchBox, true) end
+	runTimers()
+	expect(has(rows(), "-Ragefire Chasm 8049lo") and not has(rows(), "Molten Core") and not has(rows(), "8021"), "A search finds a pre-quest under its dungeon (" .. rows() .. ")")
+	searchBox:SetText("")
+	if searchBox._OnTextChanged then searchBox._OnTextChanged(searchBox, true) end
+	runTimers()
+	nsC.UI.onQuestSelectedFromTracker(8048)
+	runTimers()
+	expect(has(rows(), "-Ragefire Chasm") and has(rows(), "8/8:8048lo"), "A quest of a dungeon picked in the tracker opens its dungeon, the whole row with it")
+	nsC.UI.onQuestSelectedFromTracker(1003)
+	runTimers()
+	expect(sub._fltDungeons._active == false and sub._fltActive._active == true, "A quest no dungeon has leaves the Dungeons list")
+
+	Q.IsDoableVerbose, Q.QueryQuestSingle, Q.QueryNPCSingle, Q.QueryItemSingle, Q.QuestPointers = old.doable, old.query, old.npc, old.item, old.ptr
+	J.zoneMap, Z.GetUiMapIdByAreaId, mockQuestieDungeons, C_QuestLog.IsOnQuest = old.zoneMap, old.byArea, old.dungeons, old.onQuest
+	UnitFactionGroup, UnitLevel, C_Map.GetMapInfo = old.faction, old.level, old.info
+	C_Map.GetWorldPosFromMapPos, C_Map.GetMapPosFromWorldPos, CreateVector2D = old.toWorld, old.fromWorld, old.vector
+	DS.LEVEL_TOO_LOW, DS.MISSING_REPUTATION, mockQuestObjectives[8007] = nil, nil, nil
+	nsC.Core.clearWaypoint()
+	WorldMapFrame:SetMapID(2548)
+	sub._fltActive._OnClick(sub._fltActive)
+	reset()
+	NavigatorForeverMenuFrame = m -- opening the map had the earlier sessions build their panels under this name too
+	clock = clock + 5
+end)()
 local openRow = findQuestRow(1102)
 expect(openRow ~= nil and openRow._item.right == "Aktif" and openRow._item.complete == false, "An unfinished active quest still says Aktif")
 
@@ -3119,6 +3550,19 @@ end)();
 		"Single-dungeon view omits redundant dungeonHeader row below the Maraudon title")
 	expect(visibleIds[7044] == nil,
 		"Default auto-filter starts on Active quests inside Maraudon (available 7044 is in Avail/All)")
+
+	-- In the Dungeons filter the dungeon the player is in is open without a pick
+	local fltDungeons = m._subBars.quests._fltDungeons
+	fltDungeons._OnClick(fltDungeons, "LeftButton")
+	runTimers()
+	local openName, inMara = nil, {}
+	for _, ch in ipairs(m._listHolder._children) do
+		local it = ch:IsShown() and ch._item
+		if it and it.kind == "categoryHeader" and it.expanded then openName = it.plainName end
+		if it and it.kind == "quest" then inMara[it.quest.id] = it.quest.status end
+	end
+	expect(openName == "Maraudon" and inMara[7041] == "active" and inMara[7046] == "active" and inMara[7099] == "active" and inMara[7044] == "available" and inMara[7065] == nil,
+		"Inside Maraudon the Dungeons filter opens on Maraudon, with the Quest Log's own quest Questie does not know")
 
 	-- Clicking 'Alinabilir' (Available) reveals available Maraudon quests
 	local fltAvail = m._subBars.quests._fltAvail
