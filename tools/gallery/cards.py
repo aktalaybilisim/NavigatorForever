@@ -56,6 +56,11 @@ crop("122026_021239", (524, 300, 894, 478), "passes_tip")
 crop("122026_113356", (540, 64, 1480, 708), "tunnel_gate")  # the tunnel to Ravenholdt Manor, 35 yards ahead
 crop("122026_113439", (700, 166, 1212, 444), "tunnel_map")
 crop("122026_113657", (400, 28, 1366, 628), "tunnel_manor")  # Ravenholdt Manor, behind the tunnel
+crop("122026_155752", (1223, 262, 1564, 775), "dungeon_open")  # the Dungeons list with Blackmaw Hold open
+crop("122026_155734", (1223, 396, 1564, 704), "dungeon_list")  # Kalimdor's dungeons
+crop("122026_155846", (480, 342, 1220, 826), "giver_map")  # the giver's mark in Azshara and the way to it
+crop("122026_155846", (815, 112, 1106, 254), "giver_arrow")
+crop("122026_155846", (1232, 397, 1566, 640), "giver_detail")
 crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 206, 1148, 420), "set_explore")
 crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 424, 1148, 604), "set_map")
 
@@ -297,5 +302,17 @@ C["23_tunnel"] = page("bg_forest", LEFT, '''<div class=in><div style="width:740p
 <img class="shot abs" src=tunnel_inside.png style="left:890px;top:732px;width:474px">
 <img class=abs src=tunnel_minimap_inside.png style="left:1196px;top:858px;width:172px;%s">
 <img class="shot abs" src=tunnel_manor.png style="left:1382px;top:732px;width:474px">''' % (BARE, BARE))
+
+C["24_dungeons"] = page("bg_path", LEFT, '''<div class=in><div style="width:640px"><h1>Pick a dungeon, see what to do for it</h1>
+<p class=s style="width:540px">Its quests, the ones you must do first, in their order, and the ones you already have.</p>
+<p class=s style="width:540px;color:#ffd24a">Horde and Alliance each see their own.</p></div></div>
+<img class="shot abs" src=dungeon_list.png style="left:660px;top:530px;width:530px">
+<img class="shot abs" src=dungeon_open.png style="left:1220px;top:60px;width:640px">''')
+
+C["25_givers"] = page("bg_dune", LEFT, '''<div class=in><div style="width:700px"><h1>One click shows who gives it</h1>
+<p class=s>The map goes to the quest giver and marks the spot. Start Navigation, and the 3D arrow and the dots on your map lead you there.</p></div></div>
+<img class="shot abs" src=giver_detail.png style="left:96px;top:620px;width:560px">
+<img class="shot abs" src=giver_map.png style="left:850px;top:50px;width:1000px">
+<img class="shot abs" src=giver_arrow.png style="left:1180px;top:742px;width:600px">''')
 
 render(C)

@@ -56,6 +56,10 @@ Sürüm 0.6.3 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 
 <p align="center"><img src="media/shot_quests.png" alt="Görevler sekmesi: bölge başlığı, sayılı filtreler ve Bölge Bilgi Çubuğu"></p>
 
+<p align="center"><img src="media/gallery/24_dungeons.jpg" width="860" alt="Zindan listesi: Kalimdor'un zindanları ve görevleri ile ön görevleriyle açık duran Blackmaw Hold"></p>
+
+<p align="center"><img src="media/gallery/25_givers.jpg" width="860" alt="Azshara'da görevi verenin işareti, haritada oraya giden yol ve 3D ok"></p>
+
 <p align="center"><img src="media/shot_quest_detail.png" width="49%" alt="Panel içi görev detayı: özet, ödüller ve zincir"> <img src="media/shot_chains.png" width="49%" alt="Zincir filtresi: kilitli görevler ve gerektirdikleri"></p>
 
 <p align="center"><img src="media/shot_quest_timers.png" alt="Görev Süreleri penceresi: her süreli görev için WoW Forever'ın kendi zamanlayıcı çubuğu ve altında kalan süre"></p>

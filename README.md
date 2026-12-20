@@ -56,6 +56,10 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 
 <p align="center"><img src="media/shot_quests.png" alt="Quests tab: zone header, filters with counts and the Zone Info Plaque"></p>
 
+<p align="center"><img src="media/gallery/24_dungeons.jpg" width="860" alt="The Dungeons list: Kalimdor's dungeons, and Blackmaw Hold open with its quests and the ones before them"></p>
+
+<p align="center"><img src="media/gallery/25_givers.jpg" width="860" alt="A quest's giver marked in Azshara, with the way there on the map and the 3D arrow"></p>
+
 <p align="center"><img src="media/shot_quest_detail.png" width="49%" alt="In-panel quest detail with summary, rewards and chain"> <img src="media/shot_chains.png" width="49%" alt="Chain filter: locked quests and what they require"></p>
 
 <p align="center"><img src="media/shot_quest_timers.png" alt="Quest Timers window: a bar per timed quest in WoW Forever's own timer-bar art, with the time left under it"></p>
