@@ -11,7 +11,8 @@ Two crops are retouched and have no crop() line here, so they must be kept:
 
 src/route_ship.png, route_island.png, route_dalaran.png, route_auberdine.png and steps_boat.png were cut straight from
 the running game (no screenshot of them was kept), so they must be kept too. So was src/entrances_bar.png (the info bar of
-Orgrimmar before 0.6.2), which no card uses.
+Orgrimmar before 0.6.2), which no card uses,
+and src/tunnel_inside.png (inside the tunnel to Ravenholdt Manor).
 """
 import math
 import os
@@ -54,6 +55,7 @@ crop("122026_015638", (627, 690, 1021, 717), "passes_bar")
 crop("122026_021239", (524, 300, 894, 478), "passes_tip")
 crop("122026_113356", (540, 64, 1480, 708), "tunnel_gate")  # the tunnel to Ravenholdt Manor, 35 yards ahead
 crop("122026_113439", (700, 166, 1212, 444), "tunnel_map")
+crop("122026_113657", (400, 28, 1366, 628), "tunnel_manor")  # Ravenholdt Manor, behind the tunnel
 crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 206, 1148, 420), "set_explore")
 crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 424, 1148, 604), "set_map")
 
@@ -259,6 +261,7 @@ C["18_minimap"] = page("bg_forest", DARK, '''<div class=in><h1>On your map, and 
 <div class=abs style="left:1120px;top:356px;width:620px"><img src=%s.png style="width:620px;%s"><div class=lab style="margin-top:10px;padding-left:20px">The minimap, on the same spot</div></div>''' % (
     BARE, minimap("121826_165547", "road_minimap"), BARE))
 minimap("122026_113356", "tunnel_minimap")
+minimap("122026_113616", "tunnel_minimap_inside")
 
 C["19_cities"] = page("bg_dune", LEFT, '''<div class=in><div style="width:790px"><h1>Through the city, over the bridge</h1>
 <p class=s>In all six capitals the way follows the streets, bridges, ramps and tunnels, up to the one you are looking for.</p>
@@ -285,11 +288,14 @@ C["22_passes"] = page("bg_coast", LEFT, '''<div class=in><div style="width:800px
 <img class="shot abs" src=passes_map.png style="left:1200px;top:50px;width:570px">
 <img class="shot abs" src=passes_bar.png style="left:1115px;top:968px;width:740px">''')
 
-C["23_tunnel"] = page("bg_forest", LEFT, '''<div class=in><div style="width:740px"><h1>Right up to the hidden tunnel</h1>
+C["23_tunnel"] = page("bg_forest", LEFT, '''<div class=in><div style="width:740px"><h1>Through the hidden tunnel</h1>
 <p class=s>Click a pass or a tunnel on the map, and the 3D arrow leads you to its mouth. Your minimap marks it too.</p>
-<p class=s style="color:#ffd24a">Here: the tunnel to Ravenholdt Manor, in the hills of Hillsbrad.</p></div></div>
-<img class="shot abs" src=tunnel_map.png style="left:96px;top:614px;width:750px">
-<img class="shot abs" src=tunnel_gate.png style="left:890px;top:64px;width:966px">
-<img class=abs src=tunnel_minimap.png style="left:1450px;top:622px;width:400px;%s">''' % BARE)
+<p class=s style="color:#ffd24a">Here: in through the hills of Hillsbrad, out at Ravenholdt Manor.</p></div></div>
+<img class="shot abs" src=tunnel_map.png style="left:96px;top:620px;width:750px">
+<img class="shot abs" src=tunnel_gate.png style="left:890px;top:44px;width:966px">
+<img class=abs src=tunnel_minimap.png style="left:1586px;top:416px;width:280px;%s">
+<img class="shot abs" src=tunnel_inside.png style="left:890px;top:732px;width:474px">
+<img class=abs src=tunnel_minimap_inside.png style="left:1196px;top:858px;width:172px;%s">
+<img class="shot abs" src=tunnel_manor.png style="left:1382px;top:732px;width:474px">''' % (BARE, BARE))
 
 render(C)

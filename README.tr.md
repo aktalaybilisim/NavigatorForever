@@ -113,7 +113,7 @@ Sürüm 0.6.2 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 
 <p align="center"><img src="media/gallery/22_passes.jpg" width="860" alt="Kalimdor'un geçitleri ve tünelleri, altında onları gösterip gizleyen mağara düğmesi"></p>
 
-<p align="center"><img src="media/gallery/23_tunnel.jpg" width="860" alt="3D ok, Ravenholdt Malikanesi'ne giden gizli tünelin önünde; aynı tünel haritada ve Minimap'te"></p>
+<p align="center"><img src="media/gallery/23_tunnel.jpg" width="860" alt="Ravenholdt Malikanesi'ne giden gizli tünel: önünde 3D ok, tünelin içi, arkasındaki malikane; tünel haritada ve Minimap'te de görünür"></p>
 
 <p align="center"><img src="media/shot_corpse_3d.png" alt="Oyun içi gerçek 3D navigasyon oku ile ceset takibi, mesafe ve ETA"> <img src="media/arrows_3d_showcase.png" width="440" alt="8 farklı gerçek 3D perspektifli navigasyon oku stili"></p>
 

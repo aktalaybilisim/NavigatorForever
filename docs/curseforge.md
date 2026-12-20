@@ -57,7 +57,7 @@ you go out. So you can follow the road without opening your map.
 Undercity to the path into Twilight Grove. Each says what it links, on the zone's map and on the continent's.
 They stay hidden until you click the small cave on the bar under the map.
 
-![Right up to the hidden tunnel](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/23_tunnel.jpg)
+![Through the hidden tunnel](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/23_tunnel.jpg)
 
 Click one, and the 3D arrow leads you to its mouth. Your minimap marks it too.
 
