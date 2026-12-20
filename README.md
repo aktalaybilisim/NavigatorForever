@@ -115,6 +115,8 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 
 <p align="center"><img src="media/gallery/22_passes.jpg" width="860" alt="Kalimdor with its passes and tunnels, and the cave on the info bar that shows and hides them"></p>
 
+<p align="center"><img src="media/gallery/23_tunnel.jpg" width="860" alt="The 3D arrow in front of the hidden tunnel to Ravenholdt Manor, with the same tunnel on the map and the Minimap"></p>
+
 <p align="center"><img src="media/shot_corpse_3d.png" alt="Live in-game true-3D navigation arrow pointing to your corpse with distance and ETA"> <img src="media/arrows_3d_showcase.png" width="440" alt="All 8 true-3D perspective navigation arrow styles across 5 angles"></p>
 
 ### 8. Zone Info Plaque & World Data

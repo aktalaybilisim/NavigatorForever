@@ -57,6 +57,10 @@ you go out. So you can follow the road without opening your map.
 Undercity to the path into Twilight Grove. Each says what it links, on the zone's map and on the continent's.
 They stay hidden until you click the small cave on the bar under the map.
 
+![Right up to the hidden tunnel](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/23_tunnel.jpg)
+
+Click one, and the 3D arrow leads you to its mouth. Your minimap marks it too.
+
 ## Every quest you have not done here
 
 ![Every quest you have not done here](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/02_quests.jpg)
@@ -269,7 +273,8 @@ Forever'da ve Classic Era'da iki kıta, bir de Zephras Isle.
   köprülerinden, rampalarından ve tünellerinden geçer. Dışarıdan gelirken kapıdan girer.
 - **Haritanızın çizmediği geçitleri ve tünelleri bilir:** Undercity'nin kanalizasyonundan Twilight Grove'un patikasına kadar
   58 geçit, Classic Era'da 48. Her birinin, nereyi nereye bağladığını söyleyen bir pini vardır; bölge haritasında da kıta
-  haritasında da. Haritanın altındaki çubukta duran küçük mağaraya tıklayana kadar gizli kalırlar.
+  haritasında da. Haritanın altındaki çubukta duran küçük mağaraya tıklayana kadar gizli kalırlar. Birine
+  tıklayın, 3D ok sizi ağzına kadar götürsün; Minimap'inizde de görünür.
 - **Minimap'inize sağ tıklayın,** ok o noktayı göstersin. Questie ikonunda o görevi gösterir.
 
 ### Burada yapmadığınız her görev
