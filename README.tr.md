@@ -10,7 +10,7 @@ Sürüm 0.6.4 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 
 **Dağdan değil, yoldan götürür:** 3D oku, Dünya Haritası ve Minimap sizi iki kıtanın ve Zephras Isle'ın gerçek yolları, vadileri, köprüleri ve tünelleri boyunca, kendi yol ağıyla götürür.
 
-<p align="center"><img src="media/gallery/16_roads.jpg" width="860" alt="Tepelerin çevresinden, yol boyunca giden rota"></p>
+<p align="center"><img src="media/gallery/16_roads.jpg" width="860" alt="Yol tepelerin çevresinden dolaşıyor"></p>
 
 <p align="center"><img src="media/shot_navigation.png" alt="Zincir Başına Git ile 3D pusula ve Blizzard harita pini"></p>
 
@@ -59,9 +59,7 @@ Sürüm 0.6.4 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 
 <p align="center"><img src="media/gallery/24_dungeons.jpg" width="860" alt="Zindan listesi: Kalimdor'un zindanları ve görevleri ile ön görevleriyle açık duran Blackmaw Hold"></p>
 
-<p align="center"><img src="media/gallery/25_givers.jpg" width="860" alt="Azshara'da görevi verenin işareti, haritada oraya giden yol ve 3D ok"></p>
-
-<p align="center"><img src="media/gallery/26_tracker.jpg" width="860" alt="Zindanın kendi penceresi oyunun yanında: Blackmaw Hold görevleri, ön görevler ve tıklanan görevin oku"></p>
+<p align="center"><img src="media/gallery/04_detail.jpg" width="860" alt="Bir görevin ayrıntıları ve Azshara haritasında görevi verene giden yol"></p>
 
 <p align="center"><img src="media/shot_quest_detail.png" width="49%" alt="Panel içi görev detayı: özet, ödüller ve zincir"> <img src="media/shot_chains.png" width="49%" alt="Zincir filtresi: kilitli görevler ve gerektirdikleri"></p>
 
@@ -114,15 +112,13 @@ Sürüm 0.6.4 · WoW Forever (1.60.1) & Classic Era (1.15.9) · [English README]
 
 <p align="center"><img src="media/gallery/18_minimap.jpg" width="860" alt="Aynı yol Dünya Haritası'nda ve Minimap'te"></p>
 
-<p align="center"><img src="media/gallery/19_cities.jpg" width="860" alt="Thunder Bluff'ın içinden, köprüden The Elder Rise'a"></p>
-
 <p align="center"><img src="media/gallery/20_flights.jpg" width="860" alt="Uçuş haritasında ücretin altında tahmini uçuş süresi"></p>
 
 <p align="center"><img src="media/gallery/21_entrances.jpg" width="860" alt="Orgrimmar: ana kapıda yeşil ok"></p>
 
-<p align="center"><img src="media/gallery/22_passes.jpg" width="860" alt="Kalimdor'un geçitleri ve tünelleri, altında onları gösterip gizleyen mağara düğmesi"></p>
+<p align="center"><img src="media/gallery/22_passes.gif" width="860" alt="Bilgi çubuğundaki küçük mağaraya tıklayınca Kalimdor'un geçitleri ve tünelleri görünüyor"></p>
 
-<p align="center"><img src="media/gallery/23_tunnel.jpg" width="860" alt="Ravenholdt Malikanesi'ne giden gizli tünel: önünde 3D ok, tünelin içi, arkasındaki malikane; tünel haritada ve Minimap'te de görünür"></p>
+<p align="center"><img src="media/gallery/17_targets.gif" width="860" alt="Haritada bir yere tıklanıyor: noktalar ve 3D ok yol boyunca oraya götürüyor"></p>
 
 <p align="center"><img src="media/shot_corpse_3d.png" alt="Oyun içi gerçek 3D navigasyon oku ile ceset takibi, mesafe ve ETA"> <img src="media/arrows_3d_showcase.png" width="440" alt="8 farklı gerçek 3D perspektifli navigasyon oku stili"></p>
 

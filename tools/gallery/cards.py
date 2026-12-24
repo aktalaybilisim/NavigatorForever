@@ -1,7 +1,8 @@
-"""Navigator Forever's picture cards (CurseForge page and gallery). See gallery.py.
+"""Navigator Forever's picture cards (CurseForge page and gallery): 1120x560, three of them moving. See gallery.py.
 
 Every game picture is a crop of a real screenshot; src/ keeps the crops. No character name may be in one. The arrows are
-the addon's own 3D arrows, rendered large by tools/make_3d_arrows.py.
+the addon's own 3D arrows, rendered large by tools/make_3d_arrows.py. In the films the map is the one of the screenshots,
+with the dots taken off it (clean_map) and put back one by one.
 
 Two crops are retouched and have no crop() line here, so they must be kept:
 - src/timers.png: the Quest Timers window of 121326_082254 with the words of the English client written over the Turkish
@@ -9,69 +10,58 @@ Two crops are retouched and have no crop() line here, so they must be kept:
   there is a screenshot of the window in English.
 - src/hyjal.png: 120726_111222 (350,165,1496,698) with the tooltip's last line as the addon writes it since 0.3.
 
-src/route_ship.png, route_island.png, route_dalaran.png, route_auberdine.png and steps_boat.png were cut straight from
-the running game (no screenshot of them was kept), so they must be kept too. So was src/entrances_bar.png (the info bar of
-Orgrimmar before 0.6.2), which no card uses,
-and src/tunnel_inside.png (inside the tunnel to Ravenholdt Manor).
+src/ also keeps crops of the cards before 2026-12-24 that no card uses now. Of these there is no screenshot any more, so
+they cannot be made again: route_ship, route_island, route_dalaran, route_auberdine, steps_boat, tunnel_inside.
 """
 import math
 import os
 import sys
 
 sys.dont_write_bytecode = True
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
-from gallery import ALL, DARK, HERO, LEFT, NOTE, ROOT, SHOTS, SRC, TOP, crop, page, render, scene
+from gallery import ART, NOTE, ROOT, SHOTS, SRC, Film, card, crop, mouse, part, path, render, scene
 
-LOGO = "../../../media/NavigatorForever_logo.png"  # seen from src/
+ART["ui_player"] = "ui-worldmaparrow-2x"  # the player on the World Map
 
 # ---- crops -------------------------------------------------------------------------------------------------------
-scene("121326_112402", (300, 50, 1420, 680), "bg_barrens")
-scene("121526_145011", (330, 50, 1414, 660), "bg_coast")
-scene("121526_134310", (480, 60, 1560, 667), "bg_forest")
-scene("121526_124950", (300, 170, 1250, 704), "bg_dune")
-scene("120826_193348", (560, 230, 1400, 703), "bg_ghost")
-scene("120626_120453", (300, 60, 1480, 723), "bg_path")
+# Scenes without a window or a name; the card shows them 740 wide and 542 high, or 1102 wide
+scene("121526_145011", (330, 50, 1160, 658), "s_coast")
+scene("121526_134310", (480, 60, 1310, 668), "s_forest")
+scene("121526_124950", (300, 170, 1029, 704), "s_dune")
+scene("120826_193348", (560, 230, 1400, 643), "s_ghost")
+scene("120626_120453", (560, 60, 1465, 723), "s_path")
+scene("122326_222812", (60, 60, 700, 529), "s_bones")
+scene("121926_200529", (200, 150, 880, 648), "s_road")
 
 crop("120726_111628", (1142, 168, 1489, 690), "quests")  # the panel, without the window around it
 crop("120826_100513", (450, 240, 1604, 842), "window")  # the map with the panel beside it
-crop("120726_111840", (1163, 326, 1506, 722), "detail")
-crop("121526_135302", (322, 262, 1100, 746), "hinterlands")
 crop("120726_111446", (1142, 168, 1489, 690), "profs")
-crop("121826_111635", (816, 26, 1098, 153), "steps")  # the compass with the row of steps
 crop("121826_111707", (318, 258, 1100, 780), "route_continent")
 crop("121826_111704", (318, 258, 1100, 780), "route_zeppelin")
+crop("121826_111635", (816, 26, 1098, 153), "steps")  # the arrow with the row of steps
 crop("121826_165131", (352, 444, 740, 744), "road_ridge")  # Azshara: down to the road, along it, around the hills
 crop("121826_165102", (318, 258, 1100, 780), "road_eldara")
 crop("121826_165120", (318, 258, 1100, 780), "road_monument")
 crop("121826_165547", (909, 85, 1686, 604), "road_map")  # the same way as on the minimap below
-crop("121926_215356", (528, 276, 1304, 792), "road_city")  # Thunder Bluff: over the bridge to The Elder Rise
 crop("121926_215322", (26, 162, 674, 806), "flight_map")  # the game's flight map with our line under the price
-crop("121926_215322", (359, 562, 606, 643), "flight_tip")
 crop("122026_021219", (424, 78, 1216, 688), "entrances_map")  # Orgrimmar with the arrow at its gate, the passes hidden
 crop("122026_021219", (751, 581, 901, 681), "entrances_gate")
-crop("122026_015638", (684, 178, 1004, 676), "passes_map")  # Kalimdor with its 29 passes and tunnels
-crop("122026_015638", (627, 690, 1021, 717), "passes_bar")
-crop("122026_021239", (524, 300, 894, 478), "passes_tip")
-crop("122026_113356", (540, 64, 1480, 708), "tunnel_gate")  # the tunnel to Ravenholdt Manor, 35 yards ahead
-crop("122026_113439", (700, 166, 1212, 444), "tunnel_map")
-crop("122026_113657", (400, 28, 1366, 628), "tunnel_manor")  # Ravenholdt Manor, behind the tunnel
+for stamp, n in (("122026_015654", "off"), ("122026_015638", "on")):  # Kalimdor without and with its passes and tunnels
+    crop(stamp, (672, 226, 1032, 460), "passes_map_" + n)
+    crop(stamp, (627, 690, 1021, 717), "passes_bar_" + n)
+crop("122026_021239", (564, 301, 890, 455), "passes_tip")
 crop("122026_155752", (1223, 262, 1564, 775), "dungeon_open")  # the Dungeons list with Blackmaw Hold open
-crop("122026_155734", (1223, 396, 1564, 704), "dungeon_list")  # Kalimdor's dungeons
 crop("122026_155846", (480, 342, 1220, 826), "giver_map")  # the giver's mark in Azshara and the way to it
-crop("122026_155846", (815, 112, 1106, 254), "giver_arrow")
 crop("122026_155846", (1232, 397, 1566, 640), "giver_detail")
-crop("122026_163349", (497, 108, 1261, 708), "tracker")  # the dungeon's own window, and the arrow of the quest clicked in it
-crop("122026_163309", (12, 176, 338, 232), "tracker_small")  # the same window folded down to its title
-crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 206, 1148, 420), "set_explore")
-crop(os.path.join(ROOT, "media", "shot_settings.png"), (824, 424, 1148, 604), "set_map")
+crop("122026_163349", (503, 128, 832, 606), "tracker")  # the dungeon's own window
 
 
 def minimap(stamp, name):
     """The game's minimap with its frame, cut out of the scene: its corners are cut, and the sun stands over the edge."""
     to, box, k = os.path.join(SRC, name + ".png"), (1690, 2, 1914, 234), 8
     if not os.path.exists(SHOTS % stamp):
-        return name
+        return
     im = Image.open(SHOTS % stamp).convert("RGB").crop(box).convert("RGBA")
     mask = Image.new("L", (im.width * k, im.height * k))
     d = ImageDraw.Draw(mask)
@@ -81,22 +71,107 @@ def minimap(stamp, name):
     d.ellipse([v * k for v in (0.5, 202.5, 25.5, 229)], fill=255)
     im.putalpha(mask.resize(im.size, Image.LANCZOS))
     im.save(to)
-    return name
 
 
-def arrow(style, deg, corpse=False):
-    """One of the addon's arrows, seen large: src/arrow_<style>_<deg>.png. deg: 0 ahead, 90 to the left, 180 behind."""
-    name = "arrow_%s_%d%s" % (style, deg, "_corpse" if corpse else "")
+minimap("121826_165547", "road_minimap")
+
+
+def src(name):
+    return Image.open(os.path.join(SRC, name + ".png"))
+
+
+# The dots of two ways over the same map of Azshara, in the pixels of road_eldara.png and road_monument.png
+ELDARA = [(188, 264), (205, 265), (220, 259), (235, 253), (251.5, 249.7), (264.5, 239), (277.7, 228.4), (292, 221), (306, 213.4), (321, 208),
+          (333.7, 197), (346.2, 186), (358.5, 174.7), (371.2, 163), (383.8, 152), (399.4, 147), (415, 142.5), (429, 135.4), (445.5, 135.5),
+          (462.2, 134), (478.5, 131.8), (495.3, 132.6), (510.3, 137.3), (526.8, 138), (542.8, 140.5), (559.5, 139), (574.5, 134.7), (591.2, 135.4),
+          (607, 138.6), (624, 138.6), (640.2, 142), (657, 143.6), (673, 147.6)]
+MONUMENT = [(191.2, 272.6), (204.5, 281), (216.4, 293), (228, 305.6), (239.7, 318), (256.5, 319), (267.5, 331), (274.8, 345.6), (286.5, 357),
+            (300, 367.3), (314.5, 375), (328.3, 384), (340.5, 395.7), (355.6, 401), (368, 411)]  # (the rest is below the piece we show)
+
+
+def clean_map():
+    """Azshara without a way and without the player: each screenshot lends the other what its dots cover."""
+    a, b = src("road_eldara").convert("RGB"), src("road_monument").convert("RGB")
+
+    def patch(box, im, dx=0, dy=0, soft=2):
+        x0, y0, x1, y1 = (int(v) for v in box)
+        mask = Image.new("L", (x1 - x0, y1 - y0))
+        mask.paste(255, (soft, soft, x1 - x0 - soft, y1 - y0 - soft))
+        b.paste(im.crop((x0 + dx, y0 + dy, x1 + dx, y1 + dy)), (x0, y0), mask.filter(ImageFilter.GaussianBlur(soft / 2)))
+
+    for x, y in MONUMENT[1:]:
+        patch((x - 9, y - 9, x + 10, y + 10), a)
+    patch((156, 243, 201, 283), a, 0, 36, 4)  # the player, and the first dot
+    b.save(os.path.join(SRC, "road_clean.png"))
+    a.crop((600, 60, 782, 260)).save(os.path.join(SRC, "road_target.png"))  # the target lit up
+
+
+clean_map()
+
+
+def key_out(box, name):
+    """An icon of the arrow's steps, cut out of its dark background"""
+    im = src("steps").convert("RGB").crop(box)
+    im = im.resize((im.width * 4, im.height * 4), Image.LANCZOS)
+    r, g, b = im.split()
+    im.putalpha(r.point(lambda v: max(0, min(255, (v - 105) * 5))))
+    im.save(os.path.join(SRC, name + ".png"))
+
+
+key_out((3, 106, 18, 121), "step_teleport")
+key_out((219, 106, 236, 121), "step_flight")
+
+
+def zeppelin():
+    """The zeppelin of the steps, which the addon lays from the game's own six tiles"""
+    to = os.path.join(SRC, "step_zeppelin.png")
+    if os.path.exists(to):
+        return
+    import game_art
+    game, out = game_art.Casc("wowf"), Image.new("RGBA", (768, 512))
+    for i in range(6):
+        out.paste(game_art.picture(game.get(131795 + i)), (i % 3 * 256, i // 3 * 256))
+    out.crop((0, 4, 694, 460)).resize((174, 114), Image.LANCZOS).save(to)
+
+
+zeppelin()
+
+
+def walk_dot():
+    """The game's white dot in the gold the addon gives a way on foot"""
+    to = os.path.join(SRC, "dot_walk.png")
+    if os.path.exists(to):
+        return
+    import game_art
+    game = game_art.Casc("wowf")
+    f, *box = game_art.atlases(game)["whitecircle-raidblips"]
+    r, g, b, a = game_art.picture(game.get(f)).crop(box).split()
+    Image.merge("RGBA", (r, g.point(lambda v: int(v * .82)), b.point(lambda v: int(v * .2)), a)).save(to)
+
+
+walk_dot()
+
+
+# ---- the arrow -----------------------------------------------------------------------------------------------------
+def arrow(style, deg, corpse=False, whole=False, gold=False):
+    """One of the addon's arrows, seen large. deg: 0 ahead, 90 to the left, 180 behind. whole: with the room around it, so
+    that it stays in its place while it turns; those are made again when needed (src/_arrow). gold: as while there is no way
+    to point (a teleport comes first)."""
+    name = "arrow_%s_%d%s" % (style, deg, "_corpse" if corpse else "_gold" if gold else "")
+    name = "_arrow/" + name if whole else name
     to = os.path.join(SRC, name + ".png")
     if not os.path.exists(to):
         sys.path.insert(0, os.path.join(ROOT, "tools"))
         import make_3d_arrows as m
-        rel = math.radians(deg)
-        body, core = m.render_frame(style, rel, 640, 460, ss=2)
-        tint = (1.0, 0.22, 0.22) if corpse else m.heading_color(rel if rel <= math.pi else rel - 2 * math.pi)
+        rel = math.radians(deg % 360)
+        body, core = m.render_frame(style, rel, *((320, 230) if whole else (640, 460)), ss=2)
+        tint = (1.0, 0.22, 0.22) if corpse else (1.0, 0.82, 0.32) if gold else m.heading_color(rel if rel <= math.pi else rel - 2 * math.pi)
         im = m.composite_tinted(body, core, tint)
-        x0, y0, x1, y1 = im.getbbox()
-        im.crop((max(0, x0 - 8), max(0, y0 - 8), x1 + 8, y1 + 8)).save(to)
+        os.makedirs(os.path.dirname(to), exist_ok=True)
+        if not whole:
+            x0, y0, x1, y1 = im.getbbox()
+            im = im.crop((max(0, x0 - 8), max(0, y0 - 8), x1 + 8, y1 + 8))
+        im.save(to)
     return name
 
 
@@ -118,209 +193,225 @@ def compass(deg):
     return "compass"
 
 
-def art(name, w, more=""):
-    return '<img src=%s.png style="display:block;width:%dpx;%s">' % (name, w, more)
+OUTLINE = "font-family:Name,serif;white-space:nowrap;-webkit-text-stroke:4px #000;paint-order:stroke fill;text-shadow:0 0 5px #000"
+
+
+def far(yards):
+    """The distance and the time, as Explore.lua writes them at running speed"""
+    s = round(yards / 7.0)
+    if yards <= 40:
+        return '<span style="color:#61f570">%d yd&ensp;(Almost there!)</span>' % yards
+    return "%s&ensp;(~%s)" % ("%.1fk yd" % (yards / 1000.0) if yards >= 1000 else "%d yd" % yards,
+                              "%ds" % s if s < 60 else "%dm %ds" % divmod(s, 60) if s % 60 else "%dm" % (s // 60))
+
+
+STEPS = {"Teleport": ("step_teleport", 22, 22), "Zeppelin": ("step_zeppelin", 46, 30), "Flight": ("step_flight", 23, 21)}
+
+
+def hud(x, y, deg, title, sub, detail="", steps=(), k=1.0, alpha=1.0, color="#ffd24a", corpse=False, gold=False):
+    """The arrow as it stands on the screen, its middle at x: the arrow, where to, how far, the next step and the steps"""
+    name = arrow("crest3d", 0 if gold else round(deg / 4.0) * 4 % 360, corpse, True, gold)
+    out = '<img src=%s.png style="display:block;width:%dpx;margin:0 auto -%dpx">' % (name, 150 * k, 8 * k)
+    out += '<div style="font-size:%.1fpx;color:%s">%s</div><div style="font-size:%.1fpx;margin-top:3px">%s</div>' % (25 * k, color, title, 22 * k, sub)
+    if detail:
+        out += '<div style="font-size:%.1fpx;color:#8cd9ff;margin-top:4px">%s</div>' % (19 * k, detail)
+    if steps:
+        out += '<div class=row style="justify-content:center;gap:5px;margin-top:9px;font-size:%.1fpx;height:30px">' % (20 * k) + "".join(
+            '<img src=%s.png style="width:%dpx;height:%dpx"><span style="color:%s">%s%s</span>'
+            % (STEPS[s] + ("#ffd24a" if not i else "#b8bdc7", s, "&ensp;&gt;" if i < len(steps) - 1 else "")) for i, s in enumerate(steps)) + '</div>'
+    return '<div class=abs style="left:%.1fpx;top:%.1fpx;width:500px;text-align:center;line-height:1.15;opacity:%.2f;%s">%s</div>' % (x - 250, y, alpha, OUTLINE, out)
+
+
+# ---- parts ---------------------------------------------------------------------------------------------------------
+def shot(name, x, y, w, h, more="", at=None):
+    """A framed picture, w x h with its frame. at: (x, y, zoom), the piece of it that is seen, else all of it"""
+    if at:
+        im = src(name)
+        more += "background:url(%s.png) %.1fpx %.1fpx/%.1fpx auto padding-box;" % (name, -at[0] * at[2], -at[1] * at[2], im.width * at[2])
+        return '<div class="shot abs" style="left:%dpx;top:%dpx;width:%dpx;height:%dpx;%s"></div>' % (x, y, w, h, more)
+    return '<img class="shot abs" src=%s.png style="left:%dpx;top:%dpx;width:%dpx;height:%dpx;%s">' % (name, x, y, w, h, more)
+
+
+def fit(name, x, y, w, more=""):
+    """All of a picture, w wide with its frame of 16"""
+    im = src(name)
+    return shot(name, x, y, w, round((w - 32) * im.height / im.width + 32), more)
 
 
 def tall(name, h):
     return '<img src=%s.png style="display:block;height:%dpx;margin:0 auto">' % (name, h)
 
 
-def hud(name, h, w, where, how_far, color="#ffd24a"):
-    """The arrow as it is on the screen: the arrow, where to, how far."""
-    return ('<div style="width:%dpx;text-align:center">%s<div style="font-size:40px;color:%s;text-shadow:0 2px 5px #000;margin-top:22px">%s</div>'
-            '<div style="font-size:34px;text-shadow:0 2px 5px #000;margin-top:6px">%s</div></div>' % (w, tall(name, h), color, where, how_far))
+def say(text, x, y):
+    return '<div class="abs lab" style="left:%dpx;top:%dpx;width:460px;text-align:center;font-size:28px">%s</div>' % (x - 230, y, text)
+
+
+def player(x, y, deg, z):
+    """The player's arrow on the map. deg: 0 up, 90 to the right"""
+    return '<img class=abs src=ui_player.png style="left:%.1fpx;top:%.1fpx;width:%dpx;height:%dpx;transform:rotate(%.0fdeg)">' % (x - z / 2, y - z / 2, z, z, deg)
+
+
+def dot(x, y, z):
+    """A dot of the way on foot"""
+    return '<img class=abs src=dot_walk.png style="left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx">' % (x - z / 2, y - z / 2, z, z)
 
 
 C = {}
 
-C["01_hero"] = page("bg_barrens", HERO, '''
-<img class="abs logo" src=%s style="left:56px;top:24px;width:620px">
-<div class=abs style="left:96px;top:676px;width:1060px"><h1>See what is left, and be shown the way</h1>
-<p class=s style="width:980px">Quests, undiscovered places and profession trainers beside your map, and a 3D arrow that takes you there by the real roads.</p></div>
-<div class=abs style="left:712px;top:200px">%s</div>
-<img class="shot abs" src=quests.png style="left:1226px;top:84px;width:600px">''' % (
-    LOGO, hud(arrow("crest3d", 25), 250, 470, "Wastewander Justice", "987 yd&ensp;(~2m 21s)")))
+# ---- cards -------------------------------------------------------------------------------------------------------
+LOGO = '<img src=../../../media/NavigatorForever_logo.png style="display:block;width:300px;height:300px;margin:-34px 0 -14px 14px;mix-blend-mode:screen;mask-image:linear-gradient(90deg,#0000,#000 5%,#000 95%,#0000),linear-gradient(#0000 3%,#000 12%,#000 90%,#0000);mask-composite:intersect">'
+C["01_hero"] = card("See what is left", "And be shown the way.", "Quests, hidden corners and trainers, beside your map.", scene="s_path.jpg",
+    art=fit("window", 440, 36, 622) + hud(751, 366, 24, "Raptor Mastery", far(412), k=1.05), note=NOTE).replace("<h1>", LOGO + '<h1 style="font-size:46px">')
 
-C["02_quests"] = page("bg_forest", LEFT, '''<div class=in><div style="width:940px"><h1>Every quest you have not done here</h1>
-<p class=s>The quests of the zone your map shows: the ones to pick up, the ones in your Quest Log, and the ones a chain still hides.</p>
-<p class=s>Each with its level, XP, money and reputation, in the colour the game gives its difficulty.</p>
-<p class=s>A click tells you more. A right-click points the arrow at it.</p>
-<p class=s style="color:#ffd24a">Needs the Questie addon.</p></div></div>
-<img class="shot abs" src=quests.png style="left:1180px;top:56px;width:644px">''')
+C["16_roads"] = card("Roads, not mountains", "The arrow follows the real roads, passes and bridges.", "In all six capitals it knows the streets too.",
+    scene="s_forest.jpg", art=fit("road_ridge", 470, 48, 590))
 
-C["03_map"] = page("bg_coast", TOP, '''<div class=in><h1>Open your map. It is already there</h1>
-<p class=s style="width:1700px">Beside the World Map, in the game&rsquo;s own art. The places you have not discovered are on the map, and the bar below counts what you have done.</p></div>
-<img class="shot abs" src=window.png style="left:300px;top:356px;width:1320px">''')
-
-C["04_detail"] = page("bg_path", LEFT, '''<div class=in><div style="width:860px"><h1>Know a quest before you take it</h1>
-<p class=s>What it asks for, what it pays, who gives it and where to bring it back.</p>
-<p class=s>Which quest comes before it, and which one it opens.</p>
-<p class=s>One click sends you to the quest giver, or to the first quest of the chain.</p></div></div>
-<img class="shot abs" src=detail.png style="left:1050px;top:92px;width:774px">''')
+MAP_X, MAP_Y, MAP_Z, CUT = 440, 176, .98, (128, 78)  # where the map of the film stands, and which piece of it
+WAY = [(172, 256)] + ELDARA + [(688, 157)]
 
 
-def row(level, color, name, sub, sub_color="#f1e6d0"):
-    return ('<div style="display:flex;gap:18px;padding:17px 0;border-top:1px solid #a07c3a55"><span style="font-size:44px;line-height:1;color:#ffd24a">?</span>'
-            '<div style="flex:1"><div style="display:flex;font-size:32px;line-height:1.2;color:%s"><span style="flex:1">[%s] %s</span><span style="color:#bfe3ff">Active</span></div>'
-            '<div style="font-size:30px;margin-top:6px;color:%s">%s</div></div></div>' % (color, level, name, sub_color, sub))
+def on_map(x, y):
+    return MAP_X + 14 + (x - CUT[0]) * MAP_Z, MAP_Y + 14 + (y - CUT[1]) * MAP_Z
 
 
-C["05_other_zones"] = page("bg_coast", DARK, '''<div class=in><h1>Took it there, do it here</h1>
-<p class=s style="width:1680px">Your Quest Log keeps a quest under the zone you took it in. Navigator Forever lists it on the map where its work is, and says where it came from.</p></div>
-<img class="shot abs" src=hinterlands.png style="left:96px;top:420px;width:900px">
-<div class="plate abs" style="left:1040px;top:417px;width:784px;height:566px;padding:26px 34px">
-<div style="display:flex;font-size:38px;color:#fff;margin-bottom:18px"><span style="flex:1">The Hinterlands</span><span style="color:#ffd24a">Active (4)</span></div>'''
-    + row(50, "#ffd24a", "Whiskey Slim&rsquo;s Lost Grog", "Stranglethorn Vale", "#66c8ff")
-    + row(47, "#6fdc6f", "Testing the Vessel", "Feralas", "#66c8ff")
-    + row("50+", "#ffd24a", "The Ancient Egg", "Chain: The Prophecy of Mosh&rsquo;aru")
-    + row("55+", "#ff8a4a", "Summoning Shadra", "Chain: The Spider God") + '</div>' + NOTE)
+def walk(u):
+    """Where the player is after the part u of the way, and which way he looks (0 up, 90 right)"""
+    long = [math.dist(a, b) for a, b in zip(WAY, WAY[1:])]
+    left = u * sum(long)
+    for (a, b), d in zip(zip(WAY, WAY[1:]), long):
+        if left <= d:
+            k = left / d
+            return a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k
+        left -= d
+    return WAY[-1]
 
 
-def step(name, where, far, title, text, color="#ffd24a"):
-    return ('<div style="width:420px;text-align:center">%s<div style="width:340px;margin:38px auto 0;border-top:1px solid #a07c3a88;padding-top:30px">'
-            '<div class=h2>%s</div><div class=lab style="margin-top:10px">%s</div></div></div>' % (hud(name, 216, 420, where, far, color), title, text))
+def looks(u):
+    a, b = walk(max(0, u - .03)), walk(min(1, u + .03))
+    return math.degrees(math.atan2(b[0] - a[0], a[1] - b[1]))
 
 
-C["06_arrow"] = page("bg_ghost", ALL, '''<div class=in><h1>An arrow that knows the way</h1>
-<p class=s style="width:1700px">It turns as you turn, and tells you how far it is and how long it will take. It hides in a fight and is gone when you arrive.</p></div>
-<div class="abs row" style="left:76px;top:392px;width:1768px;justify-content:space-between;align-items:flex-start">'''
-    + step(arrow("crest3d", 0), "Zul&rsquo;Farrak", "412 yd&ensp;(~59s)", "Green", "Straight ahead")
-    + step(arrow("crest3d", 75), "Dirge Quikcleave", "268 yd&ensp;(~38s)", "Amber", "Off to one side")
-    + step(arrow("crest3d", 180), "Sandsorrow Watch", "530 yd&ensp;(~1m 16s)", "Red", "Behind you, turn around")
-    + step(arrow("crest3d", 325, True), "Your Corpse", "201 yd&ensp;(~23s)", "When you die", "The way back to your body", "#ff6a5a")
-    + '</div>' + NOTE)
+def target(t):
+    """A click on a place not discovered: the dots and the arrow are there, and both follow the player along the road"""
+    on, turn, u = t >= 1.5, part(t, 1.9, 2.6), part(t, 2.7, 6.3)
+    there = u >= .985
+    x, y = walk(u)
+    deg = looks(0) + 75 * (1 - turn) if u <= 0 else looks(u)
+    inner = ""
+    if on and not there:
+        gx, gy = (600 - CUT[0]) * MAP_Z, (60 - CUT[1]) * MAP_Z
+        inner += ('<img class=abs src=road_target.png style="left:%.1fpx;top:%.1fpx;width:%.1fpx;mask-image:radial-gradient(circle at 45%% 48%%,#000 30%%,#0000 46%%)">' % (gx, gy, 182 * MAP_Z))
+        inner += "".join(dot((px - CUT[0]) * MAP_Z, (py - CUT[1]) * MAP_Z, 11) for px, py in ELDARA if px > x + 5)
+    inner += player((x - CUT[0]) * MAP_Z, (y - CUT[1]) * MAP_Z, deg, 36)
+    a = '<div class="shot abs" style="left:%dpx;top:%dpx;width:634px;height:340px;overflow:hidden;background:url(road_clean.png) %.1fpx %.1fpx/%.1fpx auto padding-box"><div style="position:relative">%s</div></div>' % (
+        MAP_X, MAP_Y, -CUT[0] * MAP_Z, -CUT[1] * MAP_Z, 782 * MAP_Z, inner)
+    if on and not there:
+        a += hud(757, 26, 75 * (1 - turn), "Tower of Eldara", far(max(12, 3400 * (1 - u))), k=.92)
+    elif there:
+        a += say("You are there", 757, 98) if t < 7.3 else ""
+    tx, ty = on_map(688, 157)
+    mx, my = path(t, [(0, 860, 440), (.4, 860, 440), (1.3, tx, ty), (1.9, tx, ty), (2.7, 1010, 470)])
+    return card("Click, and go", "Dots on your map and a 3D arrow lead you there.", "Those behind you go out. Leave the way, and it is found anew.",
+                scene="s_bones.jpg", art=a + mouse(mx, my, 50), note=NOTE)
+
+
+C["17_targets"] = Film(target, 7.6, 3.4, fps=10, colours=160)
+
+C["18_minimap"] = card("On both maps", "Follow the dots without opening your map.", kind="top", scene="s_forest.jpg",
+    art=shot("road_map", 78, 186, 600, 330, at=(20, 60, 1.02)) + '<img class=abs src=road_minimap.png style="left:722px;top:182px;width:322px;filter:drop-shadow(0 8px 14px #000b)">')
+
+TIP_AT = (795, 304)  # the back gate of Orgrimmar in the film
+
+
+def passes(t):
+    """A click on the small cave of the bar, and the passes are there; the pointer asks one of them where it leads"""
+    on = 1.6 <= t < 7.0
+    n = "on" if on else "off"
+    z = 594 / 360.0
+    a = shot("passes_map_" + n, 444, 30, 626, 400, at=(0, 0, z))
+    a += '<img class=abs src=passes_bar_%s.png style="left:452px;top:446px;width:610px;height:42px;mask-image:linear-gradient(90deg,#0000,#000 3%%,#000 97%%,#0000)">' % n
+    cave = (452 + 324 * 610 / 394.0, 467)
+    mx, my = path(t, [(0, 700, 380), (.4, 700, 380), (1.4, cave[0], cave[1]), (2.4, cave[0], cave[1]), (3.4, TIP_AT[0], TIP_AT[1]), (5.7, TIP_AT[0], TIP_AT[1]),
+                      (6.6, cave[0], cave[1]), (7.4, cave[0], cave[1]), (7.99, 700, 380)])
+    if 3.35 < t < 5.8:
+        a += '<img class=abs src=passes_tip.png style="left:468px;top:146px;width:326px;filter:drop-shadow(0 6px 10px #000c)">'
+    return card("Hidden passes", "Click the small cave, and your map shows them.", "58 passes and tunnels, 48 on Classic Era. Click one, and the arrow leads there.",
+                scene="s_forest.jpg", art=a + mouse(mx, my, 50), note=NOTE)
+
+
+C["22_passes"] = Film(passes, 8, 4.4, fps=10, colours=160)
+
+C["02_quests"] = card("Nothing left behind", "Every quest you have not done in this zone.", "With level, XP, money and reputation. Needs the Questie addon.",
+    scene="s_coast.jpg", art=fit("quests", 590, 30, 344))
+
+C["24_dungeons"] = card("Ready for the dungeon", "Its quests, and the ones to do first, in order.", "Keep them on your screen: click one, and the arrow stays with it.",
+    scene="s_ghost.jpg", art=fit("dungeon_open", 440, 36, 318) + fit("tracker", 772, 56, 312, "border-width:0;"))
+
+C["21_entrances"] = card("Where does it lead?", "Green arrows mark every way out of the zone.", "Click one, and the arrow takes you there. Right-click opens the next map.",
+    scene="s_dune.jpg", art=shot("entrances_map", 440, 40, 626, 456, at=(24, 94, .84)) + shot("entrances_gate", 830, 300, 236, 168, at=(0, 0, 1.36)))
+
+C["04_detail"] = card("Know it first", "What a quest asks, what it pays and who gives it.", "Start Navigation leads you to its giver.",
+    scene="s_path.jpg", art=shot("giver_map", 440, 34, 600, 400, at=(0, 0, .77)) + fit("giver_detail", 712, 246, 350))
+
+
+def state(deg, title, sub, name, text, corpse=False):
+    return hud(0, 0, deg, title, sub, k=1.04, corpse=corpse, color="#ff7a6b" if corpse else "#ffd24a").replace("left:-250.0px", "left:-120px"), name, text
+
+
+C["06_arrow"] = card("It turns as you turn", "Green ahead, amber to the side, red behind you.", kind="top", scene="s_road.jpg", light=1.2, note=NOTE,
+    art='<div class=abs style="left:66px;top:206px;width:988px;display:flex;justify-content:space-between">' + "".join(
+        '<div style="position:relative;width:235px;height:290px">%s<div class="abs lab" style="left:0;right:0;top:206px;text-align:center"><div class=gold style="font-size:28px">%s</div>%s</div></div>' % s for s in (
+            state(0, "Zul&rsquo;Farrak", far(412), "Ahead", "Keep going"), state(76, "Dirge Quikcleave", far(268), "To your side", "Turn a little"),
+            state(180, "Sandsorrow Watch", far(530), "Behind you", "Turn around"), state(324, "Your Corpse", "201 yd&ensp;(~23s)", "When you die", "To your body", True))).replace("width:500px", "width:475px") + '</div>')
 
 STYLES = [(arrow("crest3d", 30), "Crest 3D"), (arrow("gold3d", 0), "Gold 3D"), (arrow("spear3d", 330), "Spear 3D"),
           (arrow("chevron3d", 30), "Chevron 3D"), (arrow("crystal3d", 30), "Crystal 3D"), (arrow("obsidian3d", 0), "Obsidian"),
           (arrow("frost3d", 330), "Frost 3D"), (arrow("drake3d", 30), "Drake 3D"), (compass(-20), "Compass")]
+C["07_styles"] = card("Make it yours", "Eight 3D arrows and a bronze compass.", "Move it with Alt + drag. Turn off what you do not need in Settings.",
+    art='<div class=abs style="left:450px;top:44px;width:612px;display:grid;grid-template-columns:repeat(3,1fr);row-gap:22px">' + "".join(
+        '<div style="text-align:center">%s<div class="lab gold" style="margin-top:6px">%s</div></div>' % (tall(k, 106), n) for k, n in STYLES) + '</div>')
 
 
-def looks(some):
-    return '<div style="display:flex;justify-content:center;gap:24px;margin-bottom:34px">%s</div>' % "".join(
-        '<div style="width:330px;text-align:center">%s<div class=h2 style="margin-top:20px">%s</div></div>' % (tall(k, 210), n) for k, n in some)
+def travel(t):
+    """Thunder Bluff to Booty Bay: each step drops out once it is done"""
+    where, spot, steps, detail, sub, gold = "Map Pin", None, (), "", "", False
+    if t < 1.9:
+        words, sub, gold = "1. Teleport", "Stranglethorn Vale (27.0, 77.0)", True
+        detail, steps = "Teleport: Undercity", ("Teleport", "Zeppelin", "Flight")
+    elif t < 4.6:
+        words, sub = "2. Zeppelin", far(210 - 165 * part(t, 2.0, 2.9)) if t < 2.9 else "&ensp;"
+        detail, steps = "Zeppelin: Undercity &gt; Grom&rsquo;gol", ("Zeppelin", "Flight")
+        spot = (350, 128 + 296 * part(t, 2.9, 4.5))
+    elif t < 6.5:
+        words, sub = "3. Flight", far(90 - 45 * part(t, 4.6, 5.1)) if t < 5.1 else "&ensp;"
+        detail = "Flight: Grom&rsquo;gol &gt; Booty Bay"
+        k = part(t, 5.1, 6.4)
+        spot = (250 - 40 * k, 150 + 246 * k)
+    else:
+        words, sub = "Almost there", far(18)
+        spot = (208, 398)
+    second = t >= 4.6
+    cx, cy = (130, 12) if second else (240, 12)  # the piece of the map
+    x, y, w, h = 806, 32, 262, 480
+    a = ('<div class="shot abs" style="left:%dpx;top:%dpx;width:%dpx;height:%dpx;overflow:hidden;background:url(%s.png) %dpx %dpx padding-box"><div style="position:relative">%s</div></div>'
+         % (x, y, w, h, "route_zeppelin" if second else "route_continent", -cx, -cy, player(spot[0] - cx, spot[1] - cy, 190 if second else 180, 34) if spot else ""))
+    a += say(words, 618, 78) + hud(618, 158, 0 if t >= 6.5 or gold else 24 * (1 - part(t, 2.0, 2.5)) if not second else 0, where, sub, detail, steps, gold=gold, k=.93)
+    return card("The quickest<br>way there", "Flights, zeppelins, boats, your Hearthstone and Mage teleports.", "Weighed against riding there. A step drops out once it is done.",
+                scene="s_dune.jpg", light=.62, art=a, note=NOTE)
 
 
-C["07_styles"] = page("bg_dune", DARK, '''<div class=in><h1>Eight 3D arrows and a compass</h1>
-<p class=s style="width:1640px">Pick the one you like in Settings. Put it where you want it with Alt + drag.</p></div>
-<div class=abs style="left:0;top:360px;width:1920px">''' + looks(STYLES[:5]) + looks(STYLES[5:]) + '</div>')
+C["12_travel"] = Film(travel, 7.6, 1.0, fps=10, colours=160)
 
-C["08_explore"] = page("bg_barrens", TOP, '''<div class=in><h1>No corner left undiscovered</h1>
-<p class=s style="width:1720px">A pin for every place you have not found yet. Point at one and its area lights up, while the rest of the map stays hidden. One click guides you to the nearest.</p></div>
-<img class="shot abs" src=hyjal.png style="left:242px;top:370px;width:1436px">''')
+C["20_flights"] = card("How long is the flight?", "The time stands right under the price.", "Fly there once, and it shows the time your own flight took.",
+    scene="s_coast.jpg", art=shot("flight_map", 440, 36, 626, 470, at=(128, 196, 1.27)))
 
-C["09_professions"] = page("bg_path", LEFT, '''<div class=in><div style="width:940px"><h1>Where to learn past 150 and 225</h1>
-<p class=s>All 35 book sellers, trainers, quests and specializations, for all nine professions, on both sides.</p>
-<p class=s>It knows your professions and shows those first. Look at the others to plan ahead.</p>
-<p class=s>Click one: its zone opens and the arrow points at it.</p></div></div>
-<img class="shot abs" src=profs.png style="left:1180px;top:56px;width:644px">''')
+C["08_explore"] = card("No corner<br>unseen", "A pin for every place you have not found.", "Point at one, and only its area lights up. The rest stays hidden.",
+    scene="s_bones.jpg", art=shot("hyjal", 440, 84, 626, 388, at=(255, 0, .667)))
 
-C["10_timers"] = page("bg_dune", LEFT, '''<div class=in><div style="width:800px"><h1>Timed quests, always in sight</h1>
-<p class=s>While a quest timer runs, a small window counts it down, with your map closed too.</p>
-<p class=s>Blue while there is time, green once the quest is complete, red in its last minute.</p>
-<p class=s>Drag it where you like, or shrink it to one line.</p></div></div>
-<img class="shot abs" src=timers.png style="left:960px;top:250px;width:880px">''' + NOTE.replace("<div ", '<div style="background:#120d09cc;padding:4px 14px" '))
+C["09_professions"] = card("Learn past 150", "35 trainers, books and quests for all nine professions.", "Yours come first. Click one, and the arrow points at it.",
+    scene="s_road.jpg", light=1.15, art=fit("profs", 590, 30, 344))
 
-C["11_settings"] = page("bg_forest", TOP, '''<div class=in><h1>Keep what you use, turn off the rest</h1>
-<p class=s style="width:1640px">Switch each feature on or off on the Settings tab of the same panel. It has a search box of its own.</p></div>
-<div class=abs style="left:96px;top:340px;width:840px"><img class=shot src=set_explore.png style="width:840px"><div class=lab style="margin-top:22px">What your map shows</div></div>
-<div class=abs style="left:984px;top:340px;width:840px"><img class=shot src=set_map.png style="width:840px"><div class=lab style="margin-top:22px">What the panel shows</div></div>''')
-
-# Both without a drawn frame: the map brings the game's own parchment edge
-BARE = "display:block;filter:drop-shadow(0 16px 26px #000c)"
-
-C["12_travel"] = page("bg_path", LEFT, '''<div class=in><div style="width:800px"><h1>Far away? It finds the quickest way</h1>
-<p class=s>Flights, zeppelins, boats, your Hearthstone and a Mage&rsquo;s teleports, weighed against riding there.</p>
-<p class=s>The steps stand below the arrow, and each one drops out once it is done.</p></div></div>
-<img class=abs src=steps.png style="left:96px;top:650px;width:760px;%s">
-<img class=abs src=route_continent.png style="left:930px;top:300px;width:930px;%s">''' % (BARE, BARE))
-
-C["13_route"] = page("bg_path", DARK, '''<div class=in><h1>The whole way, drawn on your map</h1>
-<p class=s style="width:1720px">Dots lead from stop to stop: <span style="color:#ffd24a">gold</span> on foot, <span style="color:#7cc4ff">blue</span> in flight, <span style="color:#6ff0b0">green</span> by zeppelin or boat. At each stop stands what you take there.</p></div>
-<div class=abs style="left:96px;top:372px;width:846px"><img src=route_ship.png style="width:846px;%s"><div class=lab style="margin-top:20px">A flight to Ratchet, then the boat</div></div>
-<div class=abs style="left:978px;top:372px;width:846px"><img src=route_zeppelin.png style="width:846px;%s"><div class=lab style="margin-top:20px">The zeppelin to Grom&rsquo;gol, then a flight to Booty Bay</div></div>''' % (BARE, BARE))
-
-C["14_island"] = page("bg_coast", LEFT, '''<div class=in><div style="width:800px"><h1>From Zephras&nbsp;Isle to anywhere</h1>
-<p class=s>Roads and bridges lead to your side&rsquo;s skyboat: to Dalaran for the Alliance, to Thunder Bluff for the Horde.</p>
-<p class=s>Every step after that is there too, up to the target.</p></div></div>
-<img class=abs src=steps_boat.png style="left:96px;top:690px;width:780px;%s">
-<img class=abs src=route_island.png style="left:930px;top:300px;width:930px;%s">''' % (BARE, BARE))
-
-C["15_alliance"] = page("bg_coast", DARK, '''<div class=in><h1>Two continents, one way</h1>
-<p class=s style="width:1720px">From Zephras Isle to Ashenvale: skyboat, flight, boat, flight. Each map shows its part of the way, with the ship of your side at every dock.</p></div>
-<div class=abs style="left:96px;top:372px;width:846px"><img src=route_dalaran.png style="width:846px;%s"><div class=lab style="margin-top:20px">Off at Dalaran, a flight to Menethil Harbor</div></div>
-<div class=abs style="left:978px;top:372px;width:846px"><img src=route_auberdine.png style="width:846px;%s"><div class=lab style="margin-top:20px">The boat to Auberdine, a flight to Astranaar</div></div>''' % (BARE, BARE))
-
-C["16_roads"] = page("bg_path", LEFT, '''<div class=in><div style="width:780px"><h1>It takes the road, not the mountain</h1>
-<p class=s>What you walk or ride follows the real roads, valleys, bridges and tunnels of the world.</p>
-<p class=s>The arrow points along the road. The distance and the time are the ones along it too.</p>
-<p class=s style="color:#ffd24a">Both continents on WoW Forever and Classic&nbsp;Era, and Zephras Isle on WoW Forever.</p></div></div>
-<img class="shot abs" src=road_ridge.png style="left:930px;top:180px;width:894px">''')
-
-C["17_targets"] = page("bg_barrens", DARK, '''<div class=in><h1>Pick a target. The way is there</h1>
-<p class=s style="width:1720px">A quest, a place to discover, a trainer or a pin of your own: golden dots lead there from where you stand, and the way is drawn anew when you leave it.</p></div>
-<div class=abs style="left:96px;top:372px;width:846px"><img src=road_eldara.png style="width:846px;%s"><div class=lab style="margin-top:20px">To the Tower of Eldara, north of the bay</div></div>
-<div class=abs style="left:978px;top:372px;width:846px"><img src=road_monument.png style="width:846px;%s"><div class=lab style="margin-top:20px">To Ravencrest Monument, in the south</div></div>''' % (BARE, BARE))
-
-C["18_minimap"] = page("bg_forest", DARK, '''<div class=in><h1>On your map, and on your minimap</h1>
-<p class=s style="width:1720px">The dots stand still on the ground while you walk along them, and those behind you go out. You can follow the road without opening your map.</p></div>
-<div class=abs style="left:96px;top:388px;width:900px"><img src=road_map.png style="width:900px;%s"><div class=lab style="margin-top:20px">The World Map</div></div>
-<div class=abs style="left:1120px;top:356px;width:620px"><img src=%s.png style="width:620px;%s"><div class=lab style="margin-top:10px;padding-left:20px">The minimap, on the same spot</div></div>''' % (
-    BARE, minimap("121826_165547", "road_minimap"), BARE))
-minimap("122026_113356", "tunnel_minimap")
-minimap("122026_113616", "tunnel_minimap_inside")
-
-C["19_cities"] = page("bg_dune", LEFT, '''<div class=in><div style="width:790px"><h1>Through the city, over the bridge</h1>
-<p class=s>In all six capitals the way follows the streets, bridges, ramps and tunnels, up to the one you are looking for.</p>
-<p class=s>Coming from outside, it leads through the gate and on to the door.</p>
-<p class=s style="color:#ffd24a">Orgrimmar, Thunder Bluff, Undercity, Stormwind, Ironforge and Darnassus.</p></div></div>
-<img class=abs src=road_city.png style="left:930px;top:340px;width:930px;%s">''' % BARE)
-
-C["20_flights"] = page("bg_path", LEFT, '''<div class=in><div style="width:760px"><h1>Know how long the flight takes</h1>
-<p class=s>Point at a place on the flight map. The time stands right under the price, with the stops on the way.</p>
-<p class=s>Fly there once, and from then on it shows the time your own flight took.</p></div></div>
-<img class="shot abs" src=flight_tip.png style="left:96px;top:690px;width:740px">
-<img class="shot abs" src=flight_map.png style="left:916px;top:76px;width:928px">''')
-
-C["21_entrances"] = page("bg_forest", LEFT, '''<div class=in><div style="width:740px"><h1>Where does this road lead?</h1>
-<p class=s>A green arrow marks each road, gate, bridge and lift into the next zone. Point at it to see where it goes, and the levels there.</p>
-<p class=s>Click it, and the 3D arrow takes you there. Right-click opens the next map.</p></div></div>
-<img class="shot abs" src=entrances_gate.png style="left:96px;top:676px;width:470px">
-<img class="shot abs" src=entrances_map.png style="left:900px;top:166px;width:948px">''')
-
-C["22_passes"] = page("bg_coast", LEFT, '''<div class=in><div style="width:800px"><h1>The ways your map does not draw</h1>
-<p class=s>58 passes and tunnels, 48 on Classic Era. Point at one to see what it links, click it and the 3D arrow takes you there.</p>
-<p class=s>They stay hidden until you click the small cave on the bar under the map.</p></div></div>
-<img class="shot abs" src=passes_tip.png style="left:96px;top:664px;width:640px">
-<img class="shot abs" src=passes_map.png style="left:1200px;top:50px;width:570px">
-<img class="shot abs" src=passes_bar.png style="left:1115px;top:968px;width:740px">''')
-
-C["23_tunnel"] = page("bg_forest", LEFT, '''<div class=in><div style="width:740px"><h1>Through the hidden tunnel</h1>
-<p class=s>Click a pass or a tunnel on the map, and the 3D arrow leads you to its mouth. Your minimap marks it too.</p>
-<p class=s style="color:#ffd24a">Here: in through the hills of Hillsbrad, out at Ravenholdt Manor.</p></div></div>
-<img class="shot abs" src=tunnel_map.png style="left:96px;top:620px;width:750px">
-<img class="shot abs" src=tunnel_gate.png style="left:890px;top:44px;width:966px">
-<img class=abs src=tunnel_minimap.png style="left:1586px;top:416px;width:280px;%s">
-<img class="shot abs" src=tunnel_inside.png style="left:890px;top:732px;width:474px">
-<img class=abs src=tunnel_minimap_inside.png style="left:1196px;top:858px;width:172px;%s">
-<img class="shot abs" src=tunnel_manor.png style="left:1382px;top:732px;width:474px">''' % (BARE, BARE))
-
-C["24_dungeons"] = page("bg_path", LEFT, '''<div class=in><div style="width:640px"><h1>Pick a dungeon, see what to do for it</h1>
-<p class=s style="width:540px">Its quests, the ones you must do first, in their order, and the ones you already have.</p>
-<p class=s style="width:540px;color:#ffd24a">Horde and Alliance each see their own.</p></div></div>
-<img class="shot abs" src=dungeon_list.png style="left:660px;top:530px;width:530px">
-<img class="shot abs" src=dungeon_open.png style="left:1220px;top:60px;width:640px">''')
-
-C["25_givers"] = page("bg_dune", LEFT, '''<div class=in><div style="width:700px"><h1>One click shows who gives it</h1>
-<p class=s>The map goes to the quest giver and marks the spot. Start Navigation, and the 3D arrow and the dots on your map lead you there.</p></div></div>
-<img class="shot abs" src=giver_detail.png style="left:96px;top:620px;width:560px">
-<img class="shot abs" src=giver_map.png style="left:850px;top:50px;width:1000px">
-<img class="shot abs" src=giver_arrow.png style="left:1180px;top:742px;width:600px">''')
-
-C["26_tracker"] = page("bg_forest", LEFT, '''<div class=in><div style="width:640px"><h1>Your dungeon's quests, beside you</h1>
-<p class=s style="width:560px">They stay on your screen with the map closed, down to the last one.</p>
-<p class=s style="width:560px">Click one, and the 3D arrow stays with it: to its giver, to what it asks for, to where you turn it in, and on to the next.</p></div></div>
-<img class="shot abs" src=tracker.png style="left:745px;top:100px;width:1120px">
-<img class="shot abs" src=tracker_small.png style="left:96px;top:870px;width:590px">''')
+C["10_timers"] = card("Never out of time", "Timed quests count down on your screen.", "Green once the quest is done, red in the last minute.",
+    scene="s_dune.jpg", art='<img class=abs src=timers.png style="left:480px;top:96px;width:572px;filter:drop-shadow(0 8px 14px #000b)">', note=NOTE)
 
 render(C)

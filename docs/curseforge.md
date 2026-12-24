@@ -25,7 +25,7 @@ straight through a mountain.
 
 ## It takes the road, not the mountain
 
-![It takes the road, not the mountain](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/16_roads.jpg)
+![Roads, not mountains](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/16_roads.jpg)
 
 The game does not tell addons where its roads run. So Navigator Forever brings its own map of them: both continents, on WoW
 Forever and on Classic Era, and Zephras Isle.
@@ -35,35 +35,31 @@ Forever and on Classic Era, and Zephras Isle.
 - **Where there is no road,** it looks for the easiest ground: around the cliffs, through the pass, over the bridge.
 - **Leave the way if you like.** It is found anew from where you stand.
 
-![Pick a target. The way is there](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/17_targets.jpg)
+![Click, and go](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/17_targets.gif)
 
 Golden dots show the whole way on your World Map, whatever you picked: a quest, a place to discover, a trainer or a pin of
 your own.
 
-![On your map, and on your minimap](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/18_minimap.jpg)
+![On both maps](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/18_minimap.jpg)
 
 **Your minimap shows the same dots around you.** They stand still on the ground while you walk along them, and those behind
 you go out. So you can follow the road without opening your map.
-
-![Through the city, over the bridge](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/19_cities.jpg)
 
 - **In the six capitals it knows the streets.** The way goes over the bridges, up the ramps and through the tunnels of
   Orgrimmar, Thunder Bluff, Undercity, Stormwind, Ironforge and Darnassus. From outside, it leads in through the gate.
 - **Right-click your minimap,** and the arrow points at that spot. On a Questie icon, it points at that quest.
 
-![The ways your map does not draw](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/22_passes.jpg)
+![Hidden passes](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/22_passes.gif)
 
 **It knows passes and tunnels your map does not draw:** there are 58 pins, 48 on Classic Era, from the sewers of
 Undercity to the path into Twilight Grove. Each says what it links, on the zone's map and on the continent's.
 They stay hidden until you click the small cave on the bar under the map.
 
-![Through the hidden tunnel](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/23_tunnel.jpg)
-
 Click one, and the 3D arrow leads you to its mouth. Your minimap marks it too.
 
 ## Every quest you have not done here
 
-![Every quest you have not done here](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/02_quests.jpg)
+![Nothing left behind](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/02_quests.jpg)
 
 - **All that is left in the zone:** the quests you can pick up, the ones in your Quest Log, and the ones that open later in
   a chain. Only those your side can do.
@@ -78,26 +74,20 @@ Click a quest to read about it. Right-click it, and the arrow points there.
 
 ## Pick a dungeon, see what to do for it
 
-![Pick a dungeon, see what to do for it](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/24_dungeons.jpg)
+![Ready for the dungeon](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/24_dungeons.jpg)
 
 The **Dungeons** list has the dungeons and raids of the continent you look at, and all of them on the world map. Open one,
 and you see its quests, the ones you must do first, in their order, and the ones you already have. Each side sees only its
 own.
 
-![One click shows who gives it](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/25_givers.jpg)
-
 The map marks who gives them. Click a quest, and the map goes to its giver. Press **Start Navigation**, and the 3D arrow
 and the dots on your map lead you there.
-
-![Your dungeon's quests, beside you](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/26_tracker.jpg)
 
 **Keep them beside you while you play.** Click **Track in its own window**, and the dungeon's quests stay on your screen
 with the map closed. Click one, and the arrow stays with it: to its giver, to what it asks for, to where you turn it in,
 then to the next quest you must do first.
 
 ## Beside your World Map
-
-![Open your map. It is already there](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/03_map.jpg)
 
 - **The panel opens with the map** on WoW Forever. The round button on the map's left edge takes you back to the game's own
   Quest Log. On Classic Era, type `/nf`.
@@ -107,7 +97,7 @@ then to the next quest you must do first.
   have done. You can make it larger or smaller in Settings.
 - **The Minimap has the same pins,** round or square. Click one to go there.
 
-![Where does this road lead?](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/21_entrances.jpg)
+![Where does it lead?](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/21_entrances.jpg)
 
 **Green arrows show the ways out of the zone:** every road, gate, bridge and lift into the next one, 54 of them, 47 on
 Classic Era. Point at one to see where it leads and which levels wait there. Click it, and the arrow takes you there.
@@ -115,21 +105,19 @@ Right-click opens the next zone's map.
 
 ## Know a quest before you take it
 
-![Know a quest before you take it](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/04_detail.jpg)
+![Know it first](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/04_detail.jpg)
 
 What it asks for, what it pays, who gives it and where to bring it back. You also see which quest comes before it and which
 one it opens. One button sends you to the quest giver, or to the first quest of the chain.
 
 ## Took it there, do it here
 
-![Took it there, do it here](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/05_other_zones.jpg)
-
 Some quests send you to another zone, and your Quest Log keeps them under the zone you took them in. Open the map you are
 in, and they are listed there, with the zone they came from. So you finish them while you are there.
 
 ## An arrow that knows the way
 
-![An arrow that knows the way](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/06_arrow.jpg)
+![It turns as you turn](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/06_arrow.jpg)
 
 - **It turns as you turn.** Its centre is green when you face the right way, amber when the way is to your side, red when it
   is behind you.
@@ -137,13 +125,13 @@ in, and they are listed there, with the zone they came from. So you finish them 
 - **It keeps out of your way.** It hides in a fight, and it is gone once you arrive.
 - **When you die,** it points to your corpse. Once you are alive again, it goes back to where you were heading.
 
-![Eight 3D arrows and a compass](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/07_styles.jpg)
+![Make it yours](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/07_styles.jpg)
 
 **Nine looks:** eight 3D arrows and a bronze compass. Pick one in Settings, and move it with Alt + drag.
 
 ## Far away? It finds the quickest way
 
-![Far away? It finds the quickest way](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/12_travel.jpg)
+![The quickest way there](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/12_travel.gif)
 
 - **It weighs every way there:** riding along the roads, flights, zeppelins and boats, your Hearthstone when it is ready, and
   your teleports if you are a Mage with the rune for it.
@@ -152,26 +140,20 @@ in, and they are listed there, with the zone they came from. So you finish them 
 - **It flies only where you can:** talk to a flight master once on each continent, and it knows which ones this character has
   opened. When the one near the target is still closed, it sends you to the zone instead: `Go to the zone: Felwood`.
 
-![The whole way, drawn on your map](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/13_route.jpg)
-
 The World Map shows the same way as a row of dots: gold on foot, blue in flight, green by zeppelin or boat. If you would
 rather find your own way, turn off **Directions** in Settings.
 
-![Know how long the flight takes](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/20_flights.jpg)
+![How long is the flight?](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/20_flights.jpg)
 
 **The flight map tells you the time.** Point at a place you can fly to: the estimated time stands under the price, with the
 stops on the way. Once you have flown there, it shows the time your own flight took.
 
-![From Zephras Isle to anywhere](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/14_island.jpg)
-
 **On Zephras Isle,** the arrow takes you to the skyboat of your side: to Dalaran for the Alliance, to Thunder Bluff for the
 Horde. The way to the island goes over the same skyboats.
 
-![Two continents, one way](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/15_alliance.jpg)
-
 ## No corner left undiscovered
 
-![No corner left undiscovered](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/08_explore.jpg)
+![No corner unseen](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/08_explore.jpg)
 
 - **A pin for every place you have not found,** in all 45 zones of WoW Forever, the new ones included, and all 41 of Classic
   Era.
@@ -181,7 +163,7 @@ Horde. The way to the island goes over the same skyboats.
 
 ## Where to learn past 150 and 225
 
-![Where to learn past 150 and 225](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/09_professions.jpg)
+![Learn past 150](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/09_professions.jpg)
 
 Your trainer in town stops teaching you at some point. The **Profs** tab lists who goes on: 35 book sellers, trainers, quest
 givers and specializations, for all nine professions, on both sides. Your own professions come first, with your skill. Click
@@ -189,14 +171,12 @@ one: its zone opens and the arrow points at it.
 
 ## Timed quests, always in sight
 
-![Timed quests, always in sight](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/10_timers.jpg)
+![Never out of time](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/10_timers.jpg)
 
 While a quest timer runs, a small window counts it down, with your map closed too. Its bar is blue, turns green once the
 quest is complete, and red in the last minute. Drag the window where you like, or shrink it to one line.
 
 ## Make it yours
-
-![Keep what you use, turn off the rest](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/11_settings.jpg)
 
 Each feature can be turned on or off on the **Settings** tab, which has a search box of its own. The size of the map and of
 its bar, the look of the arrow and the pins, and the language are there too.

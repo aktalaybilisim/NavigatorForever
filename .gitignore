@@ -10,3 +10,6 @@ __pycache__/
 # internal notes: agent instructions, handoffs, prompts
 AGENTS.md
 .private/
+
+# the game's fonts and other files that only lie there while a card is drawn
+tools/gallery/src/_*

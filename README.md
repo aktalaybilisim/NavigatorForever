@@ -10,7 +10,7 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 
 **It takes the road, not the mountain:** its 3D arrow, the World Map and the Minimap lead you along the real roads, valleys, bridges and tunnels of both continents and Zephras Isle, with a road network of its own.
 
-<p align="center"><img src="media/gallery/16_roads.jpg" width="860" alt="A way that follows the road around the hills"></p>
+<p align="center"><img src="media/gallery/16_roads.jpg" width="860" alt="The way follows the road around the hills"></p>
 
 <p align="center"><img src="media/shot_navigation.png" alt="Quest detail with Guide to Starter, the 3D compass and Blizzard's map pin"></p>
 
@@ -59,9 +59,7 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 
 <p align="center"><img src="media/gallery/24_dungeons.jpg" width="860" alt="The Dungeons list: Kalimdor's dungeons, and Blackmaw Hold open with its quests and the ones before them"></p>
 
-<p align="center"><img src="media/gallery/25_givers.jpg" width="860" alt="A quest's giver marked in Azshara, with the way there on the map and the 3D arrow"></p>
-
-<p align="center"><img src="media/gallery/26_tracker.jpg" width="860" alt="The dungeon's own window beside the game: the quests of Blackmaw Hold, the ones before them, and the arrow of the one clicked"></p>
+<p align="center"><img src="media/gallery/04_detail.jpg" width="860" alt="A quest's details, and the way to its giver on the map of Azshara"></p>
 
 <p align="center"><img src="media/shot_quest_detail.png" width="49%" alt="In-panel quest detail with summary, rewards and chain"> <img src="media/shot_chains.png" width="49%" alt="Chain filter: locked quests and what they require"></p>
 
@@ -116,15 +114,13 @@ Called **Map Forever** up to 0.2.3. Another CurseForge addon already uses that n
 
 <p align="center"><img src="media/gallery/18_minimap.jpg" width="860" alt="The same way on the World Map and on the Minimap"></p>
 
-<p align="center"><img src="media/gallery/19_cities.jpg" width="860" alt="Through Thunder Bluff, over the bridge to The Elder Rise"></p>
-
 <p align="center"><img src="media/gallery/20_flights.jpg" width="860" alt="The flight map with the estimated flight time under the price"></p>
 
 <p align="center"><img src="media/gallery/21_entrances.jpg" width="860" alt="Orgrimmar with a green arrow at its main gate"></p>
 
-<p align="center"><img src="media/gallery/22_passes.jpg" width="860" alt="Kalimdor with its passes and tunnels, and the cave on the info bar that shows and hides them"></p>
+<p align="center"><img src="media/gallery/22_passes.gif" width="860" alt="A click on the small cave of the info bar shows Kalimdor's passes and tunnels"></p>
 
-<p align="center"><img src="media/gallery/23_tunnel.jpg" width="860" alt="The hidden tunnel to Ravenholdt Manor: the 3D arrow in front of it, the inside, the manor behind it, and the tunnel on the map and the Minimap"></p>
+<p align="center"><img src="media/gallery/17_targets.gif" width="860" alt="A click on a place on the map: the dots and the 3D arrow lead there along the road"></p>
 
 <p align="center"><img src="media/shot_corpse_3d.png" alt="Live in-game true-3D navigation arrow pointing to your corpse with distance and ETA"> <img src="media/arrows_3d_showcase.png" width="440" alt="All 8 true-3D perspective navigation arrow styles across 5 angles"></p>
 
