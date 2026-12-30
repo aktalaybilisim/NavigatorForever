@@ -25,7 +25,7 @@ local VALID_EVENTS = {
 	PLAYER_LOGIN = true, PLAYER_ENTERING_WORLD = true,
 	PLAYER_DEAD = true, PLAYER_ALIVE = true, PLAYER_UNGHOST = true,
 	CORPSE_IN_RANGE = true, CORPSE_OUT_OF_RANGE = true,
-	MAP_EXPLORATION_UPDATED = true, ZONE_CHANGED = true, ZONE_CHANGED_NEW_AREA = true,
+	MAP_EXPLORATION_UPDATED = true, ZONE_CHANGED = true, ZONE_CHANGED_INDOORS = true, ZONE_CHANGED_NEW_AREA = true,
 	SKILL_LINES_CHANGED = true,
 	QUEST_TURNED_IN = true, QUEST_ACCEPTED = true, QUEST_REMOVED = true, QUEST_LOG_UPDATE = true,
 	PLAYER_LEVEL_UP = true,
@@ -34,6 +34,7 @@ local VALID_EVENTS = {
 	SUPER_TRACKING_CHANGED = true,
 	TAXIMAP_OPENED = true, TAXIMAP_CLOSED = true, HEARTHSTONE_BOUND = true, UI_INFO_MESSAGE = true,
 	PLAYER_CONTROL_LOST = true, PLAYER_CONTROL_GAINED = true,
+	GET_ITEM_INFO_RECEIVED = true, GLOBAL_MOUSE_DOWN = true,
 }
 		if k == "RegisterEvent" then return function(self, ev)
 			if not VALID_EVENTS[ev] then error("Attempt to register unknown event: " .. tostring(ev), 2) end
@@ -43,6 +44,7 @@ local VALID_EVENTS = {
 		if k == "UnregisterEvent" then return function(self, ev) if self._events then self._events[ev] = nil end end end
 		if k == "CreateTexture" then return function(self)
 			local t = frameStub()
+			t._parent = self
 			self._textures[#self._textures + 1] = t
 			return t
 		end end
@@ -56,6 +58,7 @@ local VALID_EVENTS = {
 		if k == "SetAtlas" then return function(self, atlas) self._atlas = atlas; self._tex = nil end end
 		if k == "SetPoint" then return function(self, ...) self._at = { ... } end end
 		if k == "SetVertexColor" then return function(self, r, g, b) self._rgb = { r, g, b } end end
+		if k == "SetBackdropBorderColor" then return function(self, r, g, b, a) self._edge = { r, g, b, a } end end
 		if k == "SetTexCoord" then return function(self, l, r, t, b) self._tc = { l, r, t, b } end end
 		if k == "SetRotation" then return function(self, rot) self._rot = rot end end
 		if k == "AddMaskTexture" then return function(self, m) self._appliedMask = m end end
@@ -75,6 +78,17 @@ local VALID_EVENTS = {
 		if k == "SetWidth" then return function(self, w) self._w = w end end
 		if k == "SetHeight" then return function(self, h) self._h = h end end
 		if k == "SetSize" then return function(self, w, h) self._w, self._h = w, h end end
+		if k == "GetSize" then return function(self) return self:GetWidth(), self:GetHeight() end end
+		if k == "GetParent" then return function(self) return self._parent end end
+		if k == "SetParent" then return function(self, parent)
+			local from = self._parent and self._parent._children or {}
+			for i = #from, 1, -1 do
+				if from[i] == self then table.remove(from, i) end
+			end
+			self._parent = parent
+			if parent then parent._children[#parent._children + 1] = self end
+		end end
+		if k == "SetEnabled" then return function(self, v) self._enabled = v and true or false end end
 		if k == "GetWidth" then return function(self) return self._w or 1002 end end
 		if k == "GetHeight" then return function(self) return self._h or 668 end end
 		if k == "GetLeft" then return function() return 100 end end
@@ -120,6 +134,9 @@ local VALID_EVENTS = {
 		end end
 		if k == "SetMovable" then return function(self, v) self._movable = v and true or false end end
 		if k == "IsMovable" then return function(self) return self._movable == true end end
+		if k == "SetUserPlaced" then return function(self)
+			if not self._movable then error("SetUserPlaced(): Frame is not movable or resizable") end
+		end end
 		if k == "GetChildren" or k == "GetRegions" then return function() end end
 		if FIELDS[k] or not k:match("^%u") then return nil end
 		return function() end
@@ -153,6 +170,7 @@ GetTime = function() return clock end
 time, date = os.time, os.date
 CreateFrame = function(_, name, parent)
 	local f = frameStub(name)
+	f._parent = parent
 	if parent and parent._children then parent._children[#parent._children + 1] = f end
 	if name then _G[name] = f end
 	return f
@@ -248,6 +266,77 @@ function hooksecurefunc(a, b, c)
 		return r1, r2, r3
 	end
 end
+
+-- The game's Edit Mode, as LibEditMode (libs/LibEditMode, loaded for real) reads it: showing EditModeManagerFrame opens
+-- it, editLayouts is what the game answers. (A function: the main chunk has no locals to spare.)
+editLayouts = { active = 1, layouts = {} }
+;(function()
+	Mixin = function(t, ...)
+		for _, m in ipairs({ ... }) do for k, v in pairs(m) do t[k] = v end end
+		return t
+	end
+	CopyTable = function(t)
+		local c = {}
+		for k, v in pairs(t) do c[k] = type(v) == "table" and CopyTable(v) or v end
+		return c
+	end
+	securecallfunction = function(fn, ...) return fn(...) end
+	GenerateClosure = function(fn, ...)
+		local bound = { ... }
+		return function(...) return fn(unpack(bound), ...) end
+	end
+	Enum = { EditModeSettingDisplayType = { Dropdown = 0, Checkbox = 1, Slider = 2 } }
+	EDIT_MODE_MODERN_SYSTEM_MAP = {} -- the one preset layout here: 1 is "Modern", 2... are the player's
+	HEADER_COLON, RESET_TO_DEFAULT, HUD_EDIT_MODE_RESET_POSITION = ":", "Reset To Default", "Reset Position"
+	C_EditMode = { GetLayouts = function()
+		local l = {}
+		for i, name in ipairs(editLayouts.layouts) do l[i] = { layoutName = name } end
+		return { activeLayout = editLayouts.active, layouts = l }
+	end }
+	CreateUnsecuredObjectPool = function(create, reset)
+		local pool = { free = {}, active = {} }
+		function pool:Acquire()
+			local o = table.remove(self.free)
+			local new = o == nil
+			if new then o = create(self) end
+			self.active[#self.active + 1] = o
+			return o, new
+		end
+		function pool:ReleaseAll()
+			for _, o in ipairs(self.active) do
+				if reset then reset(self, o) end
+				self.free[#self.free + 1] = o
+			end
+			self.active = {}
+		end
+		return pool
+	end
+	local create = CreateFrame
+	CreateFrame = function(kind, name, parent, template)
+		local f = create(kind, name, parent, template)
+		if type(template) == "string" and template:find("^EditModeSystemSelection") then -- Edit Mode's box over a frame
+			f.parent = parent
+			f.ShowHighlighted = function(self) self.isSelected = false; self:Show() end
+			f.ShowSelected = function(self) self.isSelected = true; self:Show() end
+		end
+		return f
+	end
+	-- Edit Mode's own frames, anew: only what loads from here on listens to them
+	function freshEditMode()
+		EventRegistry = { _cb = {} }
+		function EventRegistry:RegisterCallback(event, fn, owner)
+			self._cb[event] = self._cb[event] or {}
+			table.insert(self._cb[event], function(...) fn(owner, ...) end)
+		end
+		function EventRegistry:TriggerEvent(event, ...) for _, fn in ipairs(self._cb[event] or {}) do fn(...) end end
+		EventRegistry.RegisterFrameEventAndCallback = EventRegistry.RegisterCallback
+		EditModeManagerFrame = frameStub("EditModeManagerFrame")
+		EditModeManagerFrame.IsSnapEnabled = function() return true end
+		EditModeManagerFrame.Grid = frameStub("EditModeGrid")
+		EditModeSystemSettingsDialog = frameStub("EditModeSystemSettingsDialog")
+	end
+	freshEditMode()
+end)()
 
 C_Texture = {
 	GetAtlasInfo = function(name)
@@ -607,6 +696,14 @@ C_Map = {
 		return { GetXY = function() return playerX, playerY end }
 	end,
 	GetMapWorldSize = function() return 3470, 2314 end,
+	-- WoW Forever: fires WORLD_MAP_OPEN, and the game's own handler opens the map. Not in combat.
+	OpenWorldMap = function(id)
+		if InCombatLockdown and InCombatLockdown() then error("OpenWorldMap in combat", 2) end
+		gameRuns = (gameRuns or 0) + 1 -- a global: the main chunk is at its limit of 200 locals
+		WorldMapFrame:Show()
+		if id then WorldMapFrame:SetMapID(id) end
+		gameRuns = gameRuns - 1
+	end,
 	GetMapInfo = function(id)
 		local names = { [1429] = "Elwynn Forest", [2521] = "Zephras Isle", [1415] = "Eastern Kingdoms", [1414] = "Kalimdor" }
 		return { name = names[id] or ("Zone " .. tostring(id)) }
@@ -635,10 +732,12 @@ C_MapExplorationInfo = {
 -- ---------------------------------------------------------------------------------------------
 -- Load addon in TOC order
 
+local loadedChunks = {}
 local ns = {}
 for _, f in ipairs(files) do
 	local chunk, err = loadfile(dir .. "/" .. f)
 	if not chunk then error("load " .. f .. ": " .. tostring(err)) end
+	loadedChunks[f] = chunk
 	chunk(ADDON, ns)
 end
 
@@ -655,7 +754,7 @@ expect(ns.isForever == true, "Detected WoW Forever 1.60.1 client")
 expect(ns.DEFAULTS.lang == "en", "New installs on an English (enUS) client default to English")
 expect(ns.lang == "tr" and ns.db.lang == "tr", "A saved Turkish language choice is kept over the client default")
 local sawLangHint = false
-for _, line in ipairs(chatLog) do if tostring(line):find("/nf dil tr", 1, true) then sawLangHint = true end end
+for _, line in ipairs(chatLog) do if tostring(line):find("/nf lang tr", 1, true) then sawLangHint = true end end
 expect(not sawLangHint, "First-run language hint is not printed for an existing install")
 expect(NavigatorForeverMapButton ~= nil and NavigatorForeverMinimapButton ~= nil, "Map button and Minimap button created")
 
@@ -816,6 +915,75 @@ local function countShownListRows()
 	return n
 end
 
+-- What the Quests tab shows, read from the rows on the screen, top to bottom (a global: the main chunk is at its limit of
+-- 200 locals)
+QL = {}
+-- QL.menu: the panel to read when an older session's opened after it and took its global name
+function QL.rows()
+	local m, out = QL.menu or NavigatorForeverMenuFrame, {}
+	for _, ch in ipairs(m._listHolder._children) do
+		if ch:IsShown() and ch._item then out[#out + 1] = ch end
+	end
+	if m._listDivider and m._listDivider:IsShown() then out[#out + 1] = m._listDivider end
+	table.sort(out, function(a, b) return a._at[5] > b._at[5] end)
+	return out
+end
+-- "[-] Elwynn Forest, 1003, ---, [+] Westfall": a bar with its sign, a quest by its number, a zone as z1429
+function QL.list()
+	local out = {}
+	for i, row in ipairs(QL.rows()) do
+		local it = row._item
+		out[i] = not it and "---" or it.kind == "header" and ((it.expanded and "[-] " or "[+] ") .. row._name._text)
+			or it.kind == "zone" and ("z" .. it.zoneID) or tostring(it.quest and it.quest.id)
+	end
+	return table.concat(out, ", ")
+end
+function QL.quest(qid)
+	for _, row in ipairs(QL.rows()) do
+		if row._item and row._item.kind == "quest" and row._item.quest.id == qid then return row end
+	end
+end
+function QL.header(title)
+	for _, row in ipairs(QL.rows()) do
+		if row._item and row._item.kind == "header" and row._name._text:find(title, 1, true) == 1 then return row end
+	end
+end
+function QL.zone(mapID)
+	for _, row in ipairs(QL.rows()) do
+		if row._item and row._item.kind == "zone" and row._item.zoneID == mapID then return row end
+	end
+end
+function QL.click(title, button)
+	local row = QL.header(title)
+	row._OnClick(row, button or "LeftButton")
+	runTimers(10)
+end
+function QL.unfold(title)
+	if not QL.header(title)._item.expanded then QL.click(title) end
+end
+-- The lines under a quest's name, "a | b"
+function QL.lines(row)
+	local out = {}
+	for _, ln in ipairs(row._lines) do
+		if ln.text:IsShown() then out[#out + 1] = ln.text._text end
+	end
+	return table.concat(out, " | ")
+end
+function QL.tip(row)
+	local lines = {}
+	GameTooltip.AddLine = function(_, line) lines[#lines + 1] = tostring(line) end
+	row._OnEnter(row)
+	GameTooltip.AddLine = nil
+	row._OnLeave(row)
+	return table.concat(lines, "\n")
+end
+function QL.search(text)
+	local eb = (QL.menu or NavigatorForeverMenuFrame)._searchBox
+	eb:SetText(text)
+	if eb._OnTextChanged then eb._OnTextChanged(eb) end
+	runTimers(10)
+end
+
 WorldMapFrame:SetMapID(1429)
 runTimers()
 if not (NavigatorForeverMenuFrame and NavigatorForeverMenuFrame:IsShown()) then
@@ -823,96 +991,122 @@ if not (NavigatorForeverMenuFrame and NavigatorForeverMenuFrame:IsShown()) then
 end
 expect(NavigatorForeverMenuFrame ~= nil and NavigatorForeverMenuFrame:IsShown() == true, "Native QuestLog side panel opened")
 expect(NavigatorForeverMenuFrame._isDocked == true, "Panel docks flush over WorldMapFrame.QuestLog on WoW Forever")
-expect(NavigatorForeverMenuFrame._subBars.quests:IsShown() == true and NavigatorForeverMenuFrame._subBars.explore:IsShown() == false, "Opens on Quests tab when Questie is active")
-local qBar = NavigatorForeverMenuFrame._subBars.quests
-expect(countShownListRows() == 1 and qBar._fltActive._active == true and qBar._fltAll._active == false, "Map opens on the Active filter: only the quest in the log (1003) is listed")
-qBar._fltAll._OnClick(qBar._fltAll)
-expect(countShownListRows() == 3 and qBar._fltAll._active == true, "All lists the 3 remaining Elwynn quests cleanly in ScrollFrame")
+expect(NavigatorForeverMenuFrame._tabs.quests._active == true and NavigatorForeverMenuFrame._subBars.explore:IsShown() == false
+	and NavigatorForeverMenuFrame._hdr:IsShown() == false, "Opens on Quests tab when Questie is active: the list alone, under the tabs")
+expect(QL.list() == "[-] Elwynn Forest, 1003, [+] Alinabilir Görevler (1), [+] Henüz Alinamayanlar (1)",
+	"The map opens on the zone's quest of the log (1003); what can be picked up waits folded under it (" .. QL.list() .. ")")
 
--- Hide low-level (gray) quests checkbox: player is Lv 10 -> greenRange=6 -> quest 1002 (Lv 3) is low-level, 1004 (Lv 5) & 1003 (Lv 7, active) stay visible!
-local lowCb = NavigatorForeverMenuFrame._subBars.quests._hideLowCheck
-expect(lowCb ~= nil and lowCb:GetChecked() == false, "Hide low-level quests checkbox starts unchecked")
-lowCb:SetChecked(true)
-lowCb._OnClick(lowCb)
-expect(ns.db.hideLowLevelQuests == true and countShownListRows() == 2, "Ticking Hide low-level quests hides Lv 3 gray quest while keeping Lv 5 & active Lv 7 quests")
-expect(NavigatorForeverMenuFrame._subBars.quests._lowCountText:GetText():find("1") ~= nil, "Hidden low-level quest counter displays (1 gizli)")
-lowCb:SetChecked(false)
-lowCb._OnClick(lowCb)
-expect(ns.db.hideLowLevelQuests == false and countShownListRows() == 3, "Unticking Hide low-level quests restores all 3 quests immediately")
-
--- Closing the map forgets the picked filter: the next opening starts on the active quests again
-local function reopenWorldMap()
-	WorldMapFrame:Hide()
-	WorldMapFrame:Show()
-	WorldMapFrame:SetMapID(1429)
-	runTimers()
-	if not NavigatorForeverMenuFrame:IsShown() then ns.UI.openMenu("quests") end
-end
-reopenWorldMap()
-expect(NavigatorForeverMenuFrame:IsShown() == true and countShownListRows() == 1 and qBar._fltActive._active == true,
-	"Reopening the map starts on the Active filter again after All was picked")
-
--- With none of the zone's quests in the log, the map opens on the quests that can be picked up
-local origZoneSummary = ns.Core.getZoneQuestSummary
-ns.Core.getZoneQuestSummary = function(id)
-	local s = origZoneSummary(id)
-	if not s or not s.missing then return s end
-	local copy = {}
-	for k, v in pairs(s) do copy[k] = v end
-	copy.missing = {}
-	for _, q in ipairs(s.missing) do
-		if q.status ~= "active" then copy.missing[#copy.missing + 1] = q end
+do
+	local function reopenWorldMap()
+		WorldMapFrame:Hide()
+		WorldMapFrame:Show()
+		WorldMapFrame:SetMapID(1429)
+		runTimers()
+		if not NavigatorForeverMenuFrame:IsShown() then ns.UI.openMenu("quests") end
 	end
-	return copy
-end
-reopenWorldMap()
-expect(countShownListRows() == 1 and qBar._fltAvail._active == true and qBar._fltActive._active == false,
-	"With no active quest in the zone, the map opens on Avail (1002)")
-ns.Core.getZoneQuestSummary = origZoneSummary
-reopenWorldMap()
 
--- Verify inline quest filter links, Left-click Quest Log open, Right-click Waypoint & top SearchBoxTemplate
-NavigatorForeverMenuFrame._subBars.quests._fltActive._OnClick(NavigatorForeverMenuFrame._subBars.quests._fltActive)
-expect(countShownListRows() == 1, "Active filter narrows quest list to the 1 active quest")
--- Left-click active quest -> closes our overlay & opens Blizzard QuestMapFrame_OpenToQuestDetails(1003)
-local activeRow = nil
-for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-	if ch._item and ch:IsShown() then activeRow = ch; break end
-end
-activeRow._OnClick(activeRow, "LeftButton")
-expect(mockOpenedBlizzQuest == 1003 and NavigatorForeverMenuFrame:IsShown() == false, "Left-clicking active quest opens Blizzard QuestMapFrame details")
+	-- With none of the zone's quests in the log, the map opens on the quests that can be picked up
+	local origZoneSummary = ns.Core.getZoneQuestSummary
+	ns.Core.getZoneQuestSummary = function(id)
+		local s = origZoneSummary(id)
+		if not s or not s.missing then return s end
+		local copy = {}
+		for k, v in pairs(s) do copy[k] = v end
+		copy.missing = {}
+		for _, q in ipairs(s.missing) do
+			if q.status ~= "active" then copy.missing[#copy.missing + 1] = q end
+		end
+		return copy
+	end
+	reopenWorldMap()
+	expect(QL.list() == "[-] Alinabilir Görevler (1), 1002, [+] Henüz Alinamayanlar (1)",
+		"With no quest of the log in the zone, the map opens on the quests to pick up (" .. QL.list() .. ")")
+	ns.Core.getZoneQuestSummary = origZoneSummary
+	reopenWorldMap()
 
--- Clicking Blizzard's Back button returns straight back to OUR Navigator Forever quest list (with Active filter preserved!)
+	-- A click on a bar folds and unfolds it, and it stays that way
+	QL.click("Alinabilir")
+	QL.click("Henüz")
+	local all = "[-] Elwynn Forest, 1003, [-] Alinabilir Görevler (1), 1002, [-] Henüz Alinamayanlar (1), 1004"
+	expect(QL.list() == all, "A click unfolds a bar: the 3 remaining Elwynn quests are listed (" .. QL.list() .. ")")
+	reopenWorldMap()
+	expect(QL.list() == all and ns.db.questFolds.available == true and ns.db.questFolds.later == true,
+		"Bars the player opened are open when the map opens again")
+	QL.click("Elwynn")
+	expect(QL.header("Elwynn")._item.expanded == false and QL.quest(1003) == nil and ns.db.questFolds["log:Elwynn Forest"] == nil,
+		"A header of the log folds too, but only until the next login")
+	QL.click("Elwynn")
+
+	-- Low-level (gray) quests: player is Lv 10 -> greenRange=6 -> quest 1002 (Lv 3) is low-level, 1004 (Lv 5) and 1003 (in the log) stay
+	ns.db.hideLowLevelQuests = true
+	ns.UI.refreshMenu()
+	expect(QL.list() == "[-] Elwynn Forest, 1003, [-] Henüz Alinamayanlar (1), 1004",
+		"With low-level quests hidden the gray one is not listed (" .. QL.list() .. ")")
+	expect(QL.tip(QL.header("Henüz")):find("1 düsük seviyeli görev gizli", 1, true) ~= nil,
+		"... and the bar's tooltip says that one is hidden (" .. QL.tip(QL.header("Henüz")) .. ")")
+	ns.db.hideLowLevelQuests = false
+	ns.UI.refreshMenu()
+	expect(QL.list() == all, "Without the setting all 3 quests are back")
+	QL.click("Alinabilir")
+	QL.click("Henüz")
+end
+
+-- Left-click active quest -> its page in our panel, never the game's (see "The game's quest tracker" at the end)
+QL.quest(1003)._OnClick(QL.quest(1003), "LeftButton")
+expect(mockOpenedBlizzQuest == nil and NavigatorForeverMenuFrame:IsShown() and NavigatorForeverMenuFrame._detailHolder:IsShown()
+	and NavigatorForeverMenuFrame._detailHolder._title:GetText() == "Gold Dust Exchange", "Left-clicking active quest opens it on our own page")
+expect(NavigatorForeverMenuFrame._subHost:IsShown(), "The quest's page has its row of buttons")
+NavigatorForeverMenuFrame._subBars.detail._backBtn._OnClick(NavigatorForeverMenuFrame._subBars.detail._backBtn)
+expect(not NavigatorForeverMenuFrame._detailHolder:IsShown() and QL.quest(1003) ~= nil and not NavigatorForeverMenuFrame._subHost:IsShown(),
+	"Its Back button returns to the bare list")
+
+-- The game's own page of a quest, opened by the player in the game's Quest Log: the panel makes way for it
+QuestMapFrame_OpenToQuestDetails(1003)
+expect(NavigatorForeverMenuFrame:IsShown() == false, "When the game opens its own quest page, the panel over it closes")
 QuestMapFrame_ReturnFromQuestDetails()
 runTimers()
-expect(NavigatorForeverMenuFrame:IsShown() == true and countShownListRows() == 1, "Blizzard Quest Details Back button returns straight to Navigator Forever quest list")
-
--- When user closes Navigator Forever and clicks Back from Blizzard's own list, Navigator Forever does NOT reopen uninvited
-NavigatorForeverMenuFrame:Hide()
-QuestMapFrame_ReturnFromQuestDetails()
-runTimers()
-expect(NavigatorForeverMenuFrame:IsShown() == false, "Blizzard Back button stays in Blizzard Quest Log when opened outside Navigator Forever")
+expect(NavigatorForeverMenuFrame:IsShown() == false, "Blizzard Back button stays in Blizzard Quest Log")
+mockOpenedBlizzQuest = nil
 
 -- Re-open & test Right-click waypoint on locked quest 1004 (routes to chain starter 1002 = Deputy Willem)
 ns.UI.openMenu("quests")
-NavigatorForeverMenuFrame._subBars.quests._fltAll._OnClick(NavigatorForeverMenuFrame._subBars.quests._fltAll)
-NavigatorForeverMenuFrame._searchBox:SetText("Garrick")
-if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
-	NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
-end
-expect(countShownListRows() == 1, "Top SearchBox filters quests live")
-local lockedRow = nil
-for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-	if ch._item and ch:IsShown() then lockedRow = ch; break end
-end
+QL.search("Garrick")
+expect(QL.list() == "[-] Henüz Alinamayanlar (1), 1004", "Top SearchBox filters quests live and unfolds the bar they are under (" .. QL.list() .. ")")
+local lockedRow = QL.quest(1004)
 lockedRow._OnClick(lockedRow, "LeftButton")
 expect(mockOpenedQuestieDetail == nil and NavigatorForeverMenuFrame._detailHolder:IsShown() == true and NavigatorForeverMenuFrame._subBars.detail:IsShown() == true, "Left-clicking unaccepted quest opens native in-panel Quest Detail view (no AceGUI popup)")
 expect(NavigatorForeverMenuFrame._detailHolder._title:GetText() == "Bounty on Garrick Padfoot", "In-panel Quest Detail displays quest title cleanly")
+do
+	local dh = NavigatorForeverMenuFrame._detailHolder
+	local card = dh._cards[1]
+	expect(card ~= nil and card:IsShown() and card._name:GetText() == "Deputy Willem" and card._npcId == 823 and card._model ~= nil
+		and card._role:GetText():find("Kobold Camp Cleanup", 1, true) ~= nil and not (dh._cards[2] and dh._cards[2]:IsShown()),
+		"A locked quest's Where card shows who starts its chain, with that NPC's face (" .. tostring(card and card._role:GetText()) .. ")")
+	expect(card._ico:IsShown() and not card._model:IsShown(), "Until the game has drawn the face, the quest mark stands in for it")
+	card._model.GetModelFileID = function() return 123456 end
+	card._model._OnModelLoaded(card._model)
+	expect(card._model:IsShown() and not card._ico:IsShown(), "Once the face is there it shows, in place of the mark")
+	card._model.GetModelFileID = nil
+	expect(dh._reqHeader:IsShown() and dh._reqText:GetText():find("ReadyCheck", 1, true) ~= nil and dh._reqText:GetText():find("4", 1, true) ~= nil
+		and dh._infoText:GetText():find("1004", 1, true) ~= nil and dh._descText:GetText():find("Garrick Padfoot", 1, true) ~= nil,
+		"The details say what the quest asks, its requirements with the game's marks, and its number")
+end
 -- Click prerequisite chain row (1002 -> Kobold Camp Cleanup) inside detail view
 local preRow = NavigatorForeverMenuFrame._detailHolder._chainRows[1]
 expect(preRow ~= nil and preRow:IsShown() == true and preRow._qid == 1002, "In-panel Quest Detail renders clickable prerequisite chain row")
 preRow._OnClick(preRow)
 expect(NavigatorForeverMenuFrame._detailHolder._title:GetText() == "Kobold Camp Cleanup", "Clicking prerequisite row drills into prerequisite details inside our panel")
+do
+	local dh = NavigatorForeverMenuFrame._detailHolder
+	local card = dh._cards[1]
+	expect(card:IsShown() and card._npcId == 823 and card._place:GetText() ~= "" and not (dh._cards[2] and dh._cards[2]:IsShown())
+		and dh._rewText:GetText():find("1,250", 1, true) ~= nil,
+		"Who gives and takes back a quest is one card when it is the same NPC; rewards read 1,250 (" .. tostring(dh._rewText:GetText()) .. ")")
+	ns.Core.clearWaypoint(true)
+	card._OnClick(card)
+	expect(ns.activeTarget ~= nil and ns.activeTarget.label:find("Deputy Willem", 1, true) ~= nil, "A click on the card sets the arrow to that NPC")
+	ns.Core.clearWaypoint(true)
+end
 -- Click Start Navigation button inside detail view -> sets 3D arrow to Deputy Willem
 NavigatorForeverMenuFrame._subBars.detail._navBtn._OnClick(NavigatorForeverMenuFrame._subBars.detail._navBtn)
 expect(ns.activeTarget ~= nil and ns.activeTarget.label:find("Deputy Willem") ~= nil, "In-panel Start Navigation button routes 3D arrow to quest giver")
@@ -923,8 +1117,19 @@ NavigatorForeverMenuFrame._subBars.detail._backBtn._OnClick(NavigatorForeverMenu
 expect(NavigatorForeverMenuFrame._detailHolder:IsShown() == false and NavigatorForeverMenuFrame._listHolder:IsShown() == true, "< Back returns cleanly to Quest List")
 expect(NavigatorForeverTrackerHUD._OnEnter == nil, "3D Navigation Compass HUD stays minimal without hover tooltip box")
 
+ns.Core.clearWaypoint(true)
 lockedRow._OnClick(lockedRow, "RightButton")
-expect(ns.activeTarget ~= nil and ns.activeTarget.label:find("Deputy Willem") ~= nil, "Right-clicking locked chain quest routes 3D arrow to chain starter")
+do
+	local cm = _G.NavigatorForeverQuestMenu
+	local navBtn = nil
+	for _, b in ipairs(cm and cm._rows or {}) do
+		if b:IsShown() and b._entryKey == "nav" then navBtn = b; break end
+	end
+	expect(cm ~= nil and cm:IsShown() and navBtn ~= nil and ns.activeTarget == nil,
+		"Plain Right-clicking locked chain quest opens quest menu instead of navigating immediately")
+	navBtn._OnClick(navBtn, "LeftButton")
+end
+expect(ns.activeTarget ~= nil and ns.activeTarget.label:find("Deputy Willem") ~= nil, "Clicking Chain Starter inside quest menu routes 3D arrow to chain starter")
 NavigatorForeverMenuFrame._searchBox:SetText("")
 if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
 	NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
@@ -932,7 +1137,8 @@ end
 
 -- Switch to Explore & Settings tabs via slash commands and verify floating fallback when QuestLog hides
 ns.UI.openMenu("explore")
-expect(NavigatorForeverMenuFrame._subBars.explore:IsShown() == true and NavigatorForeverMenuFrame._subBars.quests:IsShown() == false, "Switches cleanly to Explore tab")
+expect(NavigatorForeverMenuFrame._subBars.explore:IsShown() == true and NavigatorForeverMenuFrame._tabs.quests._active == false
+	and NavigatorForeverMenuFrame._hdr:IsShown() == true, "Switches cleanly to Explore tab, with the zone's name above the list")
 SlashCmdList["NAVIGATORFOREVER"]("ayar")
 expect(NavigatorForeverMenuFrame._settingsHolder:IsShown() == true and NavigatorForeverMenuFrame._listHolder:IsShown() == false, "/nf ayar opens scrollable Settings tab directly")
 NavigatorForeverMenuFrame._settingsHolder._infoScalePlus._OnClick(NavigatorForeverMenuFrame._settingsHolder._infoScalePlus)
@@ -1568,9 +1774,9 @@ expect(ns.db.navArrow == "own" and ttLiveCount() == 0, "/nf arrow compass switch
 SlashCmdList["NAVIGATORFOREVER"]("ok")
 expect(ns.db.navArrow == "tomtom" and ttLiveCount() == 1, "/nf ok without an argument toggles the arrow")
 SlashCmdList["NAVIGATORFOREVER"]("ok xyz")
-expect(ns.db.navArrow == "tomtom" and chatLog[#chatLog]:find("/nf ok pusula", 1, true) ~= nil, "Unknown /nf ok argument prints usage and keeps the choice")
+expect(ns.db.navArrow == "tomtom" and chatLog[#chatLog]:find("/nf arrow compass", 1, true) ~= nil, "Unknown /nf ok argument prints English usage and keeps the choice")
 SlashCmdList["NAVIGATORFOREVER"]("yardim")
-expect(chatLog[#chatLog]:find("/nf ok pusula", 1, true) ~= nil, "Commands help line lists /nf ok pusula|tomtom")
+expect(chatLog[#chatLog]:find("/nf arrow compass", 1, true) ~= nil and chatLog[#chatLog]:find("/nf dungeon", 1, true) ~= nil, "Commands help line lists English shortcuts (/nf arrow compass|tomtom and /nf dungeon)")
 
 -- TomTom gone while "tomtom" is saved: silent fallback to our compass
 local savedTomTom = TomTom
@@ -1601,9 +1807,7 @@ local function newSession(db)
 	NavigatorForeverDB = db
 	local ns2 = {}
 	for _, f in ipairs(files) do
-		local chunk, err = loadfile(dir .. "/" .. f)
-		if not chunk then error("load " .. f .. ": " .. tostring(err)) end
-		chunk(ADDON, ns2)
+		loadedChunks[f](ADDON, ns2)
 	end
 	fire("PLAYER_LOGIN")
 	runTimers()
@@ -1722,43 +1926,32 @@ GetQuestDifficultyColor = function(lvl)
 end
 nsC.db.hideLowLevelQuests = false
 nsC.UI.openMenu("quests")
-NavigatorForeverMenuFrame._subBars.quests._fltAll._OnClick(NavigatorForeverMenuFrame._subBars.quests._fltAll)
--- Elwynn Forest mock quest 1003 is Active (Lv 6), trivial gray for Lv 46!
-local foundGrayActive = false
-for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-	if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest.id == 1003 then
-		local c = ch._name._textColor
-		foundGrayActive = c ~= nil and math.abs(c[1] - 0.62) < 0.02 and math.abs(c[2] - 0.62) < 0.02 and math.abs(c[3] - 0.62) < 0.02 and ch._icon._desat == true
+QL.unfold("Alinabilir")
+QL.unfold("Henüz")
+do
+	-- Elwynn Forest mock quests 1003 (Lv 7, in the log) and 1002 (Lv 3) are trivial gray for Lv 46!
+	local function isColor(row, r, g, b)
+		local c = row._name._textColor
+		return math.abs(c[1] - r) < 0.02 and math.abs(c[2] - g) < 0.02 and math.abs(c[3] - b) < 0.02
 	end
-end
-expect(foundGrayActive == true, "Gray active quest displays entire title in WoW gray (NOT hardcoded green) and desaturates icon")
+	expect(isColor(QL.quest(1003), 0.62, 0.62, 0.62), "Gray active quest displays entire title in WoW gray (NOT hardcoded green)")
+	expect(isColor(QL.quest(1002), 0.62, 0.62, 0.62) and QL.quest(1002)._icon._desat == true, "A gray quest to pick up has a gray exclamation mark")
 
--- For a Level 7 player, Lv 7 active quest 1003 displays in exact WoW yellow (normal difficulty)
-UnitLevel = function() return 7 end
-GetQuestDifficultyColor = function(lvl)
-	if lvl == 7 then return { r = 1.0, g = 1.0, b = 0.0 } end
-	return { r = 0.5, g = 0.5, b = 0.5 }
-end
-nsC.UI.refreshAll()
-local foundYellowActive = false
-for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-	if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest.id == 1003 then
-		local c = ch._name._textColor
-		foundYellowActive = c ~= nil and c[1] > 0.95 and c[2] > 0.95 and c[3] < 0.05 and ch._icon._desat == false
+	-- For a Level 7 player, Lv 7 active quest 1003 displays in exact WoW yellow (normal difficulty)
+	UnitLevel = function() return 7 end
+	GetQuestDifficultyColor = function(lvl)
+		if lvl == 7 or lvl == 3 then return { r = 1.0, g = 1.0, b = 0.0 } end
+		return { r = 0.5, g = 0.5, b = 0.5 }
 	end
-end
-expect(foundYellowActive == true, "Level-appropriate active quest displays in exact Blizzard GetQuestDifficultyColor (yellow) with bright icon")
+	nsC.UI.refreshAll()
+	expect(isColor(QL.quest(1003), 1, 1, 0) and isColor(QL.quest(1002), 1, 1, 0) and QL.quest(1002)._icon._desat == false,
+		"Level-appropriate quests display in exact Blizzard GetQuestDifficultyColor (yellow) with a bright icon")
 
--- A locked quest (1004, prerequisite missing) keeps a dim name; only its [level] is in the difficulty colour
-local lockedDim = false
-for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-	if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest.id == 1004 then
-		local c = ch._name._textColor
-		lockedDim = c ~= nil and math.abs(c[1] - 0.62) < 0.01 and math.abs(c[2] - 0.58) < 0.01 and math.abs(c[3] - 0.52) < 0.01
-			and ch._item.display:find("^|cff%x%x%x%x%x%x%[5%] |r") ~= nil
-	end
+	-- A locked quest (1004, prerequisite missing) is grey, with the quest that comes first under its name
+	expect(isColor(QL.quest(1004), 0.5, 0.5, 0.5) and QL.quest(1004)._name._text == "[5] Bounty on Garrick Padfoot"
+		and QL.lines(QL.quest(1004)) == "Ön görev: [3] Kobold Camp Cleanup",
+		"A quest that cannot be picked up yet is grey and names the one that comes first (" .. QL.lines(QL.quest(1004)) .. ")")
 end
-expect(lockedDim == true, "Locked quest name stays dim; only its [level] shows the difficulty colour")
 UnitLevel, GetQuestDifficultyColor = origUnitLevel, origGetDiff
 
 -- Scenario 15: A dungeon's active quest shows in the Quests tab of the zone its entrance is in
@@ -1767,18 +1960,12 @@ runTimers()
 -- openMenu toggles: it would close the panel Scenario 14 left open
 if not NavigatorForeverMenuFrame:IsShown() then nsC.UI.openMenu("quests") end
 expect(NavigatorForeverMenuFrame:IsShown() == true, "The Navigator panel is open on Riverglades")
-NavigatorForeverMenuFrame._subBars.quests._fltAll._OnClick(NavigatorForeverMenuFrame._subBars.quests._fltAll)
-local function findQuestRow(id)
-	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-		if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest.id == id then return ch end
-	end
-end
-local kiRow = findQuestRow(1102)
-expect(kiRow ~= nil and kiRow._item.right == "Aktif" and kiRow._item.display:find("[41] D Key Ingredients", 1, true) ~= nil
-	and (kiRow._item.sub == nil or kiRow._item.sub:find("Krol'dok", 1, true) == nil),
-	"Key Ingredients (Krol'dok Stronghold) is listed as Active in Riverglades as '[41] D Key Ingredients'")
-local npRow = findQuestRow(1101)
-expect(npRow ~= nil and npRow._item.display:find("[38+] Not My Circus", 1, true) ~= nil, "An elite zone quest shows [38+], as in Questie, and gets no D")
+local kiRow = QL.quest(1102)
+expect(kiRow ~= nil and kiRow._right._text == "(Zindan)" and kiRow._name._text == "[41] Key Ingredients" and QL.lines(kiRow) == "0/4 Thick Leather",
+	"Key Ingredients (Krol'dok Stronghold) is listed in Riverglades with what is left to do under its name (" .. QL.lines(kiRow) .. ")")
+local npRow = QL.quest(1101)
+expect(npRow ~= nil and npRow._name._text == "[38+] Not My Circus" and npRow._right._text == "(Elit)",
+	"An elite zone quest shows [38+], as in Questie, and (Elite), as in the game's log")
 local kiTip, kiTipColor = {}, {}
 GameTooltip.AddLine = function(_, line, r, g, b)
 	kiTip[#kiTip + 1] = tostring(line)
@@ -1813,7 +2000,7 @@ expect(#repLines >= 2 and repLongest <= 50 and repLines[1]:find("+37.5 Horde / +
 local kiTitleColor = kiTipColor[1]
 expect(kiTip[1] == "Key Ingredients" and kiTitleColor[1] == 1 and kiTitleColor[2] > 0.8 and kiTitleColor[3] == 0,
 	"The tooltip's title is the quest's name in gold, as in the game's Quest Log tooltip")
-local hintIdx = tipLineIndex(kiTip, "Görev Günl")
+local hintIdx = tipLineIndex(kiTip, "Görev detay")
 expect(hintIdx ~= nil and kiTip[hintIdx]:sub(1, 1) == "<" and kiTipColor[hintIdx][2] == 1 and kiTipColor[hintIdx][1] < 0.2
 	and tipLineIndex(kiTip, "Durum:") == nil and tipLineIndex(kiTip, "Hedefler:") == nil,
 	"The click hints are green <...> lines and the tooltip has no Status or Objectives header")
@@ -1852,60 +2039,30 @@ expect(tipHasLine(npTip, "Bring 10 Briny Seafood Stew") ~= nil and tipHasLine(np
 	and tipHasLine(npTip, "<Sol t") ~= nil and tipHasLine(npTip, "Görev detay") ~= nil,
 	"A quest not picked up yet shows Questie's objective summary instead")
 
--- The dungeon's quests sit under a header with its name, after the zone's own quests, in every filter
-local function shownRows()
-	local out = {}
-	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-		if ch:IsShown() and ch._item then
-			out[#out + 1] = ch._item.kind == "quest" and ch._item.quest.id or (ch._item.kind .. ":" .. tostring(ch._item.plainName))
-		end
-	end
-	return table.concat(out, ",")
-end
-local subQ = NavigatorForeverMenuFrame._subBars.quests
-expect(shownRows() == "1101,dungeonHeader:Krol'dok Stronghold,1103,1102",
-	"All: the zone's quest, then a Krol'dok Stronghold header with its quests under it (" .. shownRows() .. ")")
-subQ._fltActive._OnClick(subQ._fltActive)
-runTimers()
-expect(shownRows() == "dungeonHeader:Krol'dok Stronghold,1102", "Active: the header with the active dungeon quest under it (" .. shownRows() .. ")")
-subQ._fltAvail._OnClick(subQ._fltAvail)
-runTimers()
-expect(shownRows() == "1101,dungeonHeader:Krol'dok Stronghold,1103", "Available: the header comes back with the dungeon's available quest (" .. shownRows() .. ")")
-subQ._fltLocked._OnClick(subQ._fltLocked)
-runTimers()
-expect(shownRows():find("dungeonHeader", 1, true) == nil, "A filter with no dungeon quest shows no dungeon header")
-local hdrRow
-subQ._fltAll._OnClick(subQ._fltAll)
-runTimers()
-for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-	if ch:IsShown() and ch._item and ch._item.kind == "dungeonHeader" then hdrRow = ch end
-end
-local targetBeforeHeader = nsC.activeTarget
-hdrRow._OnClick(hdrRow, "LeftButton")
-hdrRow._OnClick(hdrRow, "RightButton")
-expect(hdrRow ~= nil and nsC.activeTarget == targetBeforeHeader, "Clicking the dungeon header does nothing")
+-- The dungeon's quests come after the zone's own, with the dungeon's name under theirs
+expect(QL.list() == "[-] Zone 2548, 1102, [-] Alinabilir Görevler (2), 1101, 1103",
+	"The quests to pick up: the zone's, then the dungeon's (" .. QL.list() .. ")")
+expect(QL.lines(QL.quest(1103)) == "Krol'dok Stronghold" and QL.quest(1103)._right._text == "(Zindan)" and QL.lines(npRow) == "",
+	"A dungeon's quest to pick up names its dungeon")
 
--- An active quest whose objectives are done says Complete (Tamamlandı in Turkish), in green, and its tooltip says so
+-- An active quest whose objectives are done says so under its name, and its tooltip too
 mockReadyTurnIn[1102] = true
-subQ._fltActive._OnClick(subQ._fltActive)
-runTimers()
-local doneRow = findQuestRow(1102)
-local doneColor = doneRow and doneRow._right._textColor
-expect(doneRow ~= nil and doneRow._item.right == "Tamamlandı" and doneRow._item.complete == true
-	and doneColor ~= nil and doneColor[2] > 0.9 and doneColor[1] < 0.5,
-	"A completed quest's row says Tamamlandı in green instead of Aktif")
-local doneTip = {}
-GameTooltip.AddLine = function(_, line) doneTip[#doneTip + 1] = tostring(line) end
-doneRow._OnEnter(doneRow)
-GameTooltip.AddLine = nil
-local doneTipStatus = false
-for _, line in ipairs(doneTip) do if line:find("Teslim edilmeye haz", 1, true) then doneTipStatus = true end end
-expect(doneTipStatus, "The completed quest's tooltip says it is complete and ready to turn in")
+nsC.UI.refreshMenu()
+expect(QL.quest(1102)._item.complete == true and QL.lines(QL.quest(1102)) == "Teslim edilmeye hazir",
+	"A completed quest says that it is ready to turn in instead of its objectives (" .. QL.lines(QL.quest(1102)) .. ")")
+do -- the client's own words where it has them
+	GetQuestLogCompletionText = function(idx) return idx == 4 and "Return to Jasper." or "" end
+	local oldIndex = C_QuestLog.GetLogIndexForQuestID
+	C_QuestLog.GetLogIndexForQuestID = function(qid) return qid == 1102 and 4 or nil end
+	nsC.UI.refreshMenu()
+	expect(QL.lines(QL.quest(1102)) == "Return to Jasper.", "... in the game's own words where it has them")
+	GetQuestLogCompletionText, C_QuestLog.GetLogIndexForQuestID = nil, oldIndex
+	nsC.UI.refreshMenu()
+end
+expect(QL.tip(QL.quest(1102)):find("Teslim edilmeye haz", 1, true) ~= nil, "The completed quest's tooltip says it is complete and ready to turn in")
 mockReadyTurnIn[1102] = nil
 nsC.UI.refreshMenu()
-
--- Scenario 15b: The Dungeons filter: a dungeon picked by the player shows its quests, the ones to be done before them in
--- their order, and the givers of what can be taken now on the map; each faction only its own
+-- Scenario 15b: Questie 12.19+ compatibility, standalone Dungeon Book Forever companion card & two-way API bridge
 ;(function()
 	-- Both forms of Questie's function tell a locked quest from an available one
 	for _, old in ipairs({ false, true }) do
@@ -1918,669 +2075,162 @@ nsC.UI.refreshMenu()
 	end
 	mockOldQuestie = false
 
-	local Q, Z, J = mockQuestieMods.QuestieDB, mockQuestieMods.ZoneDB, mockQuestieMods.QuestieJourney
-	local old = { query = Q.QueryQuestSingle, npc = Q.QueryNPCSingle, item = Q.QueryItemSingle, doable = Q.IsDoableVerbose, ptr = Q.QuestPointers,
-		zoneMap = J.zoneMap, byArea = Z.GetUiMapIdByAreaId, dungeons = mockQuestieDungeons, onQuest = C_QuestLog.IsOnQuest,
-		faction = UnitFactionGroup, level = UnitLevel, info = C_Map.GetMapInfo, toWorld = C_Map.GetWorldPosFromMapPos,
-		fromWorld = C_Map.GetMapPosFromWorldPos, vector = CreateVector2D }
-	local DS = Q.DoableStates
-	DS.LEVEL_TOO_LOW, DS.MISSING_REPUTATION = 4, 9
-	-- [id] = { name, level, zone area, giver, { before }, "one" | "all", only for, needs level }
-	local quests = {
-		[8001] = { "Red Silk Bandanas", 17, 1581, 8104, { 8002 } },
-		[8002] = { "The Defias Brotherhood 3", 18, 40, 8103, { 8003 } },
-		[8003] = { "The Defias Brotherhood 2", 18, 40, 8103, { 8004, 8005 }, "all" },
-		[8004] = { "The Defias Brotherhood 1", 18, 40, 8103 },
-		[8005] = { "Poor Old Blanchy", 12, 40, 8103 },
-		[8006] = { "Collecting Memories", 18, 1581, 8101 },
-		[8007] = { "Oh Brother", 20, 1581, 8101 },
-		[8008] = { "Slay the Alliance in Deadmines", 18, 1581, 8102 },       -- a Horde giver, no race set in the data
-		[8009] = { "An Underground Letter", 22, 1581, nil, nil, nil, nil, nil, 7001 }, -- starts from an item
-		[8010] = { "Too Early", 30, 1581, 8101, nil, nil, nil, 25 },
-		[8011] = { "Two Ways In", 19, 1581, 8107, { 8012, 8013 } },
-		[8012] = { "The Horde's Way", 18, 40, 8102, nil, nil, "Horde" },
-		[8013] = { "The Alliance's Way", 18, 40, 8103, nil, nil, "Alliance" },
-		[8014] = { "The Second Half", 21, 1581, 8105, { 8001 } },
-		[8021] = { "Deep Fires", 16, 2437, 8102, nil, nil, "Horde" },
-		[8031] = { "Core Matters", 60, 2717, 8106 },
-	}
-	for i = 1, 9 do -- a long row of quests before the last one
-		quests[8040 + i] = { "Link " .. i, 50 + i, i == 9 and 2437 or 1637, 8102, i > 1 and { 8039 + i } or nil, nil, "Horde" }
-	end
-	local npcs = {
-		[8101] = { "Wilder Thistlenettle", "A", 1519, 65.4, 21.2 },
-		[8102] = { "Neeru Fireblade", "H", 1637, 49.5, 50.6 },
-		[8103] = { "Gryan Stoutmantle", "A", 40, 56.3, 47.5 },
-		[8104] = { "Scout Riell", "A", 40, 56.7, 47.3 },
-		[8105] = { "A Captive", "AH", 1581, -1, -1 }, -- stands inside the dungeon
-		[8106] = { "Lothos Riftwaker", "AH", 51, 35, 85 },
-		[8107] = { "A Wanderer", "AH", 40, 30, 30 },
-	}
-	local mapOf = { [40] = 1436, [1519] = 1453, [1637] = 1454, [51] = 1427 }
-	local done, log, ready = {}, { [8007] = true }, {}
-	local side, level = "Alliance", 20
-	local function state(id)
-		local q = quests[id]
-		if not q then return nil end
-		if done[id] then return DS.COMPLETED end
-		if log[id] then return DS.QUEST_LOG end
-		if q[7] and q[7] ~= side then return DS.WRONG_RACE end
-		if q[8] and level < q[8] then return DS.LEVEL_TOO_LOW end
-		local met, all = false, true
-		for _, p in ipairs(q[5] or {}) do met, all = met or done[p] == true, all and done[p] == true end
-		if q[5] and not (q[6] == "all" and all or q[6] ~= "all" and met) then return q[6] == "all" and DS.NO_PREQUESTGROUP or DS.NO_PREQUESTSINGLE end
-		return DS.AVAILABLE
-	end
-	Q.IsDoableVerbose = function(id, returnText, ...)
-		if quests[id] then return nil, nil, returnText and state(id) or DS.AVAILABLE end
-		return old.doable(id, returnText, ...)
-	end
-	Q.QueryQuestSingle = function(id, field)
-		local q = quests[id]
-		if not q then return old.query(id, field) end
-		if field == "name" then return q[1] elseif field == "questLevel" then return q[2] elseif field == "zoneOrSort" then return q[3] end
-		if field == "startedBy" then return { q[4] and { q[4] } or nil, nil, q[9] and { q[9] } or nil } end
-		if field == "finishedBy" then return { { q[4] or 8103 } } end
-		if field == "preQuestSingle" then return q[6] ~= "all" and q[5] or nil elseif field == "preQuestGroup" then return q[6] == "all" and q[5] or nil end
-		if field == "requiredLevel" then return q[8] or 1 end
-		return nil
-	end
-	Q.QueryNPCSingle = function(id, field)
-		local n = npcs[id]
-		if not n then return old.npc(id, field) end
-		if field == "name" then return n[1] elseif field == "friendlyToFaction" then return n[2] elseif field == "spawns" then return { [n[3]] = { { n[4], n[5] } } } end
-	end
-	Q.QueryItemSingle = function(id, field) return id == 7001 and field == "name" and "A Torn Letter" or nil end
-	Q.QuestPointers = setmetatable({}, { __index = function(_, id) return quests[id] and 1 or old.ptr[id] end })
-	mockQuestieDungeons = {
-		[1581] = { "The Deadmines", {}, 40, { { 40, 42.5, 71.7 } } },
-		[2437] = { "Ragefire Chasm", {}, 1637, { { 1637, 52.6, 49.0 } } },
-		[2717] = { "Molten Core", {}, 51, { { 51, 34.8, 85.3 } } },
-		[2597] = { "Alterac Valley", {}, 36, { { 36, 40, 40 } } },
-	}
-	J.zoneMap = { [12] = old.zoneMap[12], [1581] = {}, [2437] = {}, [2717] = {}, [2597] = { [8006] = true } }
-	for id, q in pairs(quests) do if J.zoneMap[q[3]] then J.zoneMap[q[3]][id] = true end end
-	Z.GetUiMapIdByAreaId = function(self, aid) return mapOf[aid] or old.byArea(self, aid) end
-	C_QuestLog.IsOnQuest = function(id) return log[id] == true end
-	mockQuestObjectives[8007] = { { text = "1/4 Miners' Union Card", finished = false, numFulfilled = 1, numRequired = 4 } }
-	UnitFactionGroup = function() return side end
-	UnitLevel = function() return level end
-	C_Map.GetMapInfo = function(id)
-		local names = { [1436] = "Westfall", [1453] = "Stormwind City", [1454] = "Orgrimmar", [1427] = "Searing Gorge" }
-		return names[id] and { mapID = id, name = names[id], mapType = 3 } or old.info(id)
-	end
-
+	local savedMap = WorldMapFrame:GetMapID()
+	local savedLang = nsC.lang
+	local savedLetters = nsC.realLetters
 	local m = NavigatorForeverMenuFrame
-	local sub = m._subBars.quests
-	local function reset()
-		nsC.Core.clearQuestCache(true)
-		nsC.UI.refreshAll()
-		runTimers()
+	local tab = m._tabs.dungeons
+
+	-- 1. Without DungeonBookForever installed: Dungeons tab opens native bilingual companion recommendation card
+	DungeonBookForeverAPI = nil
+	tab._OnClick(tab, "LeftButton")
+	runTimers()
+	local card = m._dungeonCompanionCard
+	expect(card ~= nil and card:IsShown() and QL.list() == "" and not m._emptyText:IsShown(),
+		"Without DungeonBookForever, clicking Dungeons shows the companion recommendation card cleanly")
+	expect((card._title._text or "") == "Dungeon Book Forever"
+		and (card._body._text or ""):find("37", 1, true) ~= nil,
+		"Companion card presents Dungeon Book Forever clearly in the active language")
+	expect(tab._glow:IsShown() and not m._tabs.quests._glow:IsShown(),
+		"Dungeons tab stays highlighted while the companion card is open")
+
+	-- Back to Quests button returns cleanly to regular quests and its list
+	card._backBtn._OnClick(card._backBtn, "LeftButton")
+	runTimers()
+	expect(not card:IsShown() and QL.quest(1102) ~= nil and m._tabs.quests._glow:IsShown() and not tab._glow:IsShown(),
+		"Back to Quests button hides the companion card and restores normal quest rows")
+
+	-- /nf dungeon without DungeonBookForever prints a friendly note and opens the companion card
+	local chatBefore = #chatLog
+	SlashCmdList["NAVIGATORFOREVER"]("dungeon")
+	runTimers()
+	local sawHint = false
+	for ci = chatBefore + 1, #chatLog do
+		if tostring(chatLog[ci]):find("Dungeon Book Forever", 1, true) then sawHint = true end
 	end
-	-- The list as text: a header with "+" (closed) or "-" (open), a pre-quest with its number, a quest with its status
-	local function rows()
-		local out = {}
-		for _, ch in ipairs(m._listHolder._children) do
-			local it = ch:IsShown() and ch._item
-			if it and it.kind == "categoryHeader" then
-				out[#out + 1] = (it.expanded and "-" or "+") .. it.plainName
-			elseif it and it.kind == "quest" then
-				out[#out + 1] = (it.stepNo and (it.stepNo .. "/" .. it.stepCount .. ":") or "") .. it.quest.id .. it.quest.status:sub(1, 2)
-			elseif it and it.kind ~= "trackDungeon" then
-				out[#out + 1] = it.kind
+	expect(sawHint and card:IsShown(),
+		"/nf dungeon without DungeonBookForever prints a recommendation in chat and shows the companion card")
+
+	-- 2. With DungeonBookForeverAPI installed: two-way companion bridge works seamlessly
+	local dbfState = { shown = false, openedArg = nil, toggles = 0, syncedLang = nil, syncedLetters = nil }
+	DungeonBookForeverAPI = {
+		version = "0.1.0",
+		open = function(arg)
+			dbfState.shown = true
+			dbfState.openedArg = arg
+			if NavigatorForeverAPI and NavigatorForeverAPI.onDungeonBookToggle then
+				NavigatorForeverAPI.onDungeonBookToggle(true)
 			end
-		end
-		return table.concat(out, " ")
-	end
-	local function row(what)
-		for _, ch in ipairs(m._listHolder._children) do
-			local it = ch:IsShown() and ch._item
-			if it and (it.plainName == what and it.kind == "categoryHeader" or it.quest and it.quest.id == what or it.kind == what) then return ch end
-		end
-	end
-	local function click(what, btn)
-		local r = row(what)
-		r._OnClick(r, btn or "LeftButton")
-		runTimers()
-	end
-	local function pins()
-		local out = {}
-		for _, f in ipairs(frames) do
-			if f._spot and f._shown then out[#out + 1] = f end
-		end
-		local function lowest(pin)
-			local id = math.huge
-			for _, e in ipairs(pin._spot.quests) do id = math.min(id, e.quest.id) end
-			return id
-		end
-		table.sort(out, function(a, b) return lowest(a) < lowest(b) end)
-		return out
-	end
-	local function pinIds()
-		local out = {}
-		for _, p in ipairs(pins()) do
-			local ids = {}
-			for _, e in ipairs(p._spot.quests) do ids[#ids + 1] = e.quest.id end
-			table.sort(ids)
-			out[#out + 1] = table.concat(ids, "+")
-		end
-		return table.concat(out, " ")
-	end
-	local function tipOf(frame)
-		local lines = {}
-		GameTooltip.AddLine = function(_, line) lines[#lines + 1] = tostring(line) end
-		frame._OnEnter(frame)
-		GameTooltip.AddLine = nil
-		return table.concat(lines, "\n")
-	end
-	local function has(text, what) return text ~= nil and text:find(what, 1, true) ~= nil end
-
-	WorldMapFrame:SetMapID(1436)
-	reset()
-	local countsBefore = sub._fltAvail._label:GetText()
-	sub._fltDungeons._OnClick(sub._fltDungeons)
-	runTimers()
-	expect(rows() == "+The Deadmines +Molten Core" and sub._fltDungeons._active == true and sub._fltAll._active == false,
-		"Dungeons: the dungeons with quests for an Alliance character, by level, raids last, no battleground (" .. rows() .. ")")
-	expect(sub._fltAvail._label:GetText() == countsBefore and #pins() == 0, "The other filters keep their counts, and nothing is marked before a dungeon is picked")
-	expect(row("The Deadmines")._item.hasHere == true and row("Molten Core")._item.hasHere == false
-		and has(row("The Deadmines")._item.display, "[17-26]") and row("The Deadmines")._item.right == "(7)"
-		and row("The Deadmines")._right:IsShown() and row("The Deadmines")._catToggle:IsShown(),
-		"A dungeon of the player's level is lit; the header has its levels and how many quests are left")
-
-	click("The Deadmines")
-	expect(rows() == "-The Deadmines 8007ac 8006av 8009av 8010lo 8011lo 1/1:8013av 8001lo 1/4:8004av 2/4:8005av 3/4:8003lo 4/4:8002lo 8014lo +Molten Core",
-		"The picked dungeon: the quest in the log, the available ones, then each locked one with what comes before it, in order, nothing twice, nothing of the Horde's (" .. rows() .. ")")
-	expect(has(row(8007)._item.sub, "1/4 Miners' Union Card") and has(row(8006)._item.sub, "Stormwind City") and has(row(8006)._item.sub, "Wilder Thistlenettle")
-		and has(row(8009)._item.sub, "A Torn Letter") and row(8010)._item.right == "Sv 25" and has(row(8001)._item.sub, "4 ön görev"),
-		"A row says what is left to do, who gives the quest and where, the item it starts from, the level it needs or how many come first")
-	expect(row(8004)._item.indent == 16 and row(8004)._icon._at[2] == 20 and row(8001)._icon._at[2] == 4 and not has(row(8001)._item.display, " D "),
-		"A pre-quest stands a little to the right; a quest under its dungeon's header needs no D")
-	local tip = tipOf(row(8001))
-	expect(has(tip, "caklar (4):") and has(tip, "1. |cffffd140[!]|r [18] The Defias Brotherhood 1") and has(tip, "4. [18] The Defias Brotherhood 3")
-		and tip:find("Brotherhood 1", 1, true) < tip:find("Brotherhood 3", 1, true), "A locked quest's tooltip lists all that comes before it, in order")
-	expect(has(tipOf(row(8003)), "Ön görev 3/4: Red Silk Bandanas") and has(tipOf(row(8010)), "25. seviye gerekiyor")
-		and has(tipOf(row(8009)), "yor: A Torn Letter") and has(tipOf(row(8014)), "Zincir Ba"), "A pre-quest's tooltip names the quest it is for; a level or an item is told")
-
-	-- On the map: who gives what can be taken now
-	expect(pinIds() == "8004+8005+8013", "Westfall: one mark at Gryan Stoutmantle for his three quests (" .. pinIds() .. ")")
-	local gryan = pins()[1]
-	tip = tipOf(gryan)
-	expect(has(tip, "Gryan Stoutmantle") and has(tip, "Zindan: The Deadmines") and has(tip, "Two Ways In") and has(tip, "Red Silk Bandanas") and gryan._badge._atlas == "Dungeon",
-		"The mark's tooltip has the giver, the dungeon and the quest each one leads to")
-	nsC.Core.clearWaypoint()
-	gryan._OnClick(gryan, "LeftButton")
-	expect(nsC.activeTarget ~= nil and nsC.activeTarget.mapID == 1436 and math.abs(nsC.activeTarget.nx - 0.563) < 0.001, "A click on the mark leads the arrow to the giver")
-	gryan._OnClick(gryan, "LeftButton")
-	expect(nsC.activeTarget == nil, "A second click takes the arrow away")
-
-	-- A right-click in the list: to the first quest of the row, and the map goes there
-	click(8006, "RightButton")
-	expect(WorldMapFrame:GetMapID() == 1453 and nsC.activeTarget.mapID == 1453 and pinIds() == "8006" and has(rows(), "-The Deadmines 8007ac"),
-		"A right-click on a quest opens its giver's map, with the mark there and the list still on the dungeon")
-	click(8001, "RightButton")
-	expect(WorldMapFrame:GetMapID() == 1436 and nsC.activeTarget.mapID == 1436, "A right-click on a locked quest leads to the first one before it")
-
-	-- A left-click opens the quest's details, and the map goes to the one who gives it, whose mark is the big one
-	local function pickedPin()
-		for _, p in ipairs(pins()) do if p._spot.picked then return p end end
-	end
-	local function detail() return m._detailHolder:IsShown() end
-	local function back()
-		m._subBars.detail._backBtn._OnClick(m._subBars.detail._backBtn)
-		runTimers()
-	end
-	nsC.Core.clearWaypoint()
-	click(8006)
-	expect(detail() and WorldMapFrame:GetMapID() == 1453 and pickedPin() ~= nil and pickedPin()._spot.picked.id == 8006 and pickedPin()._pulse:IsShown()
-		and nsC.activeTarget == nil, "A click on a quest shows its details and its giver's map, with the giver marked")
-	m._subBars.detail._navBtn._OnClick(m._subBars.detail._navBtn)
-	runTimers()
-	expect(nsC.activeTarget ~= nil and nsC.activeTarget.mapID == 1453 and math.abs(nsC.activeTarget.nx - 0.654) < 0.001 and detail(),
-		"Start Navigation leads the arrow to the same giver")
-	back()
-	expect(not detail() and has(rows(), "-The Deadmines 8007ac") and pickedPin() == nil and pinIds() == "8006" and not pins()[1]._pulse:IsShown(),
-		"Back in the list the giver is marked like the others")
-	click(8001)
-	expect(WorldMapFrame:GetMapID() == 1436 and pickedPin() ~= nil and pickedPin()._spot.picked.id == 8004 and #pins() == 1,
-		"For a locked quest the mark is at the giver of the first one before it")
-	back()
-
-	-- In the other lists too, where the map stays
-	sub._fltAvail._OnClick(sub._fltAvail)
-	WorldMapFrame:SetMapID(1429)
-	reset()
-	click(1002)
-	expect(detail() and WorldMapFrame:GetMapID() == 1429 and #pins() == 1 and pickedPin()._spot.loc.giverName == "Deputy Willem" and not pickedPin()._badge:IsShown()
-		and has(tipOf(pickedPin()), "Deputy Willem") and not has(tipOf(pickedPin()), "Zindan"), "The details of a zone's quest mark its giver as well")
-	back()
-	expect(#pins() == 0, "The mark goes with the details")
-
-	-- A zone with none of the givers makes way for the continent
-	sub._fltDungeons._OnClick(sub._fltDungeons)
-	runTimers()
-	click("The Deadmines")
-	click("The Deadmines")
-	expect(WorldMapFrame:GetMapID() == 1415 and has(rows(), "-The Deadmines 8007ac"), "A dungeon opened on a map with none of its givers shows the continent with them")
-
-	-- The continent: the same givers at their place in the world; a click opens the zone
-	CreateVector2D = function(x, y) return { x = x, y = y } end
-	C_Map.GetWorldPosFromMapPos = function(id, pos)
-		if id == 1414 or id == 1454 then return 1, { x = pos.x, y = pos.y } end
-		if id == 1415 then return 0, { x = pos.x, y = pos.y } end
-		return 0, { x = 0.4 + pos.x / 10, y = 0.6 + pos.y / 10 }
-	end
-	C_Map.GetMapPosFromWorldPos = function(_, pos, id) return id, { x = pos.x, y = pos.y } end
-	WorldMapFrame:SetMapID(1415)
-	nsC.UI.refreshAll()
-	runTimers()
-	expect(pinIds() == "8004+8005+8013 8006", "The Eastern Kingdoms map has the givers of both zones (" .. pinIds() .. ")")
-	WorldMapFrame:SetMapID(1414)
-	nsC.UI.refreshAll()
-	runTimers()
-	expect(#pins() == 0, "Kalimdor has none of them")
-	WorldMapFrame:SetMapID(1415)
-	nsC.UI.refreshAll()
-	runTimers()
-	pins()[1]._OnClick(pins()[1], "LeftButton")
-	runTimers()
-	expect(WorldMapFrame:GetMapID() == 1436, "A click on a continent's mark opens the giver's zone")
-
-	-- The dungeon tracker: the same quests in a window of their own, and the arrow that goes on with a quest
-	;(function()
-		local f = NavigatorForeverDungeonTracker
-		local function list()
-			local out = {}
-			for _, r in ipairs(f._rows) do
-				if r:IsShown() then out[#out + 1] = (r._item.stepNo and "." or "") .. r._item.quest.id end
+			return true
+		end,
+		toggle = function()
+			dbfState.toggles = dbfState.toggles + 1
+			dbfState.shown = not dbfState.shown
+			if NavigatorForeverAPI and NavigatorForeverAPI.onDungeonBookToggle then
+				NavigatorForeverAPI.onDungeonBookToggle(dbfState.shown)
 			end
-			return table.concat(out, " ")
-		end
-		local function trow(id)
-			for _, r in ipairs(f._rows) do if r:IsShown() and r._item.quest.id == id then return r end end
-		end
-		local function tclick(id, btn)
-			local r = trow(id)
-			r._OnClick(r, btn or "LeftButton")
-			runTimers()
-		end
-		local function lit()
-			local out = {}
-			for _, r in ipairs(f._rows) do if r:IsShown() and r._hl:IsShown() then out[#out + 1] = r._item.quest.id end end
-			return table.concat(out, " ")
-		end
-		local function leads(to) return nsC.activeTarget ~= nil and has(nsC.activeTarget.label, to) end
-		WorldMapFrame:SetMapID(1436)
-		reset()
-		nsC.Core.clearWaypoint(true)
-		expect(not f:IsShown() and has(row("trackDungeon")._item.display, "pencerede takip et"), "Under the open dungeon stands the way to its own window, which is closed at first")
-		click("trackDungeon")
-		expect(f:IsShown() and f._title._text == "The Deadmines" and f._count._text == "0/7" and f._icon._atlas == "Dungeon"
-			and list() == "8007 8006 8009 8010 8011 .8013 8001 .8004 .8005 .8003 .8002 8014",
-			"The window has every quest of the dungeon, and under each the ones before it (" .. list() .. ", " .. tostring(f._count._text) .. ")")
-		expect(has(trow(8007)._sub._text, "1/4 Miners' Union Card") and has(trow(8006)._sub._text, "Wilder Thistlenettle") and trow(8010)._right._text == "Sv 25"
-			and trow(8001)._right._text == "" and not trow(8002)._sub:IsShown(), "A row says what is left to do, who gives the quest, or the level it needs")
-		expect(trow(8001)._sub._text:match("^[^\n]*4 [^\n]*\n[^\n]*Westfall[^\n]*Scout Riell[^\n]*$") ~= nil and not has(trow(8006)._sub._text, "\n"),
-			"How many quests come before it has a line of its own (" .. trow(8001)._sub._text:gsub("\n", " / ") .. ")")
-		expect(trow(8007)._icon._tex == "Interface\\GossipFrame\\IncompleteQuestIcon" and trow(8006)._icon._tex == "Interface\\GossipFrame\\AvailableQuestIcon"
-			and trow(8001)._icon._desat == true and trow(8004)._icon._at[4] == 20 and trow(8006)._icon._at[4] == 4, "The game's marks tell how a quest is; a pre-quest stands a little to the right")
-		expect(has(row("trackDungeon")._item.display, "penceresini kapat") and f._h == 32 + math.min(f._child._h, 360) + 10, "The list offers to close it; the window is as tall as its rows")
-		local r, before = trow(8010), trow(8010)._h
-		r._name.GetStringHeight = function() return 24 end
-		r._right.GetUnboundedStringWidth = function() return 30 end
-		nsC.UI.updateDungeonTracker()
-		expect(r._h == before + 12 and r._name._w == trow(8006)._name._w - 30, "A long name goes on in a second line, left of the level it needs (" .. tostring(before) .. " > " .. tostring(r._h) .. ", " .. tostring(r._name._w) .. ")")
-		r._name.GetStringHeight, r._right.GetUnboundedStringWidth = nil, nil
-		nsC.UI.updateDungeonTracker()
-		local tip = tipOf(trow(8006))
-		expect(has(tip, "Wilder Thistlenettle") and has(tip, "yere g") and not has(tip, "Ctrl"), "A row's tooltip tells of the quest and what a click does there")
+			return true
+		end,
+		isShown = function() return dbfState.shown end,
+		setLanguage = function(lang) dbfState.syncedLang = lang end,
+		setRealLetters = function(on) dbfState.syncedLetters = on end,
+	}
 
-		-- A click on a locked quest starts with the first one before it, and the arrow goes on from there
-		tclick(8001)
-		expect(leads("The Defias Brotherhood 1") and lit() == "8004" and WorldMapFrame:GetMapID() == 1436, "A click on a locked quest leads to the first one before it, whose row stays lit (" .. lit() .. ")")
-		log[8004] = true
-		mockQuestObjectives[8004] = { { text = "0/1 Talk", finished = false, numFulfilled = 0, numRequired = 1 } }
-		reset()
-		expect(lit() == "8004" and leads("The Defias Brotherhood 1"), "Taken, the arrow stays with it")
-		log[8004], done[8004] = nil, true
-		reset()
-		expect(lit() == "8005" and leads("Poor Old Blanchy"), "Turned in, it goes on to the next one before the same quest (" .. lit() .. ")")
-		done[8005] = true
-		reset()
-		done[8003] = true
-		reset()
-		done[8002] = true
-		reset()
-		expect(lit() == "8001" and leads("Red Silk Bandanas") and f._count._text == "0/7", "And at last to the quest itself (" .. lit() .. ")")
-		nsC.Core.clearWaypoint(true)
-		expect(lit() == "", "Without the arrow no row is lit")
-		log[8001] = true
-		reset()
-		expect(nsC.activeTarget == nil and lit() == "", "Once the player takes the arrow away, it does not come back by itself")
-		log[8001] = nil
-		reset()
-		tclick(8006)
-		local target = nsC.activeTarget
-		expect(nsC.Core.checkWaypointArrival(1453, target.nx, target.ny) == true and nsC.activeTarget == nil, "Arrived at the giver the arrow goes, as always")
-		reset()
-		expect(nsC.activeTarget == nil and lit() == "8006", "Nothing to follow yet: the quest is not taken")
-		log[8006] = true
-		reset()
-		expect(nsC.activeTarget ~= nil and nsC.activeTarget ~= target and lit() == "8006", "The quest is taken: the arrow comes back for what it asks")
-		target = nsC.activeTarget
-		nsC.Core.setWaypoint(1429, 0.5, 0.5, "Elsewhere")
-		done[8006], log[8006] = true, nil
-		reset()
-		expect(leads("Elsewhere") and lit() == "", "An arrow the player points elsewhere is left alone")
-		nsC.Core.clearWaypoint(true)
-		done[8006] = nil
-		reset()
-
-		-- Dead and back: the corpse's arrow in between does not end it
-		tclick(8006)
-		target = nsC.activeTarget
-		local getCorpse, isDead = nsC.Core.getCorpseLocation, nsC.Core.isPlayerDeadOrGhost
-		nsC.Core.getCorpseLocation = function() return 1429, 0.4, 0.4 end
-		nsC.Core.isPlayerDeadOrGhost = function() return true end
-		nsC.Core.updateCorpseWaypoint(true)
-		reset()
-		expect(nsC.activeTarget.isCorpse == true and lit() == "8006", "Dead, the arrow leads to the corpse and the quest is not forgotten")
-		nsC.Core.getCorpseLocation, nsC.Core.isPlayerDeadOrGhost = getCorpse, function() return false end
-		nsC.Core.updateCorpseWaypoint(true)
-		reset()
-		expect(nsC.activeTarget.label == target.label and lit() == "8006", "Alive again, the arrow is back on the quest")
-		nsC.Core.isPlayerDeadOrGhost = isDead
-
-		-- Just taken, the game has no objectives for it yet: where they lead is looked up again once it has
-		local resolve = nsC.Core.resolveActiveQuestNavTarget
-		nsC.Core.resolveActiveQuestNavTarget = function(id)
-			local late = #(mockQuestObjectives[id] or {}) == 0
-			return { mapID = 1436, nx = late and 0.1 or 0.9, ny = 0.5, label = late and "Turn-in" or "Objective" }
-		end
-		mockQuestObjectives[8006] = {}
-		log[8006] = true
-		reset()
-		expect(leads("Turn-in"), "Taken, but its objectives are not there yet")
-		mockQuestObjectives[8006] = { { text = "0/3 Things", finished = false, numFulfilled = 0, numRequired = 3 } }
-		reset()
-		expect(leads("Objective") and lit() == "8006", "The objectives came: the arrow goes to them")
-		target = nsC.activeTarget
-		reset()
-		expect(nsC.activeTarget == target, "And stays there")
-		nsC.Core.resolveActiveQuestNavTarget = function() return { mapID = 1436, nx = 0.3, ny = 0.3, label = "Next objective" } end
-		mockQuestObjectives[8006] = { { text = "3/3 Things", finished = true, numFulfilled = 3, numRequired = 3 }, { text = "0/1 More", finished = false, numFulfilled = 0, numRequired = 1 } }
-		local where = nsC.Core.getCurrentInstanceInfo
-		nsC.Core.getCurrentInstanceInfo = function() return { name = "The Deadmines", instanceType = "party" } end
-		nsC.UI.updateDungeonTracker()
-		expect(nsC.activeTarget == target, "Inside a dungeon an objective done leaves the arrow alone")
-		nsC.Core.getCurrentInstanceInfo = where
-		reset()
-		expect(leads("Next objective") and lit() == "8006", "Outside again it goes on to the next one")
-		nsC.Core.resolveActiveQuestNavTarget = resolve
-		mockQuestObjectives[8006], log[8006] = nil, nil
-		nsC.Core.clearWaypoint(true)
-		reset()
-
-		-- Nothing before it can be taken yet: the arrow waits at the first one and goes on once Questie has it open
-		for id = 8002, 8005 do done[id] = nil end
-		quests[8004][8], quests[8005][8] = 25, 25
-		reset()
-		tclick(8001)
-		expect(nsC.activeTarget ~= nil and lit() == "8001", "Every one before it is still locked: the quest itself is followed (" .. lit() .. ")")
-		target = nsC.activeTarget
-		reset()
-		expect(nsC.activeTarget == target, "Nothing new, so the arrow is left as it is")
-		quests[8004][8] = nil
-		reset()
-		expect(lit() == "8004" and leads("The Defias Brotherhood 1"), "The first one can be taken now: it is the one followed (" .. lit() .. ")")
-		quests[8005][8] = nil
-		nsC.Core.clearWaypoint(true)
-		reset()
-
-		-- One objective after the other, with the map closed
-		WorldMapFrame:Hide()
-		runTimers()
-		mockQuestObjectives[8007] = { { text = "3/4 Miners' Union Card", finished = false, numFulfilled = 3, numRequired = 4 } }
-		fire("QUEST_LOG_UPDATE")
-		runTimers()
-		fire("QUEST_LOG_UPDATE")
-		runTimers()
-		expect(has(trow(8007)._sub._text, "3/4"), "The window counts along while the map is closed (" .. tostring(trow(8007)._sub._text) .. ")")
-
-		-- A right-click opens the quest on the map
-		tclick(8011, "RightButton")
-		expect(WorldMapFrame:IsShown() and m:IsShown() and m._detailHolder:IsShown() and WorldMapFrame:GetMapID() == 1436, "A right-click opens the map with the quest's details")
-		WorldMapFrame:Hide()
-		runTimers()
-		nsC.db.openPanelWithMap = not nsC.db.openPanelWithMap
-		tclick(8011, "RightButton")
-		expect(WorldMapFrame:IsShown() and m:IsShown() and m._detailHolder:IsShown(), "So it does with the other setting of 'open the panel with the map'")
-		nsC.db.openPanelWithMap = not nsC.db.openPanelWithMap
-		m._subBars.detail._backBtn._OnClick(m._subBars.detail._backBtn)
-		runTimers()
-		WorldMapFrame:Hide()
-		local oldCombat = InCombatLockdown
-		InCombatLockdown = function() return true end
-		tclick(8011, "RightButton")
-		expect(not WorldMapFrame:IsShown(), "In combat the map stays closed")
-		InCombatLockdown = oldCombat
-		WorldMapFrame:Show()
-		runTimers()
-		if not m:IsShown() then nsC.UI.openMenu("quests") end
-
-		-- Classic Era: the quest is picked in its own Quest Log, by its place there
-		local openTo, showDetails, newIndex, oldIndex, pick = QuestMapFrame_OpenToQuestDetails, QuestMapFrame_ShowQuestDetails,
-			C_QuestLog.GetLogIndexForQuestID, GetQuestLogIndexByID, SelectQuestLogEntry
-		local picked
-		QuestMapFrame_OpenToQuestDetails, QuestMapFrame_ShowQuestDetails, C_QuestLog.GetLogIndexForQuestID = nil, nil, nil
-		GetQuestLogIndexByID = function(id) return id == 8007 and 3 or 0 end
-		SelectQuestLogEntry = function(i) picked = i end
-		tclick(8007, "RightButton")
-		expect(picked == 3, "Classic Era: a right-click on a quest in the log picks it in the Quest Log")
-		QuestMapFrame_OpenToQuestDetails, QuestMapFrame_ShowQuestDetails, C_QuestLog.GetLogIndexForQuestID = openTo, showDetails, newIndex
-		GetQuestLogIndexByID, SelectQuestLogEntry = oldIndex, pick
-
-		-- Small, moved, and for this character only
-		f._mini._OnClick(f._mini)
-		expect(f._h == 34 and f:IsShown() and not f._scroll:IsShown() and nsC.db.dungeonTrackerMinimized == true and f._mini._minimized == true, "Minimized it keeps its title row")
-		f._mini._OnClick(f._mini)
-		expect(f._h > 100 and f._scroll:IsShown(), "And comes back")
-		f.GetRight = function() return 320 end
-		f._OnDragStart(f)
-		f._OnDragStop(f)
-		f.GetRight = nil
-		local pt = nsC.db.dungeonTrackerPoint
-		expect(pt and pt[1] == "TOPRIGHT" and pt[2] == "BOTTOMLEFT" and pt[3] == 320 and pt[4] == 800, "Moved, it hangs from its top right corner, so its title row stays in place")
-		local oldGuid = UnitGUID
-		UnitGUID = function() return "Player-1-OTHER" end
-		nsC.UI.refreshAll()
-		expect(not f:IsShown(), "Another character follows no dungeon")
-		UnitGUID = oldGuid
-		nsC.UI.refreshAll()
-		expect(f:IsShown(), "This one still does")
-
-		-- Questie is not there yet right after the login
-		local getDungeons = Z.GetDungeons
-		Z.GetDungeons = function() return nil end
-		nsC.Core.clearQuestCache(true)
-		nsC.UI.refreshAll()
-		expect(not f:IsShown(), "Without Questie's dungeons there is nothing to show")
-		Z.GetDungeons = getDungeons
-		nsC.Core.clearQuestCache(true)
-		runTimers()
-		expect(f:IsShown() and has(list(), "8011"), "The window comes as soon as Questie is there")
-
-		-- Everything done, then closed
-		for id, q in pairs(quests) do if q[3] == 1581 then done[id] = true end end
-		log[8007] = nil
-		reset()
-		expect(list() == "" and f._empty:IsShown() and has(f._empty._text, "tamam") and f._count._text:match("^(%d+)/%1$") ~= nil, "All done: the window says so (" .. tostring(f._count._text) .. ")")
-		f._close._OnClick(f._close)
-		expect(not f:IsShown() and next(nsC.db.trackedDungeons) == nil, "The X closes it for good")
-		for id in pairs(done) do done[id] = nil end
-		log[8007] = true
-		mockQuestObjectives[8004] = nil
-		mockQuestObjectives[8007] = { { text = "1/4 Miners' Union Card", finished = false, numFulfilled = 1, numRequired = 4 } }
-		nsC.db.dungeonTrackerPoint = nil
-		WorldMapFrame:SetMapID(1436)
-		reset()
-	end)()
-
-	-- The player goes on: what is done drops out, the next one can be taken
-	done[8004], done[8005], done[8013] = true, true, true
-	log[8007], done[8007] = nil, true
-	reset()
-	expect(rows() == "-The Deadmines 8006av 8011av 8009av 8010lo 8001lo 1/2:8003av 2/2:8002lo 8014lo +Molten Core",
-		"Finished quests leave the list and the next pre-quest can be taken (" .. rows() .. ")")
-	done[8003], done[8002], done[8001] = true, true, true
-	reset()
-	expect(pinIds() == "8011 8014" and pins()[2]._spot.loc.inside == true and has(tipOf(pins()[2]), "A Captive (zindan"),
-		"A giver inside the dungeon is marked at its entrance (" .. pinIds() .. ")")
-
-	-- The other filters and the closed map
-	sub._fltAll._OnClick(sub._fltAll)
+	-- Clicking Dungeons tab now invokes DungeonBookForeverAPI.toggle() directly and hides the fallback card
+	tab._OnClick(tab, "LeftButton")
 	runTimers()
-	expect(#pins() == 0 and not has(rows(), "+Molten Core"), "Another filter takes the marks and the dungeons away")
-	sub._fltDungeons._OnClick(sub._fltDungeons)
+	expect(dbfState.toggles == 1 and dbfState.shown == true and not card:IsShown() and tab._glow:IsShown(),
+		"With DungeonBookForever installed, clicking Dungeons toggles it directly and highlights the tab")
+	tab._OnClick(tab, "LeftButton")
 	runTimers()
-	expect(has(rows(), "-The Deadmines 8006av") and #pins() == 2, "Back in Dungeons the picked one is still open")
-	WorldMapFrame:Hide()
-	WorldMapFrame:Show()
-	runTimers()
-	if not m:IsShown() then nsC.UI.openMenu("quests") end
-	runTimers()
-	expect(has(rows(), "-The Deadmines 8006av") and #pins() == 2, "So it is when the map is opened again")
-	click("The Deadmines")
-	expect(rows() == "+The Deadmines +Molten Core" and #pins() == 0, "A click on the open dungeon closes it, and its marks go")
-	WorldMapFrame:Hide()
-	WorldMapFrame:Show()
-	runTimers()
-	if not m:IsShown() then nsC.UI.openMenu("quests") end
-	runTimers()
-	expect(sub._fltDungeons._active == false, "With no dungeon open, the map opens on the zone's own quests again")
+	expect(dbfState.toggles == 2 and dbfState.shown == false and not tab._glow:IsShown(),
+		"Clicking Dungeons again closes DungeonBookForever and clears the tab highlight")
 
-	-- Everything done, and quests too low for the player
-	sub._fltDungeons._OnClick(sub._fltDungeons)
-	for id, q in pairs(quests) do if q[3] == 1581 then done[id] = true end end
-	reset()
-	expect(row("The Deadmines")._item.allDone == true and row("The Deadmines")._catTick:IsShown() and not row("The Deadmines")._catToggle:IsShown()
-		and not row("Molten Core")._catTick, "A dungeon with nothing left has a tick and nothing to open")
-	done, log = {}, {}
-	level = 60
-	nsC.db.hideLowLevelQuests = true
-	reset()
-	expect(rows() == "+Molten Core" and has(sub._lowCountText:GetText(), "7 gizli"), "Hide low-level quests counts here too (" .. rows() .. ", " .. tostring(sub._lowCountText:GetText()) .. ")")
-	nsC.db.hideLowLevelQuests = false
-	reset()
+	-- /nf dungeon brd forwards the search query directly to DungeonBookForeverAPI.open("brd")
+	SlashCmdList["NAVIGATORFOREVER"]("dungeon brd")
+	runTimers()
+	expect(dbfState.shown == true and dbfState.openedArg == "brd" and tab._glow:IsShown(),
+		"/nf dungeon brd forwards directly to DungeonBookForeverAPI.open('brd')")
 
-	-- The Horde's side of the same data, with a long row of pre-quests
-	side = "Horde"
-	local byMap = {}
-	for _, id in ipairs({ 1415, 1414, 1454, 947 }) do
-		WorldMapFrame:SetMapID(id)
-		reset()
-		byMap[id] = rows()
-	end
-	expect(byMap[1415] == "+The Deadmines +Molten Core" and byMap[1414] == "+Ragefire Chasm" and byMap[1454] == "+Ragefire Chasm",
-		"A continent and its zones list the dungeons of that continent (" .. byMap[1415] .. " | " .. byMap[1414] .. " | " .. byMap[1454] .. ")")
-	expect(byMap[947] == "+Ragefire Chasm +The Deadmines +Molten Core", "The world map lists all of them together, by level (" .. byMap[947] .. ")")
-	click("Ragefire Chasm")
-	expect(#pins() == 1 and WorldMapFrame:GetMapID() == 947, "The givers are marked on the world map too")
-	expect(has(rows(), "-Ragefire Chasm 8021av 8049lo 1/8:8041av 2/8:8042lo 3/8:8043lo 4/8:8044lo 5/8:8045lo moreSteps"),
-		"Horde: its own dungeon, a long row of pre-quests cut after five (" .. rows() .. ")")
-	click("moreSteps")
-	expect(has(rows(), "8/8:8048lo moreSteps") , "The rest is shown on a click (" .. rows() .. ")")
-	click("moreSteps")
-	expect(not has(rows(), "8048"), "And put away by another")
-	local theirs = {}
-	for _, d in ipairs(nsC.Core.getDungeonList()) do
-		local sum = nsC.Core.getDungeonQuests(d)
-		for _, q in ipairs(sum and sum.quests or {}) do
-			theirs[#theirs + 1] = q.id
-			for _, st in ipairs(q.steps) do theirs[#theirs + 1] = st.id end
+	-- Language & Turkish letters sync forward to DungeonBookForeverAPI
+	nsC.Core.setLanguage("en")
+	expect(dbfState.syncedLang == "en", "Core.setLanguage forwards language changes to DungeonBookForeverAPI")
+	SlashCmdList["NAVIGATORFOREVER"]("letters")
+	expect(dbfState.syncedLetters == nsC.realLetters, "/nf letters forwards real-letter toggle to DungeonBookForeverAPI")
+
+	-- 3. Public NavigatorForeverAPI contract (consumed by Dungeon Book Forever)
+	expect(type(NavigatorForeverAPI) == "table" and type(NavigatorForeverAPI.version) == "string",
+		"Global NavigatorForeverAPI is exported with version")
+	expect(NavigatorForeverAPI.getLang() == "en" and NavigatorForeverAPI.isRealLetters() == nsC.realLetters,
+		"NavigatorForeverAPI reports current language and real-letters setting")
+
+	NavigatorForeverAPI.setWaypoint(1429, 0.42, 0.65, "Bridge Target")
+	local act = NavigatorForeverAPI.getActiveTarget()
+	expect(act ~= nil and act.mapID == 1429 and act.label == "Bridge Target",
+		"NavigatorForeverAPI.setWaypoint sets activeTarget and drives 3D arrow")
+	NavigatorForeverAPI.clearWaypoint(true)
+	expect(NavigatorForeverAPI.getActiveTarget() == nil,
+		"NavigatorForeverAPI.clearWaypoint clears activeTarget")
+
+	expect(NavigatorForeverAPI.openQuestDetails(1002, 1429, "available", false) == true and m._detailHolder:IsShown(),
+		"NavigatorForeverAPI.openQuestDetails opens Navigator Forever's in-panel Quest Details")
+	-- Regression: WoW Forever fires OnModelLoaded synchronously inside PlayerModel:SetShown(true);
+	-- clipDetailPortraits must not recurse into a C stack overflow when opening Quest Details externally.
+	do
+		local c0 = m._detailHolder and m._detailHolder._cards and m._detailHolder._cards[1]
+		local mdl = c0 and c0._model
+		if mdl then
+			local origSetShown = mdl.SetShown
+			local loadDepth = 0
+			mdl.SetShown = function(self, v)
+				origSetShown(self, v)
+				if v and self._scripts and self._scripts.OnModelLoaded then
+					loadDepth = loadDepth + 1
+					if loadDepth > 10 then error("C stack overflow regression in clipDetailPortraits") end
+					self._scripts.OnModelLoaded(self)
+				end
+			end
+			mdl:Hide()
+			local okClip, errClip = pcall(NavigatorForeverAPI.openQuestDetails, 1002, 1429, "available", false)
+			mdl.SetShown = origSetShown
+			expect(okClip, "Synchronous OnModelLoaded during PlayerModel:SetShown does not stack-overflow: " .. tostring(errClip))
+			expect(loadDepth <= 2, "clipDetailPortraits skips redundant SetShown(true) once model is shown (calls=" .. tostring(loadDepth) .. ")")
 		end
 	end
-	local mixed = 0
-	for _, id in ipairs(theirs) do
-		local giver = quests[id][4]
-		if quests[id][7] == "Alliance" or (giver and npcs[giver][2] == "A") then mixed = mixed + 1 end
+	NavigatorForeverAPI.showMapAtQuest(1429, 1003)
+	runTimers()
+	expect(WorldMapFrame:GetMapID() == 1429 and not m._detailHolder:IsShown(),
+		"NavigatorForeverAPI.showMapAtQuest switches World Map and returns to Quests list")
+
+	local f1 = NavigatorForeverAPI.toggleQuestFocus(1003)
+	expect(f1 == true and NavigatorForeverAPI.getFocusedQuestID() == 1003,
+		"NavigatorForeverAPI.toggleQuestFocus focuses active quest 1003")
+	NavigatorForeverAPI.toggleQuestFocus(1003)
+	expect(NavigatorForeverAPI.getFocusedQuestID() == nil,
+		"NavigatorForeverAPI.toggleQuestFocus toggles focus back off")
+
+	-- Clean up & restore state for subsequent scenarios
+	DungeonBookForeverAPI = nil
+	nsC.lang = savedLang
+	if nsC.db then
+		nsC.db.lang = savedLang
+		nsC.db.realLetters = savedLetters
 	end
-	expect(#theirs > 5 and mixed == 0, "No quest of the Alliance's, and none whose giver is the Alliance's, is listed for the Horde (" .. mixed .. " of " .. #theirs .. ")")
-	click("The Deadmines")
-	expect(has(rows(), "8008av") and has(rows(), "1/1:8012av") and not has(rows(), "8013") and not has(rows(), "8006"),
-		"The Deadmines as the Horde has it, with its own version of a pre-quest (" .. rows() .. ")")
-
-	-- A quest that leads to the other continent: its dungeon stays in the list among the ones of that continent
-	WorldMapFrame:SetMapID(1415)
-	reset()
-	click(8008)
-	expect(WorldMapFrame:GetMapID() == 1454 and pickedPin() ~= nil and pickedPin()._spot.picked.id == 8008, "The giver on the other continent is shown there")
-	back()
-	expect(has(rows(), "-The Deadmines 8008av") and has(rows(), "+Ragefire Chasm") and not has(rows(), "Molten Core"),
-		"The open dungeon stays in the list of the other continent (" .. rows() .. ")")
-	WorldMapFrame:SetMapID(1415)
-	reset()
-
-	-- The filters share the row by what they say; a point smaller when it gets tight
-	local tabs = { sub._fltAll, sub._fltAvail, sub._fltActive, sub._fltLocked, sub._fltDungeons }
-	local function fit(words)
-		for i, b in ipairs(tabs) do
-			b._label.GetUnboundedStringWidth = function(self) return words[i] * (self._size or 10) / 10 end
-		end
-		nsC.UI.refreshMenu()
-		local sum, tight = 2 * (#tabs - 1), false
-		for i, b in ipairs(tabs) do
-			sum = sum + b._w
-			if b._w < words[i] * b._label._size / 10 + 5 then tight = true end
-		end
-		return math.abs(sum - 301) < 0.01 and not tight, tabs[1]._label._size
-	end
-	local okA, sizeA = fit({ 14, 58, 57, 61, 51 })  -- All, Avail (201), Active (14), Chain (238), Dungeons
-	local okB, sizeB = fit({ 24, 88, 62, 62, 45 })
-	expect(okA and sizeA == 10 and okB and sizeB == 9, "Each filter has the room its text needs, all five fill the row")
-	for _, b in ipairs(tabs) do b._label.GetUnboundedStringWidth = nil end
-
-	-- Searching, and a quest picked in Questie's tracker
-	m._searchBox:SetText("link 3")
-	nsC.UI.refreshMenu()
-	local searchBox = m._searchBox
-	if searchBox._OnTextChanged then searchBox._OnTextChanged(searchBox, true) end
+	nsC.realLetters = savedLetters
+	WorldMapFrame:SetMapID(savedMap)
 	runTimers()
-	expect(has(rows(), "-Ragefire Chasm 8049lo") and not has(rows(), "Molten Core") and not has(rows(), "8021"), "A search finds a pre-quest under its dungeon (" .. rows() .. ")")
-	searchBox:SetText("")
-	if searchBox._OnTextChanged then searchBox._OnTextChanged(searchBox, true) end
-	runTimers()
-	nsC.UI.onQuestSelectedFromTracker(8048)
-	runTimers()
-	expect(has(rows(), "-Ragefire Chasm") and has(rows(), "8/8:8048lo"), "A quest of a dungeon picked in the tracker opens its dungeon, the whole row with it")
-	nsC.UI.onQuestSelectedFromTracker(1003)
-	runTimers()
-	expect(sub._fltDungeons._active == false and sub._fltActive._active == true, "A quest no dungeon has leaves the Dungeons list")
-
-	Q.IsDoableVerbose, Q.QueryQuestSingle, Q.QueryNPCSingle, Q.QueryItemSingle, Q.QuestPointers = old.doable, old.query, old.npc, old.item, old.ptr
-	J.zoneMap, Z.GetUiMapIdByAreaId, mockQuestieDungeons, C_QuestLog.IsOnQuest = old.zoneMap, old.byArea, old.dungeons, old.onQuest
-	UnitFactionGroup, UnitLevel, C_Map.GetMapInfo = old.faction, old.level, old.info
-	C_Map.GetWorldPosFromMapPos, C_Map.GetMapPosFromWorldPos, CreateVector2D = old.toWorld, old.fromWorld, old.vector
-	DS.LEVEL_TOO_LOW, DS.MISSING_REPUTATION, mockQuestObjectives[8007] = nil, nil, nil
-	nsC.Core.clearWaypoint()
-	WorldMapFrame:SetMapID(2548)
-	sub._fltActive._OnClick(sub._fltActive)
-	reset()
-	NavigatorForeverMenuFrame = m -- opening the map had the earlier sessions build their panels under this name too
-	clock = clock + 5
 end)()
-local openRow = findQuestRow(1102)
-expect(openRow ~= nil and openRow._item.right == "Aktif" and openRow._item.complete == false, "An unfinished active quest still says Aktif")
+expect(QL.quest(1102)._item.complete == false and QL.lines(QL.quest(1102)) == "0/4 Thick Leather", "An unfinished active quest lists its objectives again")
 
 -- A timed quest's tag is its countdown, which runs while the panel is open, and its tooltip says how long is left
 ;(function()
 	mockQuestTimers = { { questID = 1102, questTimer = 2070 } }
 	nsC.UI.refreshMenu()
-	local timedRow = findQuestRow(1102)
+	local timedRow = QL.quest(1102)
 	local timedColor = timedRow and timedRow._right._textColor
-	expect(timedRow ~= nil and timedRow._item.right == "Kalan Süre: 34:30" and timedRow._item.timerQid == 1102
+	expect(timedRow ~= nil and timedRow._right._text == "Kalan Süre: 34:30" and timedRow._item.timerQid == 1102
 		and timedColor ~= nil and timedColor[3] > 0.9 and timedColor[1] < 0.6,
-		"A timed quest shows its time left, Kalan Süre: 34:30, in light blue instead of Aktif")
+		"A timed quest shows its time left, Kalan Süre: 34:30, in light blue")
 	local timedTip = {}
 	GameTooltip.AddLine = function(_, line) timedTip[#timedTip + 1] = tostring(line) end
 	timedRow._OnEnter(timedRow)
@@ -2604,7 +2254,7 @@ expect(openRow ~= nil and openRow._item.right == "Aktif" and openRow._item.compl
 	end)()
 	mockReadyTurnIn[1102] = true
 	nsC.UI.refreshMenu()
-	timedRow = findQuestRow(1102)
+	timedRow = QL.quest(1102)
 	expect(timedRow._right._text == "Kalan Süre: 1:02:05" and timedRow._right._textColor[2] > 0.9 and timedRow._right._textColor[1] < 0.5,
 		"A complete timed quest keeps its countdown, in green")
 	mockQuestTimers[1].questTimer = 42
@@ -2634,6 +2284,7 @@ expect(openRow ~= nil and openRow._item.right == "Aktif" and openRow._item.compl
 	expect(barTex == "ui-castingbar-filling-channel", "A complete quest's timer bar gets a channel's green fill")
 	tr._sb.SetValue = nil
 	tr._sb.SetStatusBarTexture = nil
+	onScreen.GetRight = function() return 300 end -- (the window hangs by its right side)
 	onScreen._OnDragStart(onScreen)
 	onScreen._OnDragStop(onScreen)
 	expect(type(nsC.db.questTimerPoint) == "table" and nsC.db.questTimerPoint[1] ~= nil, "Dragging the timer window keeps its new place")
@@ -2680,7 +2331,7 @@ expect(openRow ~= nil and openRow._item.right == "Aktif" and openRow._item.compl
 		onScreen.GetRight = function() return 340 end
 		mini._OnClick(mini)
 		onScreen.GetPoint, onScreen.GetRight = nil, nil
-		local pt = nsC.db.questTimerPoint
+		local pt = nsC.db.editPlaces.Modern.questTimerPoint
 		expect(pt[1] == "TOPRIGHT" and pt[2] == "BOTTOMLEFT" and pt[3] == 340 and pt[4] == 800,
 			"Restoring pins the window by its top right corner, so its button and title row stay put")
 		expect(nsC.db.questTimersMinimized == false and onScreen._rows[1]:IsShown() and onScreen._rows[2]:IsShown()
@@ -2704,9 +2355,9 @@ expect(openRow ~= nil and openRow._item.right == "Aktif" and openRow._item.compl
 	expect(not onScreen:IsShown(), "The on-screen timers hide when no quest timer runs")
 	NavigatorForeverMenuFrame._OnUpdate(NavigatorForeverMenuFrame, 0.6)
 	runTimers()
-	timedRow = findQuestRow(1102)
-	expect(timedRow ~= nil and timedRow._item.right == "Aktif" and timedRow._item.timerQid == nil,
-		"When the timer is gone the list refreshes and the quest says Aktif again")
+	timedRow = QL.quest(1102)
+	expect(timedRow ~= nil and timedRow._right._text == "(Zindan)" and timedRow._item.timerQid == nil,
+		"When the timer is gone the list refreshes and the quest has its tag again")
 
 	-- Timer test (/nf sure): made-up timers on the first two quests of the Quest Log, without a timed quest
 	;(function()
@@ -2748,7 +2399,7 @@ end)()
 WorldMapFrame:SetMapID(1429)
 runTimers();
 
--- Scenario 16: Collapsible Crafting / Profession / Class quest categories on every map
+-- Scenario 16: The log's own headers for crafting, professions and classes, on every map
 (function()
 	local origIsOnQuest = C_QuestLog.IsOnQuest
 	local origIsDoable = mockQuestieMods.QuestieDB.IsDoableVerbose
@@ -2867,102 +2518,86 @@ runTimers();
 		return origQueryItem and origQueryItem(id, field) or nil
 	end
 
+	local origLogInfo, origLogCount = C_QuestLog.GetInfo, C_QuestLog.GetNumQuestLogEntries
+	local log = {
+		{ isHeader = true, title = "Crafting" },
+		{ questID = 94004, title = "Craftsman's Writ: Elixir of Ogre's Strength", level = 60 },
+		{ isHeader = true, title = "Elwynn Forest" },
+		{ questID = 1003, title = "Gold Dust Exchange", level = 7 },
+		{ isHeader = true, title = "Fishing" },
+		{ questID = 6607, title = "Nat Pagle, Angler Extreme", level = 45 },
+		{ isHeader = true, title = "Mage" },
+		{ questID = 1951, title = "Rituals of Power", level = 40 },
+	}
+	C_QuestLog.GetInfo = function(i) return log[i] end
+	C_QuestLog.GetNumQuestLogEntries = function() return #log, 4 end
+
 	nsC.Core.clearQuestCache(true)
 	WorldMapFrame:SetMapID(1429) -- Elwynn Forest
 	runTimers()
 	if not NavigatorForeverMenuFrame:IsShown() then nsC.UI.openMenu("quests") end
-	subQ._fltAll._OnClick(subQ._fltAll)
 	runTimers()
 
-	local function findCatHeader(catKey)
-		for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-			if ch:IsShown() and ch._item and ch._item.kind == "categoryHeader" and ch._item.catKey == catKey then return ch end
-		end
-	end
-	local function findRowByQuestId(qid)
-		for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-			if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest.id == qid then return ch end
-		end
-	end
+	-- Elwynn Forest (1429): Fishing (6607) has work here -> open, on top; the pick-ups with Leatherworking's (2847) after it;
+	-- Crafting (94004) & Mage (1951) lead to Riverglades -> folded under the line. The unowned writ 94005 is nowhere.
+	expect(QL.list() == "[-] Elwynn Forest, 1003, [-] Fishing, 6607, [-] Alinabilir Görevler (2), 1002, 2847, "
+		.. "[-] Henüz Alinamayanlar (1), 1004, ---, [+] Crafting, [+] Mage",
+		"The headers with work on the map are open on top, what can be picked up follows, the rest is folded below a line (" .. QL.list() .. ")")
+	expect(QL.quest(2847)._right._text == "(Dericilik)", "A profession's quest to pick up names its profession (" .. tostring(QL.quest(2847)._right._text) .. ")")
 
-	-- Elwynn Forest (1429): Fishing (6607) & Leatherworking (2847) are HERE -> expanded (-);
-	-- Crafting (94004, Riverglades) & Mage (1951, Riverglades) are in OTHER zone -> collapsed (+) by default!
-	local fishHdr = findCatHeader("fishing")
-	local lwHdr = findCatHeader("leatherworking")
-	local craftHdr = findCatHeader("crafting")
-	local mageHdr = findCatHeader("mage")
-	expect(fishHdr ~= nil and fishHdr._item.hasHere == true and fishHdr._item.expanded == true and fishHdr._catToggle:GetText() == "-",
-		"Fishing category with quest objective in Elwynn Forest defaults to expanded (-) with bright header")
-	expect(findRowByQuestId(6607) ~= nil and findRowByQuestId(6607)._item.sub:find("Bu b", 1, true) ~= nil,
-		"Nat Pagle quest appears under Fishing on Elwynn Forest labeled 'Bu bolgede' (Here)")
-	expect(lwHdr ~= nil and lwHdr._item.hasHere == true and findRowByQuestId(2847) ~= nil,
-		"NPC-started Leatherworking quest appears under Leatherworking header on its starter zone")
-	expect(craftHdr ~= nil and craftHdr._item.hasHere == false and craftHdr._item.expanded == false and craftHdr._catToggle:GetText() == "+",
-		"Crafting category with quest in another zone (Riverglades) appears collapsed (+) on Elwynn Forest (generic trade good 3391 did not leak)")
-	expect(findRowByQuestId(94004) == nil, "Collapsed Crafting header hides its child quest rows until expanded")
-	expect(findRowByQuestId(94005) == nil, "Unowned item-started Craftsman's Writ is never falsely shown as Available")
-	expect(mageHdr ~= nil and mageHdr._item.hasHere == false and mageHdr._item.expanded == false and mageHdr._catToggle:GetText() == "+",
-		"Mage class category in another zone appears collapsed (+) on Elwynn Forest just like Blizzard Quest Log")
+	-- Click Crafting (+) to open it
+	QL.click("Crafting")
+	local writRow = QL.quest(94004)
+	expect(QL.header("Crafting")._item.expanded == true and writRow ~= nil and writRow._name._text == "[60] Craftsman's Writ: Elixir of Ogre's Strength",
+		"Clicking the folded Crafting (+) header opens it and shows its quest")
 
-	-- Click Crafting (+) header to expand it and verify Riverglades target zone badge + 1-click navigation jump
-	craftHdr._OnClick(craftHdr, "LeftButton")
-	runTimers()
-	local craftHdrOpen = findCatHeader("crafting")
-	local writRow = findRowByQuestId(94004)
-	expect(craftHdrOpen ~= nil and craftHdrOpen._item.expanded == true and craftHdrOpen._catToggle:GetText() == "-",
-		"Clicking collapsed Crafting (+) header expands it to (-)")
-	expect(writRow ~= nil and writRow._item.sub ~= nil and writRow._item.sub:find("Riverglades", 1, true) ~= nil,
-		"Expanded Crafting quest clearly shows its target zone (Riverglades) in the subtitle")
-
-	-- Tooltip on other-zone active Crafting quest names category, Riverglades coordinates, and Go-to-map right-click hint
+	-- Tooltip on other-zone active Crafting quest names category, Riverglades coordinates, and Right-click Quest menu hint
 	local writTip = {}
 	GameTooltip.AddLine = function(_, line) writTip[#writTip + 1] = tostring(line) end
 	writRow._OnEnter(writRow)
 	GameTooltip.AddLine = nil
 	expect(tipHasLine(writTip, "Kategori: Zanaat") ~= nil
 		and tipHasLine(writTip, "Riverglades (51.2, 28.4)") ~= nil
-		and tipHasLine(writTip, "Haritaya git ve 3D ok") ~= nil,
-		"Active Crafting quest tooltip shows category, customer NPC coordinates in Riverglades, and Go-to-map 3D arrow hint")
+		and tipHasLine(writTip, "<Sag tik: Görev menüsü>") ~= nil,
+		"Active Crafting quest tooltip shows category, customer NPC coordinates in Riverglades, and Right-click quest menu hint")
 
-	-- Right-clicking the other-zone Crafting quest switches WorldMapFrame to Riverglades (2548) and sets 3D arrow!
+	-- Right-clicking the other-zone Crafting quest opens the quest menu; clicking Point 3D Arrow switches WorldMapFrame to Riverglades (2548) and sets 3D arrow!
 	writRow._OnClick(writRow, "RightButton")
+	do
+		local cm = _G.NavigatorForeverQuestMenu
+		local navBtn = nil
+		for _, b in ipairs(cm and cm._rows or {}) do
+			if b:IsShown() and b._entryKey == "nav" then navBtn = b; break end
+		end
+		expect(cm ~= nil and cm:IsShown() and navBtn ~= nil,
+			"Right-clicking other-zone Crafting quest opens Quest Action Menu")
+		navBtn._OnClick(navBtn, "LeftButton")
+	end
 	runTimers()
 	expect(WorldMapFrame:GetMapID() == 2548 and nsC.activeTarget ~= nil and nsC.activeTarget.mapID == 2548,
-		"Right-clicking other-zone Crafting quest jumps World Map to Riverglades and activates 3D arrow to customer NPC")
+		"Clicking Point 3D Arrow inside menu jumps World Map to Riverglades and activates 3D arrow to customer NPC")
 
-	-- On Riverglades (2548): Crafting (94004) & Mage (1951) are HERE; unowned 94005 & Elwynn LW 2847 are absent
-	local rivCraftHdr = findCatHeader("crafting")
-	expect(rivCraftHdr ~= nil and rivCraftHdr._item.hasHere == true and findRowByQuestId(94004) ~= nil
-		and findRowByQuestId(94004)._item.sub:find("Bu b", 1, true) ~= nil,
-		"On Riverglades, Crafting quest is marked 'Bu bolgede' (Here)")
-	expect(findRowByQuestId(94005) == nil and findRowByQuestId(2847) == nil,
-		"On Riverglades, unowned writ 94005 and Elwynn-only Leatherworking starter 2847 are not shown")
+	-- On Riverglades (2548): Crafting (94004) & Mage (1951) are here; unowned 94005 & Elwynn's 2847 are absent
+	expect(QL.list():find("[-] Crafting, 94004, [-] Mage, 1951, ", 1, true) == 1 and QL.quest(94005) == nil and QL.quest(2847) == nil
+		and QL.list():find("---, [+] Elwynn Forest, [+] Fishing", 1, true) ~= nil,
+		"On Riverglades the Crafting and Mage headers are on top and Elwynn's go below the line (" .. QL.list() .. ")")
 
-	-- Collapse Crafting again, switch to Eastern Kingdoms continent map (1415): collapsible categories sit at top!
-	rivCraftHdr._OnClick(rivCraftHdr, "LeftButton")
-	runTimers()
+	-- Fold Crafting again, switch to Eastern Kingdoms continent map (1415): the whole log on top, folded, then the zones
+	QL.click("Crafting")
 	WorldMapFrame:SetMapID(1415) -- Eastern Kingdoms
 	runTimers()
-	local contFirst = nil
-	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-		if ch:IsShown() and ch._item then contFirst = ch._item; break end
-	end
-	expect(contFirst ~= nil and contFirst.kind == "categoryHeader",
-		"Continent map (Eastern Kingdoms) displays collapsible Crafting/Profession/Class category headers right at the top")
+	expect(QL.list():find("[+] Crafting, [+] Elwynn Forest, [+] Fishing, [+] Mage, ---, [+] Eastern Kingdoms Bölgeleri", 1, true) == 1,
+		"A continent's map lists the log's headers folded, then its zones (" .. QL.list() .. ")")
 
-	-- Searching 'craft' auto-expands collapsed Crafting header even when user collapsed it
-	NavigatorForeverMenuFrame._searchBox:SetText("craft")
-	if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
-		NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
-	end
-	runTimers()
-	expect(findRowByQuestId(94004) ~= nil, "Searching 'craft' auto-expands collapsed Crafting header to reveal matching quests")
-	NavigatorForeverMenuFrame._searchBox:SetText("")
-	if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
-		NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
-	end
-	runTimers()
+	-- Searching 'craft' opens the folded Crafting header even though the player folded it
+	QL.search("craft")
+	expect(QL.list() == "[-] Crafting, 94004", "Searching 'craft' opens the folded Crafting header to reveal matching quests (" .. QL.list() .. ")")
+	QL.click("Crafting")
+	expect(QL.quest(94004) ~= nil, "While searching, a click does not fold a bar")
+	QL.search("")
+	expect(QL.header("Crafting")._item.expanded == false, "After the search it is folded as before")
 
+	C_QuestLog.GetInfo, C_QuestLog.GetNumQuestLogEntries = origLogInfo, origLogCount
 	-- Restore mocks cleanly
 	C_QuestLog.IsOnQuest = origIsOnQuest
 	mockQuestieMods.QuestieDB.IsDoableVerbose = origIsDoable
@@ -3124,46 +2759,34 @@ end)();
 	runTimers()
 	if not NavigatorForeverMenuFrame:IsShown() then nsC.UI.openMenu("quests") end
 	NavigatorForeverMenuFrame._tabs.quests._OnClick(NavigatorForeverMenuFrame._tabs.quests)
-	NavigatorForeverMenuFrame._subBars.quests._fltActive._OnClick(NavigatorForeverMenuFrame._subBars.quests._fltActive)
 	runTimers()
+	local findRowByQid = QL.quest
 
-	local function findRowByQid(qid)
-		for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-			if ch:IsShown() and ch._item and ch._item.quest and ch._item.quest.id == qid then
-				return ch
-			end
-		end
-	end
-
-	-- 1. Clicking our Focus badge on an active row syncs two-way to Questie Tracker & Blizzard SuperTrack!
+	-- 1. Clicking the round mark in front of an active row syncs two-way to Questie Tracker & Blizzard SuperTrack!
 	local rFirst = findRowByQid(95001)
-	expect(rFirst ~= nil and rFirst._focusBtn ~= nil and rFirst._focusBtn:IsShown(),
-		"Active quest row exposes a clickable Focus badge button")
-	rFirst._focusBtn._OnClick(rFirst._focusBtn, "LeftButton")
+	expect(rFirst ~= nil and rFirst._mark:IsShown() and not rFirst._icon:IsShown(), "Active quest row has a clickable round mark")
+	rFirst._mark._OnClick(rFirst._mark, "LeftButton")
 	runTimers()
 	rFirst = findRowByQid(95001)
 	expect(nsC.Core.getFocusedQuestID() == 95001 and _G.Questie.db.char.TrackerFocus == 95001 and mockSuperQ == 95001,
-		"Clicking Focus badge focuses quest in Core, Questie.db.char.TrackerFocus, and Blizzard C_SuperTrack")
+		"Clicking the mark focuses quest in Core, Questie.db.char.TrackerFocus, and Blizzard C_SuperTrack")
 	expect(toggleNotesLog[#toggleNotesLog] == false and trackerUpdateCount >= 1,
 		"Focusing from panel filters Questie map icons (ToggleQuestNotes(false)) and refreshes QuestieTracker")
-	expect(rFirst ~= nil and rFirst._pinned == true and rFirst._focusEdge:IsShown() == true
-		and rFirst._focusBtn._focused == true and rFirst._right._text == "Odakta",
-		"Focused quest row lights up with golden pin highlight, left accent stripe, lit focus badge, and Odakta tag")
+	expect(rFirst ~= nil and rFirst._pinned == true and rFirst._hl:IsShown() and rFirst._mark._focused == true
+		and not findRowByQid(95002)._hl:IsShown(), "The focused quest's row is lit, and so is its mark")
 
-	-- Clicking Focus badge again unfocuses cleanly across Core, Questie, and Blizzard SuperTrack
-	rFirst._focusBtn._OnClick(rFirst._focusBtn, "LeftButton")
+	-- Clicking the mark again unfocuses cleanly across Core, Questie, and Blizzard SuperTrack
+	rFirst._mark._OnClick(rFirst._mark, "LeftButton")
 	runTimers()
 	rFirst = findRowByQid(95001)
 	expect(nsC.Core.getFocusedQuestID() == nil and _G.Questie.db.char.TrackerFocus == nil and mockSuperQ == 0
-		and toggleNotesLog[#toggleNotesLog] == true and rFirst._pinned == false and rFirst._focusEdge:IsShown() == false,
-		"Clicking Focus badge a second time unfocuses everywhere and restores Questie map icons")
+		and toggleNotesLog[#toggleNotesLog] == true and rFirst._pinned == false and not rFirst._hl:IsShown(),
+		"Clicking the mark a second time unfocuses everywhere and restores Questie map icons")
 
-	-- 2. Questie Tracker Focus -> switches tab back to Quests, switches filter away from Avail, clears blocking search, highlights & scrolls!
-	NavigatorForeverMenuFrame._subBars.quests._fltAvail._OnClick(NavigatorForeverMenuFrame._subBars.quests._fltAvail)
-	NavigatorForeverMenuFrame._searchBox:SetText("nomatch")
-	if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
-		NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
-	end
+	-- 2. Questie Tracker Focus -> switches tab back to Quests, opens the quest's folded header, clears blocking search, highlights & scrolls!
+	QL.click("Diger Görevler") -- quests the log lists under no header
+	expect(findRowByQid(95012) == nil, "The header of the quests is folded")
+	QL.search("nomatch")
 	NavigatorForeverMenuFrame._tabs.explore._OnClick(NavigatorForeverMenuFrame._tabs.explore)
 	NavigatorForeverMenuFrame._scroll:SetVerticalScroll(0)
 	runTimers()
@@ -3171,20 +2794,19 @@ end)();
 	mockTU:FocusQuest(95012) -- 12th active quest, well below the 180px scroll viewport!
 	runTimers()
 	local rDeep = findRowByQid(95012)
-	expect(NavigatorForeverMenuFrame._subBars.quests:IsShown() and rDeep ~= nil and rDeep._pinned == true
-		and rDeep._focusEdge:IsShown() == true and rDeep._focusBtn._focused == true,
-		"Focusing a quest in Questie Tracker switches panel to Quests tab, reveals it past Avail/search filters, and highlights it")
+	expect(NavigatorForeverMenuFrame._tabs.quests._active and rDeep ~= nil and rDeep._pinned == true and rDeep._hl:IsShown() and rDeep._mark._focused == true,
+		"Focusing a quest in Questie Tracker switches panel to Quests tab, reveals it past a folded header and a search, and highlights it")
 	expect((NavigatorForeverMenuFrame._scroll._vScroll or 0) > 60,
 		"Panel automatically scrolls down to bring the Questie-focused quest into view (scroll=" .. tostring(NavigatorForeverMenuFrame._scroll._vScroll) .. ")")
 
-	-- 3. Questie Tracker Left-click (ShowQuestLog) -> selects, highlights with cyan accent, and scrolls to that quest!
+	-- 3. Questie Tracker Left-click (ShowQuestLog) -> selects, highlights, and scrolls to that quest!
 	mockTU:UnFocus()
 	runTimers()
 	NavigatorForeverMenuFrame._scroll:SetVerticalScroll(0)
 	mockTU:ShowQuestLog({ Id = 95011 })
 	runTimers()
 	local rSel = findRowByQid(95011)
-	expect(rSel ~= nil and rSel._pinned == true and rSel._focusEdge:IsShown() == true
+	expect(rSel ~= nil and rSel._pinned == true and rSel._hl:IsShown()
 		and (NavigatorForeverMenuFrame._scroll._vScroll or 0) > 40,
 		"Clicking a quest in Questie Tracker (ShowQuestLog) highlights and scrolls directly to that quest in our panel")
 
@@ -3195,23 +2817,19 @@ end)();
 	runTimers()
 	local rSt = findRowByQid(95010)
 	expect(nsC.Core.getFocusedQuestID() == 95010 and rSt ~= nil and rSt._pinned == true
-		and rSt._focusBtn._focused == true and (NavigatorForeverMenuFrame._scroll._vScroll or 0) > 20,
+		and rSt._mark._focused == true and (NavigatorForeverMenuFrame._scroll._vScroll or 0) > 20,
 		"Clicking a Blizzard quest POI on the map (SUPER_TRACKING_CHANGED) focuses, highlights, and scrolls to that quest")
 
-	-- 5. Cross-zone Focused Quest pinned row: viewing another map (1415 Eastern Kingdoms) pins focused quest at the top!
+	-- 5. On another map the focused quest's header stays open, whatever the map is about
 	WorldMapFrame:SetMapID(1415)
 	runTimers()
-	local topRow = nil
-	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-		if ch:IsShown() and ch._item then topRow = ch; break end
+	expect(QL.quest(95010) ~= nil and QL.quest(95010)._pinned == true and QL.quest(95010)._mark._alpha == 1,
+		"On another map the focused quest is still in view, lit under its open header")
+	do
+		local lit = 0
+		for _, row in ipairs(QL.rows()) do if row._item and row._pinned then lit = lit + 1 end end
+		expect(lit == 1, "... and it is listed once")
 	end
-	expect(topRow ~= nil and topRow._item.kind == "focusedQuest" and topRow._item.quest.id == 95010
-		and topRow._item.sub:find("Odaktaki", 1, true) ~= nil,
-		"When viewing another map, the focused quest stays pinned at the top of the Quests list with its zone")
-	topRow._OnClick(topRow, "LeftButton")
-	runTimers()
-	expect(WorldMapFrame:GetMapID() == 1429 and findRowByQid(95010) ~= nil and findRowByQid(95010)._pinned == true,
-		"Left-clicking the pinned cross-zone focused quest jumps straight to its zone and highlights it")
 
 	-- Cleanly restore mocks
 	nsC.Core.clearQuestFocus()
@@ -3341,10 +2959,10 @@ end)();
 	expect(WorldMapFrame:GetMapID() == 1429 and NavigatorForeverMenuFrame:IsShown(),
 		"Clicking Panelde Goster in Questie Tracker menu jumps to quest zone and opens Navigator Forever panel")
 
-	-- 2. Navigator Forever's own Camelot Quest Action Menu on our panel rows (Ctrl+Right-click)
+	-- 2. Navigator Forever's own Camelot Quest Action Menu on our panel rows (plain Right-click, no menu button)
 	NavigatorForeverMenuFrame._tabs.quests._OnClick(NavigatorForeverMenuFrame._tabs.quests)
-	NavigatorForeverMenuFrame._subBars.quests._fltAll._OnClick(NavigatorForeverMenuFrame._subBars.quests._fltAll)
 	runTimers()
+	QL.unfold("Alinabilir")
 	local row1003, rowAvail = nil, nil
 	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
 		if ch:IsShown() and ch._item and ch._item.kind == "quest" then
@@ -3352,21 +2970,35 @@ end)();
 			elseif ch._item.quest.status == "available" and not rowAvail then rowAvail = ch end
 		end
 	end
-	local function ctrlRightClick(row)
-		_G.IsControlKeyDown = function() return true end
+	local function rightClick(row)
 		row._OnClick(row, "RightButton")
-		_G.IsControlKeyDown = origCtrl
 	end
 	expect(row1003 ~= nil and row1003._menuBtn == nil, "Quest rows have no '...' button")
 	local rowTip = {}
 	GameTooltip.AddLine = function(_, line) rowTip[#rowTip + 1] = tostring(line) end
 	row1003._OnEnter(row1003)
 	GameTooltip.AddLine = nil
-	expect(table.concat(rowTip, "\n"):find("<Ctrl+Sag tik: Görev menüsü>", 1, true) ~= nil, "The row's tooltip names the click for its menu")
-	ctrlRightClick(row1003)
+	local rowTipJoined = table.concat(rowTip, "\n")
+	expect(rowTipJoined:find("<Sag tik: Görev menüsü>", 1, true) ~= nil and rowTipJoined:find("Ctrl+Sag", 1, true) == nil,
+		"The row's tooltip names plain Right-click for its quest menu (no Ctrl required)")
+	-- Hovering an available quest row (1002 -> Deputy Willem=823) primes pooled 3D NPC portrait beside GameTooltip and hides it on menu open
+	if rowAvail then
+		rowAvail._OnEnter(rowAvail)
+		local qTipPort = _G.NavigatorForeverTipPortrait
+		expect(qTipPort ~= nil and qTipPort._npcId == 823, "Hovering quest 1002 primes quest giver NPC 3D portrait (Deputy Willem=823)")
+		qTipPort._model.GetModelFileID = function() return 456789 end
+		qTipPort._model._OnModelLoaded(qTipPort._model)
+		expect(qTipPort:IsShown() and qTipPort._loaded == true and (qTipPort._alpha or 0) == 1,
+			"Loaded quest NPC 3D portrait appears beside GameTooltip")
+		qTipPort._model.GetModelFileID = nil
+		rightClick(rowAvail)
+		expect(not qTipPort:IsShown(), "Opening Quest Action Menu hides hover NPC 3D portrait")
+		rightClick(rowAvail)
+	end
+	rightClick(row1003)
 
 	local ctxMenu = _G.NavigatorForeverQuestMenu
-	expect(ctxMenu ~= nil and ctxMenu:IsShown() == true, "Ctrl+Right-clicking a quest row opens Navigator Forever's Camelot Quest Action Menu")
+	expect(ctxMenu ~= nil and ctxMenu:IsShown() == true, "Plain Right-clicking a quest row opens Navigator Forever's Camelot Quest Action Menu")
 	local function findCtxBtn(key)
 		for _, b in ipairs(ctxMenu._rows or {}) do
 			if b:IsShown() and b._entryKey == key then return b end
@@ -3379,8 +3011,8 @@ end)();
 	expect(objBtn1 ~= nil and findCtxBtn("obj_2") ~= nil and focusBtn ~= nil and shareBtn ~= nil and abandonBtn ~= nil,
 		"Active quest action menu shows per-objective 3D arrow, Focus, Share Quest, and Abandon Quest")
 	expect(findCtxBtn("link") == nil and findCtxBtn("cancel") == nil, "The menu has no Link to Chat and no Close line")
-	ctrlRightClick(row1003)
-	expect(not ctxMenu:IsShown(), "A second Ctrl+Right-click closes the menu")
+	rightClick(row1003)
+	expect(not ctxMenu:IsShown(), "A second Right-click closes the menu")
 	-- The menu takes the tooltip's place: left of the panel, its border (7 px, 10 px) clear of the list, inside the window
 	local at, menuTop = {}, 600
 	ctxMenu.SetPoint = function(_, pt, rel, relPt, x, y) at = { pt, rel, relPt, x, y } end
@@ -3391,12 +3023,12 @@ end)();
 		f.GetBottom = function() return 100 end
 		f.GetTop = function() return 750 end
 	end
-	ctrlRightClick(row1003)
+	rightClick(row1003)
 	expect(ctxMenu:IsShown() and at[1] == "TOPRIGHT" and at[2] == row1003 and at[3] == "TOPLEFT" and at[4] == -29 and at[5] == -10,
 		"The menu opens on the map side of the panel, where the row's tooltip stood")
-	ctrlRightClick(row1003)
+	rightClick(row1003)
 	menuTop = 200
-	ctrlRightClick(row1003)
+	rightClick(row1003)
 	expect(at[5] == 96, "A menu that would run past the window's bottom is lifted just enough to stay inside")
 	for _, f in ipairs({ WorldMapFrame, NavigatorForeverMenuFrame }) do f.GetBottom, f.GetTop = nil, nil end
 	ctxMenu.SetPoint, ctxMenu.GetHeight, row1003.GetTop, row1003.GetLeft = nil, nil, nil, nil
@@ -3408,30 +3040,67 @@ end)();
 		and math.abs(nsC.activeTarget.nx - 0.315) < 0.002 and math.abs(nsC.activeTarget.ny - 0.420) < 0.002,
 		"Clicking an objective inside Navigator Forever's Quest Menu sets 3D arrow to that objective and closes menu")
 
-	ctrlRightClick(row1003)
+	rightClick(row1003)
 
 	-- A single objective gets no line of its own: "3D Ok Koy" points there
-	ctrlRightClick(row1003)
+	rightClick(row1003)
 	mockQuestObj.Objectives = { objHarpy }
-	ctrlRightClick(row1003)
+	rightClick(row1003)
 	expect(findCtxBtn("nav") ~= nil and findCtxBtn("obj_1") == nil, "A quest with one objective shows one 3D arrow line")
 	mockQuestObj.Objectives = { objHarpy, objRogue }
-	ctrlRightClick(row1003)
+	rightClick(row1003)
 
 	-- Test Share Quest and Abandon Quest (Blizzard confirmation popup)
-	ctrlRightClick(row1003)
+	rightClick(row1003)
 	findCtxBtn("share")._OnClick(findCtxBtn("share"), "LeftButton")
 	expect(pushedQuest == 1003, "Share Quest selects and pushes the pushable quest to group")
 
-	ctrlRightClick(row1003)
+	rightClick(row1003)
 	findCtxBtn("abandon")._OnClick(findCtxBtn("abandon"), "LeftButton")
 	expect(abandonSelected == 1003 and abandonPopup ~= nil and abandonPopup.which == "ABANDON_QUEST",
 		"Abandon Quest opens Blizzard's native ABANDON_QUEST confirmation popup")
 
+	-- Classic Era: no C_QuestLog functions for this. The old ones work on the quest selected in the Quest Log.
+	do
+		local Core, old, oldC = nsC.Core, {}, {}
+		local names = { "GetQuestLogIndexByID", "SelectQuestLogEntry", "GetQuestLogSelection", "GetQuestLogPushable", "SetAbandonQuest",
+			"GetAbandonQuestName", "GetAbandonQuestItems", "QuestLogPushQuest", "StaticPopup_Show" }
+		local newNames = { "GetLogIndexForQuestID", "IsPushableQuest", "SetSelectedQuest", "GetSelectedQuest", "SetAbandonQuest", "GetAbandonQuestItems" }
+		for _, k in ipairs(names) do old[k] = _G[k] end
+		for _, k in ipairs(newNames) do oldC[k], C_QuestLog[k] = C_QuestLog[k], nil end
+		local selected, marked, pushed, popup, items = 2, nil, nil, nil, nil
+		GetQuestLogIndexByID = function(id) return id == 1003 and 5 or 0 end
+		SelectQuestLogEntry = function(i) selected = i end
+		GetQuestLogSelection = function() return selected end
+		GetQuestLogPushable = function() return selected == 5 and 1 or nil end
+		QuestLogPushQuest = function() pushed = selected end
+		SetAbandonQuest = function() marked = selected end
+		GetAbandonQuestName = function() return "Quest at " .. tostring(marked) end
+		GetAbandonQuestItems = function() return items end
+		StaticPopup_Show = function(which, a, b) popup = which .. ":" .. tostring(a) .. ":" .. tostring(b) end
+
+		expect(Core.canShareQuest(1003) == true and selected == 2, "Classic Era: a quest that can be shared is known, and the selected quest stays")
+		expect(Core.shareQuest(1003) == true and pushed == 5 and selected == 2, "Classic Era: Share Quest shares the clicked quest, not the selected one")
+		expect(Core.abandonQuest(1003) == true and marked == 5 and selected == 2 and popup == "ABANDON_QUEST:Quest at 5:nil",
+			"Classic Era: Abandon Quest asks for the clicked quest, not the selected one")
+		items = "Harpy Feather"
+		Core.abandonQuest(1003)
+		expect(popup == "ABANDON_QUEST_WITH_ITEMS:Quest at 5:Harpy Feather", "Classic Era: the items that go with the quest are named")
+		GetQuestLogPushable = function() return nil end
+		expect(Core.canShareQuest(1003) == false, "Classic Era: a quest that cannot be shared has no Share line")
+		GetQuestLogIndexByID = function() return 0 end
+		marked, pushed, popup = nil, nil, nil
+		expect(Core.abandonQuest(1003) == false and Core.shareQuest(1003) == false and Core.canShareQuest(1003) == false
+			and marked == nil and pushed == nil and popup == nil, "Classic Era: a quest not found in the log touches no other quest")
+
+		for _, k in ipairs(names) do _G[k] = old[k] end
+		for _, k in ipairs(newNames) do C_QuestLog[k] = oldC[k] end
+	end
+
 	-- An available quest's row (an active one is lit all the time) stays lit while its menu is open, and no longer
 	expect(rowAvail ~= nil and not rowAvail._pinned, "There is an available quest's row to test the menu on")
 	rowAvail._OnEnter(rowAvail)
-	ctrlRightClick(rowAvail)
+	rightClick(rowAvail)
 	rowAvail._OnLeave(rowAvail)
 	expect(ctxMenu:IsShown() and rowAvail._hl:IsShown(), "The row stays lit while its menu is open")
 	ctxMenu:Hide() -- Esc
@@ -3442,11 +3111,11 @@ end)();
 
 	-- Available quest row menu offers Quest Giver 3D arrow + Open Details, without Abandon/Share
 	if rowAvail then
-		ctrlRightClick(rowAvail)
+		rightClick(rowAvail)
 		expect(ctxMenu:IsShown() and findCtxBtn("nav") ~= nil and findCtxBtn("details") ~= nil
 			and findCtxBtn("abandon") == nil and findCtxBtn("share") == nil,
 			"Available quest action menu offers Quest Giver 3D arrow & Details without Abandon/Share")
-		ctrlRightClick(rowAvail)
+		rightClick(rowAvail)
 	end
 
 	-- 3. Shift+click on a quest while typing in chat links it, as in the game's own Quest Log.
@@ -3486,9 +3155,9 @@ end)();
 	mockShift = true
 	rowOf(1003)._OnClick(rowOf(1003), "LeftButton")
 	expect(#inserted == 1 and inserted[1]:find("Hquest:1003", 1, true) ~= nil, "Typing in chat, Shift+click on a quest row puts its link into chat")
-	rowOf(1003)._focusBtn._OnClick(rowOf(1003)._focusBtn, "LeftButton")
+	rowOf(1003)._mark._OnClick(rowOf(1003)._mark, "LeftButton")
 	expect(#inserted == 2 and nsC.Core.getFocusedQuestID() == nil and NavigatorForeverMenuFrame:IsShown() and detailsOpened == 0,
-		"Shift+click on the focus badge links too; neither click changes the focus or opens the details")
+		"Shift+click on the round mark links too; neither click changes the focus or opens the details")
 	if rowAvail then
 		local availId = rowAvail._item.quest.id
 		rowAvail._OnClick(rowAvail, "LeftButton")
@@ -3519,7 +3188,8 @@ end)();
 	runTimers()
 	typing = {}
 	rowOf(1003)._OnClick(rowOf(1003), "LeftButton")
-	expect(#inserted == count and detailsOpened == 1, "A plain click while typing opens the details as before")
+	expect(#inserted == count and NavigatorForeverMenuFrame._detailHolder:IsShown(), "A plain click while typing opens the details as before")
+	NavigatorForeverMenuFrame._subBars.detail._backBtn._OnClick(NavigatorForeverMenuFrame._subBars.detail._backBtn)
 	ChatFrameUtil, IsModifiedClick, GetQuestLink, nsC.Core.openQuestDetails = origUtil, origModified, origQuestLink, origDetails
 
 	-- Restore mocks
@@ -3612,6 +3282,7 @@ end)();
 	WorldMapFrame:SetMapID(1415)
 	WorldMapFrame:Show()
 	runTimers(10)
+	QL.unfold("Eastern Kingdoms Bölgeleri")
 	local foundElwynnZone = false
 	local shownDbg = {}
 	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
@@ -3677,9 +3348,11 @@ end)();
 	local origInstMap = mockQuestieMods.ZoneDB.instanceIdToAreaId
 	local origMapInfo = C_Map.GetMapInfo
 
+	local mapFramesBefore = #WorldMapFrame._children
 	local nsD = newSession({ lang = "tr" })
 	nsD.UI.openMenu("quests")
 	local m = NavigatorForeverMenuFrame
+	QL.menu = m
 
 	mockQuestieDungeons[2100] = { "Maraudon", { 10000 }, 405, { { 405, 29.1, 62.5 } } }
 	mockQuestieMods.ZoneDB.instanceIdToAreaId = { [349] = 2100 }
@@ -3775,46 +3448,25 @@ end)();
 	expect((m._metaLine:GetText() or ""):find("Desolace", 1, true) ~= nil and (m._metaLine:GetText() or ""):find("1/6", 1, true) ~= nil,
 		"Inside Maraudon, meta line shows dungeon quest progress (1/6) and entrance zone (Desolace)")
 
-	local visibleIds, hasDupDungeonHeader = {}, false
-	for _, ch in ipairs(m._listHolder._children) do
-		if ch:IsShown() and ch._item then
-			if ch._item.kind == "dungeonHeader" then hasDupDungeonHeader = true end
-			if ch._item.kind == "quest" and ch._item.quest then
-				visibleIds[ch._item.quest.id] = ch._item.mapID
-			end
-		end
-	end
-	expect(visibleIds[7041] == 1443 and visibleIds[7046] == 1443 and visibleIds[7099] == 1443 and visibleIds[7100] == 1443,
-		"Inside Maraudon, active quests from primary area, alt area, custom Quest Log entry, and cross-zone dungeon boss all show up immediately")
-	expect(not hasDupDungeonHeader,
-		"Single-dungeon view omits redundant dungeonHeader row below the Maraudon title")
-	expect(visibleIds[7044] == nil,
-		"Default auto-filter starts on Active quests inside Maraudon (available 7044 is in Avail/All)")
+	expect(QL.list() == "[-] Maraudon, 7041, 7046, 7099, [-] Desolace, 7100, [+] Alinabilir: Maraudon (1)",
+		"Inside Maraudon its quests are on top, the one of Desolace's header for its boss too, what can be picked up below (" .. QL.list() .. ")")
+	expect(QL.quest(7041)._item.mapID == 1443 and QL.quest(7100)._item.mapID == 1443, "They belong to Desolace's map, where the entrance is")
 
-	-- In the Dungeons filter the dungeon the player is in is open without a pick
-	local fltDungeons = m._subBars.quests._fltDungeons
-	fltDungeons._OnClick(fltDungeons, "LeftButton")
+	-- Clicking Dungeons inside Maraudon opens Dungeon Book Forever when installed (or shows companion card when absent)
+	local tabDungeons = m._tabs.dungeons
+	local maraToggles = 0
+	DungeonBookForeverAPI = {
+		toggle = function() maraToggles = maraToggles + 1; return true end,
+		isShown = function() return maraToggles % 2 == 1 end,
+	}
+	tabDungeons._OnClick(tabDungeons, "LeftButton")
 	runTimers()
-	local openName, inMara = nil, {}
-	for _, ch in ipairs(m._listHolder._children) do
-		local it = ch:IsShown() and ch._item
-		if it and it.kind == "categoryHeader" and it.expanded then openName = it.plainName end
-		if it and it.kind == "quest" then inMara[it.quest.id] = it.quest.status end
-	end
-	expect(openName == "Maraudon" and inMara[7041] == "active" and inMara[7046] == "active" and inMara[7099] == "active" and inMara[7044] == "available" and inMara[7065] == nil,
-		"Inside Maraudon the Dungeons filter opens on Maraudon, with the Quest Log's own quest Questie does not know")
+	expect(maraToggles == 1, "Inside Maraudon clicking Dungeons invokes DungeonBookForeverAPI.toggle() when installed")
+	DungeonBookForeverAPI = nil
 
-	-- Clicking 'Alinabilir' (Available) reveals available Maraudon quests
-	local fltAvail = m._subBars.quests._fltAvail
-	fltAvail._OnClick(fltAvail, "LeftButton")
-	runTimers()
-	local sawAvail = false
-	for _, ch in ipairs(m._listHolder._children) do
-		if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest and ch._item.quest.id == 7044 then
-			sawAvail = true
-		end
-	end
-	expect(sawAvail, "Switching to Available filter inside Maraudon shows available Maraudon quest (7044)")
+	QL.click("Alinabilir: Maraudon")
+	expect(QL.quest(7044) ~= nil and QL.lines(QL.quest(7044)) == "" and QL.tip(QL.header("Alinabilir")):find("Maraudon: 1/", 1, true) ~= nil,
+		"Its bar opens on the available Maraudon quest (7044), and its tooltip says how many are done (" .. QL.tip(QL.header("Alinabilir")) .. ")")
 
 	-- Manually navigating to a continent (Eastern Kingdoms 1415) or open-world zone (Deadwind Pass 1430) while inside Maraudon shows that map, not Maraudon
 	WorldMapFrame:SetMapID(1415)
@@ -3854,6 +3506,616 @@ end)();
 		"Without Questie dungeon buckets, live Quest Log scan still finds all 3 active Maraudon quests (fromLogOnly=true)")
 	QuestieLoader = savedQL
 
+	-- One frame of the game with the map open, for what this session put on the map; and the map opened anew
+	local function look()
+		for i = mapFramesBefore + 1, #WorldMapFrame._children do
+			local fr = WorldMapFrame._children[i]
+			if fr._OnUpdate then fr._OnUpdate(fr, 1) end
+		end
+	end
+	local function reopen(mapID)
+		WorldMapFrame:SetMapID(mapID)
+		for i = mapFramesBefore + 1, #WorldMapFrame._children do
+			local fr = WorldMapFrame._children[i]
+			if fr._OnShow then fr._OnShow(fr) end
+		end
+		look()
+	end
+
+	-- The dungeon's map, drawn by us: no other addon does
+	;(function()
+		local before = #scrollContainer._children
+		reopen(947)
+		local toggle, cover
+		for i = before + 1, #scrollContainer._children do
+			local fr = scrollContainer._children[i]
+			if fr._tiles then cover = fr elseif fr._OnClick then toggle = fr end
+		end
+		expect(cover and cover:IsShown() and toggle:IsShown(), "In a dungeon the World Map opens on the dungeon's own drawing")
+		local rock = cover._parts[1]
+		expect(#cover._parts == 2 and cover._corner == 36 and not cover._OnMouseUp and not cover._OnMouseWheel
+			and cover._parts[2]._OnMouseUp and cover._parts[2]._OnMouseWheel,
+			"... and leaves the lower right corner free, where the game's button for the Quest Log stands")
+		local tiles = cover._tiles
+		expect(#tiles == 12 and tiles[1]._tex == 449676 and tiles[2]._tex == 449680 and tiles[9]._tex == 449687 and tiles[10]._tex == 449677 and tiles[12]._tex == 449679,
+			"... laid from its 12 files in the order of their names")
+		expect(tiles[4]._w == 1002 - 768 and tiles[12]._h == 668 - 512 and tiles[12]._tc[2] == 234 / 256 and tiles[12]._tc[4] == 156 / 256,
+			"... cut to the size of the drawing")
+		expect(math.abs(cover._page._scale - 640 / 668) < 0.001, "... as large as the map window lets it be, under the strip with the buttons")
+		local function word(b) return (b._label or b):GetText() end
+		expect(word(toggle) == nsD.T("Dünya Haritası") and cover._floorText:GetText() == "Caverns of Maraudon  (1/2)"
+			and cover._prev._enabled == false and cover._next._enabled == true, "The strip names the floor and leads to the next one and to the world")
+		local function boss(name)
+			for _, layer in ipairs(cover._page._children) do
+				if layer:IsShown() then
+					for _, p in ipairs(layer._children) do
+						if p:IsShown() then
+							for _, b in ipairs(p._bosses) do if b.name == name then return p end end
+						end
+					end
+				end
+			end
+		end
+		expect(boss("Noxxion") ~= nil and boss("Princess Theradras") == nil, "The bosses of that floor stand on it")
+		do -- the Dungeon Book comes, in a fight: the game does not let us pass a mark's right-click on
+			expect(boss("Noxxion")._mouseClick == false and boss("Noxxion")._light:IsShown() == false, "Without the Dungeon Book a click goes to the map under a boss")
+			local oldCombat, loot = InCombatLockdown, nil
+			DungeonBookForeverAPI = { getActiveRun = function() end, showBossLoot = function(_, bosses) loot = bosses[1].name; return true end }
+			InCombatLockdown = function() return true end
+			look()
+			rock._OnMouseWheel(rock, -1)
+			local pin = boss("Princess Theradras")
+			expect(pin._mouseClick == true and pin._passThrough == nil, "Met in a fight, a boss on our drawing takes its clicks at once, and nothing the game blocks is called")
+			pin._OnClick(pin, "LeftButton")
+			expect(loot == "Princess Theradras", "... a left-click asks for its loot")
+			pin._OnClick(pin, "RightButton")
+			expect(not cover:IsShown(), "... and a right-click shows the world, as beside it")
+			toggle._OnClick(toggle)
+			InCombatLockdown = oldCombat
+			fire("PLAYER_REGEN_ENABLED")
+			look()
+			expect(boss("Princess Theradras")._passThrough[1] == "RightButton", "After the fight the right-click goes to the map itself")
+			DungeonBookForeverAPI = nil
+			rock._OnMouseWheel(rock, 1)
+			expect(boss("Noxxion")._mouseClick == false, "Without the Book again the clicks are the map's")
+		end
+
+		-- Floors: the wheel, the arrows, the room the player is in
+		rock._OnMouseWheel(rock, -1)
+		expect(tiles[1]._tex == 449688 and boss("Princess Theradras") ~= nil and boss("Noxxion") == nil and cover._next._enabled == false,
+			"The wheel turns to the next floor, with its bosses")
+		rock._OnMouseWheel(rock, -1)
+		expect(tiles[1]._tex == 449688, "... and stops at the last one")
+		cover._prev._OnClick(cover._prev)
+		expect(tiles[1]._tex == 449676, "The arrow leads back")
+		local oldMini, oldSub, room = GetMinimapZoneText, GetSubZoneText, "Zaetar's Grave"
+		GetMinimapZoneText, GetSubZoneText = function() return room end, function() return "" end
+		look()
+		expect(tiles[1]._tex == 449676, "A floor the player picked stays while the map is open")
+		reopen(947)
+		expect(tiles[1]._tex == 449688, "Opened again, the map shows the floor the player stands on")
+		room = "FOULSPORE CAVERN "
+		look()
+		expect(tiles[1]._tex == 449676, "... and follows to another floor")
+		room = "A room nobody knows"
+		look()
+		expect(tiles[1]._tex == 449676, "A room the table does not have changes nothing")
+
+		-- A room on two floors
+		local realInfo, where = GetInstanceInfo, 289
+		GetInstanceInfo = function() return "x", "party", 1, "Normal", 5, false, false, where end
+		room = "Headmaster's Study"
+		look()
+		expect(tiles[1]._tex == 5332448, "A room on two floors opens the one named after it")
+		rock._OnMouseWheel(rock, -1)
+		nsD.UI.refreshAll()
+		reopen(947)
+		expect(tiles[1]._tex == 5332460, "... and leaves the player on the other, if that one is open")
+		nsD.isClassicEra = true
+		look()
+		expect(not cover:IsShown() and not toggle:IsShown(), "Classic Era does not hold Scholomance's drawings: the world's map stays")
+		nsD.isClassicEra = false
+		where = 90
+		look()
+		expect(cover:IsShown() and tiles[1]._tex == 449580 and tiles[8]._tex == 449590 and tiles[9]._tex == 449627, "A file out of the order is found (Gnomeregan)")
+		where = 43
+		look()
+		expect(tiles[1]._tex == 448454 and not cover._next:IsShown() and cover._floorText:GetText() == "", "A dungeon of one floor has no arrows")
+		where = 9999
+		look()
+		expect(not cover:IsShown() and not toggle:IsShown(), "A dungeon without a drawing leaves the map as it is")
+		GetInstanceInfo, GetMinimapZoneText, GetSubZoneText = realInfo, oldMini, oldSub
+
+		-- The world and back
+		reopen(947)
+		expect(cover:IsShown(), "Back in Maraudon its drawing is there")
+		rock._OnMouseUp(rock, "LeftButton")
+		expect(cover:IsShown(), "A left-click does nothing")
+		rock._OnMouseUp(rock, "RightButton")
+		look()
+		expect(not cover:IsShown() and word(toggle) == nsD.T("Zindan Haritası") and toggle:IsShown(), "A right-click shows the world, as on the game's maps")
+		toggle._OnClick(toggle)
+		expect(cover:IsShown(), "The button leads back to the dungeon")
+		WorldMapFrame:SetMapID(1443)
+		look()
+		expect(not cover:IsShown(), "A zone opened from the panel is not covered")
+		toggle._OnClick(toggle)
+		look()
+		expect(cover:IsShown(), "... and the button works there too")
+		WorldMapFrame:SetMapID(947)
+		look()
+		expect(not cover:IsShown(), "... until the map moves on")
+		reopen(1443)
+		expect(not cover:IsShown() and toggle:IsShown(), "A map opened on a zone shows the zone")
+
+		-- Under the drawing the world keeps quiet
+		reopen(947)
+		local oldCursor, oldAt = WorldMapFrame.GetNormalizedCursorPosition, C_Map.GetMapInfoAtPosition
+		local asked = 0
+		WorldMapFrame.GetNormalizedCursorPosition = function() asked = asked + 1; return 0.3, 0.5 end
+		look()
+		expect(asked == 0, "The plaque does not name the continent under the drawing")
+		rock._OnMouseUp(rock, "RightButton")
+		look()
+		expect(asked > 0, "... and does again on the world's map")
+		WorldMapFrame.GetNormalizedCursorPosition, C_Map.GetMapInfoAtPosition = oldCursor, oldAt
+
+		-- A window whose size is secret in a fight
+		reopen(947)
+		local realSecret, secret = issecretvalue, {}
+		issecretvalue = function(v) return v == secret or (realSecret and realSecret(v)) or false end
+		cover.GetSize = function() return secret, secret end
+		look()
+		expect(cover:IsShown() and math.abs(cover._page._scale - 640 / 668) < 0.001, "In a fight the drawing keeps the size it had")
+		cover.GetSize = nil
+		issecretvalue = realSecret
+
+		-- The setting, and addons with a map of their own
+		nsD.db.showDungeonMap = false
+		look()
+		expect(not cover:IsShown() and not toggle:IsShown(), "The setting turns the dungeon's map off")
+		nsD.db.showDungeonMap = true
+		local oldAddOns, addon = C_AddOns, "ForeverDungeonJournal"
+		C_AddOns = { IsAddOnLoaded = function(name) return name == addon end }
+		ForeverDungeonJournalDB = {}
+		look()
+		expect(not cover:IsShown() and not toggle:IsShown(), "The Forever Dungeon Journal's own map goes first")
+		ForeverDungeonJournalDB.worldMapOverlay = false
+		look()
+		expect(toggle:IsShown(), "... unless the player turned that one off")
+		addon, LeaMapsDB = "Leatrix_Maps", { ShowDungeonMaps = "On" }
+		look()
+		expect(not toggle:IsShown(), "So does the one of Leatrix Maps")
+		C_AddOns, ForeverDungeonJournalDB, LeaMapsDB = oldAddOns, nil, nil
+		inDungeon = false
+		look()
+		expect(not cover:IsShown() and not toggle:IsShown(), "Outside a dungeon there is neither a drawing nor a button")
+		inDungeon = true
+		reopen(947)
+		expect(cover:IsShown(), "In again, it is there again")
+
+		-- The room the player is in: the game says its name, and nothing else about the place
+		local function mark()
+			for _, layer in ipairs(cover._page._children) do
+				if layer._ring and layer:IsShown() then return layer._ring end
+			end
+		end
+		local words, seat = cover._roomText, nsD.DUNGEON_ROOMS[349]["vyletongue seat"][449676]
+		room = "Maraudon"
+		GetMinimapZoneText, GetSubZoneText = function() return room end, function() return "" end
+		reopen(947)
+		expect(mark() == nil and words:GetText() == "", "Before the first room with a name nothing is marked")
+		room = " Vyletongue Seat"
+		look()
+		local ring = mark()
+		expect(ring and math.abs(ring._at[4] - seat[1] * 1002) < 0.01 and math.abs(ring._at[5] + seat[2] * 668) < 0.01
+			and math.abs(ring._w - seat[3] * 1002 * 1.25) < 0.01 and ring._alpha == 1, "A ring goes around the room the player is in")
+		expect(words:GetText() == nsD.T("Yeriniz: Vyletongue Seat"), "... and the strip says its name")
+		local beats = 0
+		ring._parent._beat = { Play = function() beats = beats + 1 end, Stop = function() beats = -1 end }
+		look()
+		expect(beats == 0, "... drawn once while the player stays there")
+		room = "Maraudon"
+		look()
+		expect(mark() == ring and ring._alpha == 0.4 and beats == -1 and words:GetText() == nsD.T("Son oda: Vyletongue Seat"),
+			"In a passage without a name the last room stays, faint")
+		room = "Vyletongue Seat"
+		look()
+		expect(ring._alpha == 1 and beats == 0, "... and beats again when the player is back in it")
+		rock._OnMouseWheel(rock, -1)
+		expect(mark() == nil and words:GetText() == nsD.T("Yeriniz: Vyletongue Seat"), "Another floor does not show a room that is not on it")
+
+		-- Rooms are noted while the map is closed
+		room = "Zaetar's Grave"
+		fire("ZONE_CHANGED_INDOORS")
+		room = "Maraudon"
+		fire("ZONE_CHANGED_INDOORS")
+		reopen(947)
+		expect(tiles[1]._tex == 449688 and mark() and words:GetText() == nsD.T("Son oda: Zaetar's Grave"),
+			"Opened in a passage, the map shows the floor and the room the player came from")
+
+		-- While the game keeps the name secret nothing changes
+		local hidden = {}
+		issecretvalue = function(v) return v == hidden or (realSecret and realSecret(v)) or false end
+		room = hidden
+		look()
+		expect(mark() and words:GetText() == nsD.T("Son oda: Zaetar's Grave"), "A name the game keeps secret changes nothing")
+		issecretvalue = realSecret
+
+		room = "Zaetar's Grave"
+		nsD.db.showDungeonRoom = false
+		look()
+		expect(mark() == nil and words:GetText() == "" and tiles[1]._tex == 449688, "The setting turns the ring off, not the floor")
+		nsD.db.showDungeonRoom = true
+		look()
+		expect(mark() ~= nil, "... and on again")
+
+		-- A small room keeps a ring that can be seen
+		GetInstanceInfo = function() return "x", "party", 1, "Normal", 5, false, false, 329 end
+		room = "Alonsus Chapel"
+		reopen(947)
+		expect(tiles[1]._tex == 448334 and mark()._w == 56 and mark()._h == 56, "The ring around a small room is large enough to be seen")
+		GetInstanceInfo = realInfo
+
+		-- Out and in again: the room of the last visit is forgotten
+		room = "Zaetar's Grave"
+		look()
+		inDungeon, room = false, "Desolace"
+		fire("ZONE_CHANGED_NEW_AREA")
+		inDungeon, room = true, "Maraudon"
+		reopen(947)
+		expect(mark() == nil and tiles[1]._tex == 449676, "The next visit starts without a room")
+		GetMinimapZoneText, GetSubZoneText = oldMini, oldSub
+	end)()
+
+	-- Bosses on the drawing another addon laid: FlareUI's cover with the drawing's 12 files goes before ours
+	;(function()
+		local ours
+		for _, fr in ipairs(scrollContainer._children) do
+			if fr._tiles and fr:IsShown() then ours = fr end
+		end
+
+		local page, cover = frameStub("FlarePage"), frameStub("FlareCover")
+		local tiles = {}
+		for i = 1, 12 do
+			tiles[i] = page:CreateTexture()
+			tiles[i]:SetSize(256, 256)
+			tiles[i].GetTextureFileID = function(self) return self._tex end
+			tiles[i]:Show()
+		end
+		page.GetRegions = function() return unpack(tiles) end
+		cover.GetChildren = function() return page end
+		page:Show()
+		scrollContainer.GetChildren = function() return canvasFrame, cover end
+		canvasFrame.GetRegions = function() error("The world's own canvas is not searched") end
+
+		local function floor(first) for i = 1, 12 do tiles[i]:SetTexture(first + i - 1) end end
+		local function pins()
+			local list, layer = {}, nil
+			for _, child in ipairs(page._children) do
+				if child._pins then layer = child end
+			end
+			if layer and layer:IsShown() then
+				for _, p in ipairs(layer._children) do
+					if p:IsShown() then
+						for _, b in ipairs(p._bosses) do list[b.name] = p end
+						list[#list + 1] = p
+					end
+				end
+			end
+			return list
+		end
+
+		floor(449676)
+		look()
+		expect(#page._children == 0 and ours:IsShown(), "While FlareUI's cover is hidden ours is there")
+		cover:Show()
+		look()
+		expect(not ours:IsShown(), "Once FlareUI shows its own, ours goes")
+		local p = pins()
+		expect(#p == 4 and p["Noxxion"] and p["Razorlash"] and p["Lord Vyletongue"] and p["Tinkerer Gizlock"],
+			"The first floor of Maraudon shows its four bosses, without the Dungeon Book too")
+		local at = p["Noxxion"]._at
+		expect(math.abs(at[4] - 0.362 * 1002) < 0.01 and math.abs(at[5] + 0.098 * 668) < 0.01, "... each in its place on the drawing")
+		expect(p["Noxxion"]._mouseClick == false and p["Noxxion"]._cross:IsShown() == false
+			and p["Noxxion"]._face._tex == "Interface\\TargetingFrame\\UI-TargetingFrame-Skull",
+			"... as the game's skull, without an X, and a click goes to the map under it")
+
+		-- The Book's run: faces, levels and who is dead
+		local run = { instanceID = 349, bosses = {
+			{ name = "Noxxion", encounterId = 422, npcId = 13282, displayId = 11172, level = 48, killed = true, killedAt = 300 },
+			{ name = "Razorlash", encounterId = 423, npcId = 12258, displayId = 12389, level = 48, killed = false },
+			{ name = "LORD VYLETONGUE", npcId = 12236, displayId = 12334, level = 47, killed = true, killedAt = 500 },
+			{ name = "Princess Theradras", encounterId = 429, npcId = 12201, displayId = 12292, level = 51, killed = false },
+		} }
+		DungeonBookForeverAPI = { getActiveRun = function() return run end }
+		local faces, oldPortrait = {}, SetPortraitTextureFromCreatureDisplayID
+		SetPortraitTextureFromCreatureDisplayID = function(tex, id) faces[tex] = id end
+		look()
+		p = pins()
+		expect(p["Noxxion"]._cross:IsShown() and p["Noxxion"]._face._desat == true, "A boss the Dungeon Book saw die gets an X and goes grey")
+		expect(p["Lord Vyletongue"]._cross:IsShown(), "... found by its name when the encounter's number is another one")
+		expect(not p["Razorlash"]._cross:IsShown() and p["Razorlash"]._face._desat == false and not p["Tinkerer Gizlock"]._cross:IsShown(),
+			"... and those who live, or the Book does not know, get none")
+		expect(faces[p["Razorlash"]._face] == 12389, "With the Book a boss has its own face")
+
+		local tip = {}
+		GameTooltip.AddDoubleLine = function(_, a, b) tip[#tip + 1] = a .. "|" .. b end
+		p["Noxxion"]._OnEnter(p["Noxxion"])
+		p["Razorlash"]._OnEnter(p["Razorlash"])
+		p["Tinkerer Gizlock"]._OnEnter(p["Tinkerer Gizlock"])
+		expect(tip[1]:find("^Noxxion|Öld") and tip[2] == "Razorlash|Seviye 48" and tip[3] == "Tinkerer Gizlock| ",
+			"Pointed at, a boss says its name and level, or that it is dead")
+
+		run.bosses[2].killed = true
+		look()
+		expect(pins()["Razorlash"]._cross:IsShown(), "A boss that dies while the map is open gets its X at once")
+
+		-- A click on a boss: what it drops, in the Dungeon Book
+		local book, asked, opened, closed, has = DungeonBookForeverAPI, nil, {}, 0, true
+		local function click(name) p = pins(); p[name]._OnClick(p[name], "LeftButton") end
+		p = pins()
+		expect(p["Noxxion"]._mouseClick and p["Noxxion"]._light:IsShown() and p["Noxxion"]._passThrough[1] == "RightButton" and #p["Noxxion"]._passThrough == 4,
+			"With the Book a left-click on a boss is ours; the other buttons go to the map under it")
+		local lines = {}
+		GameTooltip.AddLine = function(_, a) lines[#lines + 1] = a end
+		p["Noxxion"]._OnEnter(p["Noxxion"])
+		expect(#lines == 1 and lines[1] == nsD.T("Tıkla: düşen eşyalar"), "... and its tooltip says what a click does")
+		GameTooltip.AddLine = nil
+		book.open = function(key) opened[#opened + 1] = key or "here" end
+		click("Noxxion")
+		expect(#opened == 1 and opened[1] == "here", "A Book without the loot window opens on the dungeon the player is in")
+		book.showBossLoot = function(inst, bosses, anchor) asked = { inst = inst, bosses = bosses, anchor = anchor }; return has end
+		book.hideBossLoot = function() closed = closed + 1 end
+		click("Noxxion")
+		local b = asked.bosses[1]
+		expect(#opened == 1 and asked.inst == 349 and #asked.bosses == 1 and b.name == "Noxxion" and b.encounterId == 422 and b.npcId == 13282 and asked.anchor == p["Noxxion"],
+			"A Book with it shows the boss's loot beside the mark")
+		click("Tinkerer Gizlock")
+		b = asked.bosses[1]
+		expect(b.name == "Tinkerer Gizlock" and type(b.encounterId) == "number", "... also of a boss that is not in the Book's run")
+		has = false
+		click("Tinkerer Gizlock")
+		expect(#opened == 2, "Without loot of that boss the dungeon's page opens")
+		has = true
+		book.showBossLoot = function() error("broken") end
+		click("Noxxion")
+		expect(#opened == 3, "... and when the Book fails")
+		expect(closed == 0, "While the floor stays, so does the loot")
+
+		-- In a fight, before the game let us say which clicks are ours
+		local oldCombat = InCombatLockdown
+		local function repaint() for _, l in ipairs(page._children) do if l._pins then l._state = nil end end look() end
+		for _, l in ipairs(page._children) do for _, pin in ipairs(l._pins or {}) do pin._passes = nil end end
+		InCombatLockdown = function() return true end
+		repaint()
+		expect(pins()["Noxxion"]._mouseClick == false, "In a fight a mark on another addon's drawing leaves its clicks to the map")
+		InCombatLockdown = oldCombat
+		fire("PLAYER_REGEN_ENABLED")
+		look()
+		expect(pins()["Noxxion"]._mouseClick == true, "... and takes them when the fight is over")
+
+		-- Another floor: another file in the same textures
+		floor(449688)
+		look()
+		p = pins()
+		expect(#p == 4 and p["Princess Theradras"] and p["Rotgrip"] and not p["Noxxion"] and not p["Princess Theradras"]._cross:IsShown(),
+			"The second floor shows its own bosses")
+		expect(closed == 1, "... and the loot of the first one's boss goes")
+
+		-- The room the player is in, on that drawing
+		local oldMini = GetMinimapZoneText
+		GetMinimapZoneText = function() return "Zaetar's Grave" end
+		look()
+		local ring
+		for _, layer in ipairs(page._children) do
+			if layer._ring and layer:IsShown() then ring = layer._ring end
+		end
+		local grave = nsD.DUNGEON_ROOMS[349]["zaetar's grave"][449688]
+		expect(ring and math.abs(ring._at[4] - grave[1] * 1002) < 0.01 and #pins() == 4, "The room is marked on FlareUI's drawing too, with its bosses")
+		GetMinimapZoneText = oldMini
+
+		-- A run of another dungeon says nothing about this one
+		run.instanceID = 48
+		floor(449676)
+		look()
+		p = pins()
+		expect(#p == 4 and not p["Noxxion"]._cross:IsShown() and p["Noxxion"]._face._desat == false, "A run of another dungeon puts no X here")
+
+		-- Two bosses in one place, on a drawing that is half as large
+		for i = 1, 12 do tiles[i]:SetSize(128, 128) end
+		run.instanceID = 209
+		run.bosses = { { name = "Nekrum Gutchewer", encounterId = 598, killed = true }, { name = "Shadowpriest Sezz'ziz", encounterId = 599, killed = false } }
+		floor(449820)
+		look()
+		p = pins()
+		local pair = p["Nekrum Gutchewer"]
+		expect(#p == 7 and pair == p["Shadowpriest Sezz'ziz"] and not pair._cross:IsShown(), "Two bosses in one place share a mark, without an X while one lives")
+		expect(math.abs(pair._at[4] - 0.296 * 501) < 0.01, "... and the marks follow the size of the drawing")
+		run.bosses[2].killed = true
+		look()
+		expect(pins()["Nekrum Gutchewer"]._cross:IsShown(), "... with the X when both are dead")
+		book.showBossLoot = function(_, bosses) asked = bosses; return true end
+		click("Nekrum Gutchewer")
+		expect(#asked == 2 and asked[1].name == "Nekrum Gutchewer" and asked[2].encounterId == 599, "... and a click asks for the loot of both")
+
+		-- A drawing without known bosses, the setting, a Book that fails, outside
+		floor(777001)
+		look()
+		expect(#pins() == 0, "A drawing we do not know has no bosses")
+		floor(449820)
+		look()
+		expect(#pins() == 7, "... and they come back with one we know")
+
+		-- Razorfen Kraul: WoW Forever moved Roogug, and each client shows its own place of him only
+		local oldForever, oldEra = nsD.isForever, nsD.isClassicEra
+		local function kraul(forever)
+			nsD.isForever, nsD.isClassicEra = forever, not forever
+			floor(777001)
+			look()
+			floor(448106)
+			look()
+			local list = pins()
+			return #list, list["Roogug"] and list["Roogug"]._at[4] / 501 or 0, list["Overlord Ramtusk"] and list["Overlord Ramtusk"]._at[4] / 501 or 0
+		end
+		local many, x, ramtusk = kraul(true)
+		expect(many == 6 and x > 0.3 and x < ramtusk - 0.1, "On WoW Forever Roogug has one mark, behind Overlord Ramtusk's bridge")
+		many, x, ramtusk = kraul(false)
+		expect(many == 6 and x > ramtusk + 0.05, "... and one in the yard near the entrance on Classic Era")
+		nsD.isForever, nsD.isClassicEra = oldForever, oldEra
+
+		-- The Stockade: who is in one of several cells has a fainter mark in each of them
+		run.instanceID = 34
+		run.bosses = { { name = "Targorr the Dread", encounterId = 2756, killed = false }, { name = "Bazil Thredd", encounterId = 2760, killed = true } }
+		floor(455959)
+		look()
+		local function said(pin)
+			local lines = {}
+			GameTooltip.AddLine = function(_, line) lines[#lines + 1] = tostring(line) end
+			pin._OnEnter(pin)
+			GameTooltip.AddLine = nil
+			return table.concat(lines, "|")
+		end
+		local cells, wrong = {}, 0
+		for _, pin in ipairs(pins()) do
+			local name = pin._bosses[1].name
+			cells[name] = (cells[name] or 0) + 1
+			local sure = name == "Hamhock" or name == "Kam Deepfury"
+			if (pin._alpha == 1) ~= sure then wrong = wrong + 1 end
+			local maybe = said(pin):find("Burada olabilir", 1, true) ~= nil
+			if maybe ~= (not sure and name ~= "Bazil Thredd") then wrong = wrong + 1 end
+			if pin._cross:IsShown() ~= (name == "Bazil Thredd") then wrong = wrong + 1 end
+		end
+		expect(cells["Targorr the Dread"] == 4 and cells["Dextren Ward"] == 3 and cells["Bazil Thredd"] == 3 and cells["Hamhock"] == 1 and cells["Kam Deepfury"] == 1,
+			"A boss in one of several places is marked in each of them")
+		expect(wrong == 0, "... fainter and with 'May be here', until he is dead; the others are marked as before")
+		floor(449820)
+		look()
+		wrong = 0
+		for _, pin in ipairs(pins()) do
+			if pin._alpha ~= 1 or said(pin):find("Burada olabilir", 1, true) then wrong = wrong + 1 end
+		end
+		expect(wrong == 0 and #pins() == 7, "... and none of it stays on the marks of the next drawing")
+		run.instanceID = 209
+		run.bosses = { { name = "Nekrum Gutchewer", encounterId = 598, killed = true }, { name = "Shadowpriest Sezz'ziz", encounterId = 599, killed = true } }
+		nsD.db.showBossPins = false
+		look()
+		nsD.db.showBossPins = true
+		look()
+		nsD.db.showBossPins = false
+		look()
+		expect(#pins() == 0, "The setting turns the bosses off")
+		nsD.db.showBossPins = true
+		DungeonBookForeverAPI = { getActiveRun = function() error("broken") end }
+		look()
+		expect(#pins() == 7 and not pins()["Nekrum Gutchewer"]._cross:IsShown(), "An error in the Dungeon Book leaves the places, without an X")
+		cover:Hide()
+		look()
+		expect(#pins() == 0 and not ours:IsShown(), "Back on the world's map the bosses are gone, and ours does not come in FlareUI's place")
+		cover:Show()
+		look()
+		inDungeon = false
+		look()
+		expect(#pins() == 0, "Outside a dungeon there are none")
+		inDungeon = true
+
+		DungeonBookForeverAPI = nil
+		SetPortraitTextureFromCreatureDisplayID = oldPortrait
+		GameTooltip.AddDoubleLine = nil
+		scrollContainer.GetChildren, canvasFrame.GetRegions = nil, nil
+		cover:Hide()
+	end)()
+
+	-- Every place of the table is on the drawing and names its bosses
+	do
+		local bad, bosses = 0, 0
+		for file, places in pairs(nsD.BOSS_PINS) do
+			if type(file) ~= "number" or type(places.inst) ~= "number" or #places == 0 then bad = bad + 1 end
+			for _, pl in ipairs(places) do
+				if pl[1] <= 0 or pl[1] >= 1 or pl[2] <= 0 or pl[2] >= 1 or not pl[3] then bad = bad + 1 end
+				for j = 3, #pl do
+					bosses = bosses + 1
+					if type(pl[j][1]) ~= "number" or type(pl[j][2]) ~= "string" then bad = bad + 1 end
+				end
+			end
+		end
+		expect(bad == 0 and bosses > 200, "The table of the bosses' places is whole (" .. bosses .. " bosses)")
+		-- Ragefire Chasm: two skulls of the drawing are bosses of the later dungeon, ours stand elsewhere
+		local chasm, onLater = {}, 0
+		for _, pl in ipairs(nsD.BOSS_PINS[449736]) do
+			for j = 3, #pl do chasm[pl[j][1]] = pl end
+			for _, skull in ipairs({ { 694, 432 }, { 540, 196 } }) do
+				if math.abs(pl[1] * 1002 - skull[1]) < 25 and math.abs(pl[2] * 668 - skull[2]) < 25 then onLater = onLater + 1 end
+			end
+		end
+		expect(chasm[2732] and chasm[2733] and chasm[2734] and chasm[2735] and onLater == 0,
+			"Ragefire Chasm shows all four bosses, none of them on a skull of the later dungeon")
+		expect(chasm[2735][1] > chasm[2734][1] and chasm[2735][2] > chasm[2734][2] and chasm[2732][2] < chasm[2733][2],
+			"... Bazzalan on the walkway behind Jergosh, Oggleflint in the cave before the lava")
+		-- Rooms without a skull in the drawing, read from guides that agree
+		local function at(file, id)
+			for _, pl in ipairs(nsD.BOSS_PINS[file]) do
+				for j = 3, #pl do if pl[j][1] == id then return pl[1] * 1002, pl[2] * 668 end end
+			end
+			return 0, 0
+		end
+		local function inside(file, id, left, top, right, bottom)
+			local x, y = at(file, id)
+			return x > left and x < right and y > top and y < bottom
+		end
+		expect(inside(448238, 2749, 430, 120, 540, 215), "Shadowfang Keep: Razorclaw stands in the kitchen before the dining hall")
+		expect(inside(455959, 2757, 670, 175, 715, 235), "The Stockade: Kam Deepfury is in the second northern cell of the right corridor")
+		expect(inside(448094, 2781, 435, 120, 500, 180), "Razorfen Downs: Plaguemaw is marked in the room of Belnistrasz's ritual")
+		-- "Maybe" is for a boss with several places, and he has no other
+		local maybes, sures, lone = {}, {}, 0
+		for _, places in pairs(nsD.BOSS_PINS) do
+			for _, pl in ipairs(places) do
+				for j = 3, #pl do
+					local key = places.inst .. pl[j][2]
+					if pl.maybe then maybes[key] = (maybes[key] or 0) + 1 else sures[key] = true end
+				end
+			end
+		end
+		for key, n in pairs(maybes) do if n < 2 or sures[key] then lone = lone + 1 end end
+		expect(next(maybes) and lone == 0, "Who can be in one of several places has at least two marks, all of them faint")
+		local drawings, floorOf = 0, {}
+		for inst, floors in pairs(nsD.DUNGEON_MAPS) do
+			for _, floor in ipairs(floors) do
+				drawings = drawings + 1
+				if floorOf[floor[1]] or type(floor[2]) ~= "string" then bad = bad + 1 end
+				floorOf[floor[1]] = inst
+			end
+		end
+		local rooms, marked = 0, {}
+		for inst, here in pairs(nsD.DUNGEON_ROOMS) do
+			for name, places in pairs(here) do
+				rooms = rooms + 1
+				if name ~= name:lower() or not next(places) then bad = bad + 1 end
+				for file, pl in pairs(places) do
+					marked[file .. name] = true
+					if floorOf[file] ~= inst or #pl ~= 4 then bad = bad + 1 end
+					if pl[1] <= 0 or pl[1] >= 1 or pl[2] <= 0 or pl[2] >= 1 or pl[3] <= 0 or pl[3] > 1 or pl[4] <= 0 or pl[4] > 1 then bad = bad + 1 end
+				end
+			end
+		end
+		expect(bad == 0 and rooms > 150, "Every room lies on a floor of its dungeon (" .. rooms .. " rooms)")
+		local unmarked = {}
+		for _, floors in pairs(nsD.DUNGEON_MAPS) do
+			for _, floor in ipairs(floors) do
+				for _, name in ipairs(floor.rooms or {}) do
+					if not marked[floor[1] .. name:lower()] then unmarked[#unmarked + 1] = name end
+				end
+			end
+		end
+		table.sort(unmarked)
+		expect(table.concat(unmarked, ", ") == "Dig One, The Forgotten Pool, The Grand Vestibule", "... and every room that opens a floor is marked on it, but for three the drawings do not show there")
+		for file, places in pairs(nsD.BOSS_PINS) do
+			if floorOf[file] ~= places.inst then bad = bad + 1 end
+		end
+		expect(bad == 0 and drawings == 68, "... and every one of them stands on a floor of its dungeon (" .. drawings .. " drawings)")
+	end
+
+	QL.menu = nil
 	-- Leaving the dungeon restores normal Azeroth view on map 947
 	inDungeon = false
 	nsD.Core.clearQuestCache(true)
@@ -3885,7 +4147,7 @@ end)();
 	runTimers()
 end)();
 
--- Scenario 26: Continent zone list surfaces zones with active quests at the top (icons, counts, ready badge, filter, search, tooltip)
+-- Scenario 26: A continent's map lists the whole log, folded, and its zones under a bar of their own (marks, counts, search, tooltips)
 (function()
 	local origMapInfo = C_Map.GetMapInfo
 	local origGetInfo = C_QuestLog.GetInfo
@@ -3898,6 +4160,7 @@ end)();
 	local origAreaByUi = mockQuestieMods.ZoneDB.GetAreaIdByUiMapId
 	local nsE = newSession({ lang = "tr" })
 	nsE.UI.openMenu("quests")
+	QL.menu = NavigatorForeverMenuFrame
 	local origSummaryFn = nsE.Core.getZoneQuestSummary
 
 	local mockLog = {
@@ -3989,186 +4252,99 @@ end)();
 	WorldMapFrame:Show()
 	runTimers(10)
 
-	local zoneRows, dungCatRows = {}, {}
-	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-		if ch:IsShown() and ch._item then
-			if ch._item.kind == "zone" then
-				zoneRows[#zoneRows + 1] = ch
-			elseif ch._item.kind == "categoryHeader" and ch._item.isDungeonCat then
-				dungCatRows[#dungCatRows + 1] = ch
-			end
-		end
-	end
-	expect(fullSummaryCalls == 0,
-		"Continent active-quest display still makes zero heavy getZoneQuestSummary calls (full=" .. tostring(fullSummaryCalls) .. ")")
-	local zDbg = {}
-	for _, r in ipairs(zoneRows) do
-		zDbg[#zDbg + 1] = tostring(r._item.zoneID) .. "(a=" .. tostring(r._item.activeCount) .. ",c=" .. tostring(r._item.completeCount) .. ",r=" .. tostring(r._item.right) .. ")"
-	end
-	expect(#zoneRows >= 4 and zoneRows[1]._item.zoneID == 1444 and zoneRows[2]._item.zoneID == 1454 and zoneRows[3]._item.zoneID == 1411,
-		"Outdoor active-quest zones (Feralas, Orgrimmar) float to the top ahead of 0% Durotar & Desolace [" .. table.concat(zDbg, "; ") .. "]")
+	expect(QL.list() == "[+] Feralas, [+] Maraudon, [+] Orgrimmar, [+] Mage, ---, [+] Kalimdor Bölgeleri",
+		"Kalimdor's map lists the headers of the log, folded, then a bar with its zones (" .. QL.list() .. ")")
 
-	local ferRow, desRow, orgRow, durRow = nil, nil, nil, nil
-	for _, r in ipairs(zoneRows) do
-		if r._item.zoneID == 1444 then ferRow = r
-		elseif r._item.zoneID == 1443 then desRow = r
-		elseif r._item.zoneID == 1454 then orgRow = r
-		elseif r._item.zoneID == 1411 then durRow = r end
+	-- Its zones by name, each with how many quests are done
+	QL.click("Kalimdor Bölgeleri")
+	expect(fullSummaryCalls == 0, "The zones make zero heavy getZoneQuestSummary calls (full=" .. tostring(fullSummaryCalls) .. ")")
+	local names = {}
+	for _, row in ipairs(QL.rows()) do
+		if row._item and row._item.kind == "zone" then names[#names + 1] = row._name._text end
 	end
-	local maraHdr = nil
-	for _, r in ipairs(dungCatRows) do
-		if r._item.plainName == "Maraudon" then maraHdr = r; break end
-	end
-	expect(ferRow ~= nil and ferRow._item.activeCount == 2 and ferRow._item.completeCount == 1
-		and ferRow._icon._tex == "Interface\\GossipFrame\\ActiveQuestIcon" and ferRow._icon._desat == false
-		and ferRow._sub:IsShown() and (ferRow._item.sub or ""):find("2 aktif", 1, true) ~= nil
-		and (ferRow._item.sub or ""):find("1 teslime", 1, true) ~= nil,
-		"Feralas shows golden '?' icon, 2 active quests and 1 ready-to-turn-in badge in subtitle")
-	expect(maraHdr ~= nil and maraHdr._item.count == 1 and maraHdr._item.expanded == false
-		and maraHdr._item.display == "Maraudon (1)" and maraHdr._icon._atlas == "Dungeon"
-		and desRow ~= nil and (desRow._item.activeCount or 0) == 0,
-		"Maraudon appears as its own collapsible dungeon header on Kalimdor (not buried inside Desolace)")
-	expect(orgRow ~= nil and orgRow._item.activeCount == 1
-		and (orgRow._item.sub or ""):find("Trouble in the Deeps", 1, true) ~= nil,
-		"Orgrimmar capital city appears on Kalimdor list when player has an active quest there")
-	expect(durRow ~= nil and (durRow._item.activeCount or 0) == 0
-		and durRow._icon._tex == "Interface\\GossipFrame\\AvailableQuestIcon" and not durRow._sub:IsShown(),
-		"Durotar (no active quests) keeps compact 1-line row with '!' icon")
+	local sorted = { unpack(names) }
+	table.sort(sorted)
+	expect(#names >= 4 and table.concat(names, ",") == table.concat(sorted, ","), "The zones stand by name (" .. table.concat(names, ",") .. ")")
+	local ferRow, desRow, orgRow, durRow = QL.zone(1444), QL.zone(1443), QL.zone(1454), QL.zone(1411)
+	expect(ferRow ~= nil and ferRow._right._text == "1/3" and ferRow._icon:IsShown()
+		and ferRow._icon._tex == "Interface\\GossipFrame\\ActiveQuestIcon" and ferRow._icon._desat == false,
+		"Feralas has 1 of 3 quests done and the golden '?' of a quest to turn in (" .. tostring(ferRow and ferRow._right._text) .. ")")
+	expect(orgRow ~= nil and orgRow._icon:IsShown() and orgRow._icon._desat == true,
+		"Orgrimmar capital city is listed with a grey '?' when the player has an unfinished quest there")
+	expect(desRow ~= nil and not desRow._icon:IsShown(), "Maraudon's quest does not count for Desolace")
+	expect(durRow ~= nil and not durRow._icon:IsShown() and durRow._right._text == "0/2" and not durRow._sub:IsShown(),
+		"Durotar (no quests of the log) has no mark")
 
-	-- Hovering Maraudon header lists entrance zone, active quest preview, and Left/Right-click hints
-	local mTip = {}
-	GameTooltip.AddLine = function(_, line) mTip[#mTip + 1] = tostring(line) end
-	maraHdr._OnEnter(maraHdr)
-	GameTooltip.AddLine = nil
-	local hasMaraHdr, hasMaraEnt, hasMaraQ, hasMaraRight = false, false, false, false
-	for _, ln in ipairs(mTip) do
-		if ln:find("Maraudon", 1, true) and ln:find("46-55", 1, true) then hasMaraHdr = true end
-		if ln:find("Desolace", 1, true) and ln:find("Giris", 1, true) then hasMaraEnt = true end
-		if ln:find("Vyletongue Corruption", 1, true) then hasMaraQ = true end
-		if ln:find("Desolace", 1, true) and ln:find("Sag tik", 1, true) then hasMaraRight = true end
+	-- Hovering Maraudon's header says its levels, its entrance and where a right-click leads
+	local mTip = QL.tip(QL.header("Maraudon"))
+	expect(mTip:find("Zindan, seviye 46-55", 1, true) ~= nil and mTip:find("Giris: Desolace", 1, true) ~= nil
+		and mTip:find("<Sag tik: Desolace haritasini aç>", 1, true) ~= nil,
+		"Hovering Maraudon's header shows its levels, its entrance and the right-click hint (" .. mTip .. ")")
+	do
+		local mage = QL.header("Mage")
+		GameTooltip:Hide()
+		mage._OnEnter(mage)
+		expect(not GameTooltip:IsShown() and mage._name._textColor[1] == 1, "A header that is no place only lights up")
+		mage._OnLeave(mage)
+		expect(mage._name._textColor[1] == 0.5, "... and goes back to grey")
 	end
-	expect(hasMaraHdr and hasMaraEnt and hasMaraQ and hasMaraRight,
-		"Hovering Maraudon dungeon header shows level range, Desolace entrance, quest preview, and right-click hint")
 
-	-- Left-clicking Maraudon header expands it inline to reveal Vyletongue Corruption; right-clicking the quest sets 3D arrow to Maraudon entrance
-	maraHdr._OnClick(maraHdr, "LeftButton")
-	runTimers(5)
-	local maraQRow = nil
-	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-		if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest and ch._item.quest.id == 7041 then
-			maraQRow = ch
-			break
-		end
-	end
-	expect(maraQRow ~= nil and maraQRow._item.display:find("[48] D Vyletongue Corruption", 1, true) ~= nil
-		and (maraQRow._item.sub or ""):find("Desolace", 1, true) ~= nil,
-		"Expanding Maraudon header on Kalimdor reveals '[48] D Vyletongue Corruption' with Desolace entrance tag")
+	-- Left-clicking Maraudon's header opens it; the menu of its quest sets the 3D arrow to the entrance
+	QL.click("Maraudon")
+	local maraQRow = QL.quest(7041)
+	expect(maraQRow ~= nil and maraQRow._name._text == "[48] Vyletongue Corruption" and maraQRow._right._text == "(Zindan)" and maraQRow._mark._alpha == 1,
+		"Maraudon's header opens on '[48] Vyletongue Corruption (Dungeon)'")
 	maraQRow._OnClick(maraQRow, "RightButton")
+	do
+		local cm = _G.NavigatorForeverQuestMenu
+		local navBtn = nil
+		for _, b in ipairs(cm and cm._rows or {}) do
+			if b:IsShown() and b._entryKey == "nav" then navBtn = b; break end
+		end
+		expect(cm ~= nil and cm:IsShown() and navBtn ~= nil,
+			"Right-clicking an incomplete dungeon quest on a continent's map opens Quest Action Menu")
+		navBtn._OnClick(navBtn, "LeftButton")
+	end
 	expect(nsE.activeTarget ~= nil and nsE.activeTarget.mapID == 1443
 		and nsE.activeTarget.label:find("Maraudon", 1, true) ~= nil,
-		"Right-clicking an incomplete dungeon quest from continent header routes 3D arrow to the Maraudon entrance in Desolace")
+		"Clicking Point 3D Arrow inside menu routes 3D arrow to the Maraudon entrance in Desolace")
 	nsE.Core.clearWaypoint(true)
+	runTimers(5)
+	expect(QL.list():find("[-] Maraudon, 7041, ", 1, true) == 1, "On Desolace's map Maraudon's quest is on top (" .. QL.list() .. ")")
 	WorldMapFrame:SetMapID(1414)
 	runTimers(5)
-	-- Collapse Maraudon back and test Right-click on the Maraudon header itself -> opens Desolace (1443)
-	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-		if ch:IsShown() and ch._item and ch._item.kind == "categoryHeader" and ch._item.plainName == "Maraudon" then
-			maraHdr = ch; break
-		end
-	end
-	maraHdr._OnClick(maraHdr, "LeftButton")
-	runTimers(5)
-	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-		if ch:IsShown() and ch._item and ch._item.kind == "categoryHeader" and ch._item.plainName == "Maraudon" then
-			maraHdr = ch; break
-		end
-	end
-	expect(maraHdr._item.expanded == false, "Clicking expanded Maraudon header collapses it cleanly")
-	maraHdr._OnClick(maraHdr, "RightButton")
-	expect(WorldMapFrame:GetMapID() == 1443, "Right-clicking Maraudon dungeon header opens its entrance zone map (Desolace)")
+	QL.click("Maraudon")
+	expect(QL.header("Maraudon")._item.expanded == false, "Clicking the open Maraudon header folds it")
+	QL.click("Maraudon", "RightButton")
+	expect(WorldMapFrame:GetMapID() == 1443, "Right-clicking Maraudon's header opens its entrance zone map (Desolace)")
 	WorldMapFrame:SetMapID(1414)
 	runTimers(5)
+	QL.click("Feralas", "RightButton")
+	expect(WorldMapFrame:GetMapID() == 1444, "Right-clicking a zone's header opens its map (Feralas)")
+	WorldMapFrame:SetMapID(1414)
+	runTimers(5)
+	QL.click("Mage", "RightButton")
+	expect(WorldMapFrame:GetMapID() == 1414 and QL.header("Mage")._item.expanded == false, "Right-clicking a header that is no place does nothing")
 
 	-- Hovering Feralas lists its active quests and completion state in tooltip
-	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-		if ch:IsShown() and ch._item and ch._item.kind == "zone" and ch._item.zoneID == 1444 then ferRow = ch; break end
-	end
-	local zTip = {}
-	GameTooltip.AddLine = function(_, line) zTip[#zTip + 1] = tostring(line) end
-	ferRow._OnEnter(ferRow)
-	GameTooltip.AddLine = nil
-	local hasOgres, hasVessel = false, false
-	for _, ln in ipairs(zTip) do
-		if ln:find("The Ogres of Feralas", 1, true) and ln:find("Tamamland", 1, true) then hasOgres = true end
-		if ln:find("Testing the Vessel", 1, true) then hasVessel = true end
-	end
-	expect(hasOgres and hasVessel,
-		"Hovering an active zone row on Kalimdor lists its active quests and Complete status in tooltip")
+	local zTip = QL.tip(QL.zone(1444))
+	expect(zTip:find("The Ogres of Feralas[^\n]*Tamamland") ~= nil and zTip:find("Testing the Vessel", 1, true) ~= nil,
+		"Hovering a zone on Kalimdor lists its active quests and Complete status in tooltip")
 
-	-- Clicking Active filter on Kalimdor keeps Maraudon header + Feralas + Orgrimmar (hides Durotar & Desolace)
-	local qSub = NavigatorForeverMenuFrame._subBars.quests
-	qSub._fltActive._OnClick(qSub._fltActive, "LeftButton")
-	runTimers(5)
-	local actZoneCount, actDungCount, sawDurotar = 0, 0, false
-	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-		if ch:IsShown() and ch._item then
-			if ch._item.kind == "zone" then
-				actZoneCount = actZoneCount + 1
-				if ch._item.zoneID == 1411 then sawDurotar = true end
-			elseif ch._item.kind == "categoryHeader" and ch._item.isDungeonCat then
-				actDungCount = actDungCount + 1
-			end
-		end
-	end
-	expect(actZoneCount == 2 and actDungCount == 1 and not sawDurotar,
-		"Clicking Active filter on Kalimdor shows Maraudon header + 2 outdoor active zones (hides Durotar & Desolace)")
-
-	-- Clicking Available filter hides active-only dungeon headers on continent map
-	qSub._fltAvail._OnClick(qSub._fltAvail, "LeftButton")
-	runTimers(5)
-	local availDungCount = 0
-	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-		if ch:IsShown() and ch._item and ch._item.kind == "categoryHeader" and ch._item.isDungeonCat then
-			availDungCount = availDungCount + 1
-		end
-	end
-	expect(availDungCount == 0, "Clicking Available filter on Kalimdor hides active-only dungeon headers")
-
-	-- Searching by dungeon quest title ("vyletongue") on Kalimdor auto-expands Maraudon and reveals its quest
-	qSub._fltAll._OnClick(qSub._fltAll, "LeftButton")
-	NavigatorForeverMenuFrame._searchBox:SetText("vyletongue")
-	if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
-		NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
-	end
-	runTimers(5)
-	local foundMaraSearch = false
-	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-		if ch:IsShown() and ch._item and ch._item.kind == "quest" and ch._item.quest and ch._item.quest.id == 7041 then
-			foundMaraSearch = true
-		end
-	end
-	expect(foundMaraSearch, "Searching dungeon quest 'vyletongue' on Kalimdor auto-expands Maraudon header and shows the quest")
-
-	-- Searching by active quest title ("vessel") while on Kalimdor finds Feralas
-	NavigatorForeverMenuFrame._searchBox:SetText("vessel")
-	if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
-		NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
-	end
-	runTimers(5)
-	local searchMatches = {}
-	for _, ch in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
-		if ch:IsShown() and ch._item and ch._item.kind == "zone" then
-			searchMatches[#searchMatches + 1] = ch._item.zoneID
-		end
-	end
-	expect(#searchMatches == 1 and searchMatches[1] == 1444,
-		"Searching active quest name 'vessel' on Kalimdor filters straight to Feralas")
+	-- A search goes through the names of quests, headers and zones
+	QL.search("vyletongue")
+	expect(QL.list() == "[-] Maraudon, 7041", "Searching dungeon quest 'vyletongue' on Kalimdor opens Maraudon's header on it (" .. QL.list() .. ")")
+	QL.search("feralas")
+	expect(QL.list() == "[-] Feralas, 2980, 3123, ---, [-] Kalimdor Bölgeleri, z1444",
+		"Searching 'feralas' finds all quests of its header, and the zone (" .. QL.list() .. ")")
+	QL.search("vessel")
+	expect(QL.list() == "[-] Feralas, 3123", "Searching a quest's name shows that quest alone under its header (" .. QL.list() .. ")")
+	QL.search("zzz")
+	expect(QL.list() == "" and QL.menu._emptyText:IsShown() and QL.menu._emptyText._text == "Aramaya uygun görev bulunamadi.", "A search without a hit says so")
 
 	-- Restore mocks cleanly
-	NavigatorForeverMenuFrame._searchBox:SetText("")
-	if NavigatorForeverMenuFrame._searchBox._OnTextChanged then
-		NavigatorForeverMenuFrame._searchBox._OnTextChanged(NavigatorForeverMenuFrame._searchBox)
-	end
+	QL.search("")
+	QL.menu = nil
 	C_Map.GetMapInfo = origMapInfo
 	C_QuestLog.GetInfo = origGetInfo
 	C_QuestLog.GetNumQuestLogEntries = origNumEntries
@@ -4266,6 +4442,7 @@ end)();
 	local nsX = newSession({ lang = "tr" })
 	nsX.UI.openMenu("quests")
 	local menuX = NavigatorForeverMenuFrame
+	QL.menu = menuX
 
 	local origMapInfo = C_Map.GetMapInfo
 	local origGetInfo = C_QuestLog.GetInfo
@@ -4385,28 +4562,20 @@ end)();
 	expect(sum ~= nil and sum.total == 2,
 		"Cross-zone active quests do not inflate The Hinterlands' own total quest count (total=" .. tostring(sum and sum.total) .. ")")
 
-	local rowsByQid, hasDetachedFocusCard, mageRegularCount = {}, false, 0
-	for _, ch in ipairs(menuX._listHolder._children) do
-		if ch:IsShown() and ch._item then
-			if ch._item.kind == "focusedQuest" then
-				hasDetachedFocusCard = true
-			elseif ch._item.kind == "quest" and ch._item.quest then
-				rowsByQid[ch._item.quest.id] = ch
-				if ch._item.quest.id == 1951 and not ch._item.quest.specialCat then
-					mageRegularCount = mageRegularCount + 1
-				end
-			end
+	expect(QL.list():find("[-] The Hinterlands, 2995, [-] Feralas, 3123, [-] Stranglethorn Vale, 580, ", 1, true) == 1,
+		"The Hinterlands lists its own quest (2995) and those of other headers with work here, Testing the Vessel (3123) and "
+		.. "Whiskey Slim's Lost Grog (580), each under its header (" .. QL.list() .. ")")
+	expect(QL.quest(580)._pinned == true and QL.quest(2995)._pinned == false, "The focused one (580) is lit in its place")
+	do
+		local seen = {}
+		for _, row in ipairs(QL.rows()) do
+			local q = row._item and row._item.quest
+			if q then seen[q.id] = (seen[q.id] or 0) + 1 end
 		end
+		local twice = 0
+		for _, n in pairs(seen) do if n > 1 then twice = twice + 1 end end
+		expect(twice == 0 and select(2, QL.list():gsub("%] Mage", "")) == 1, "No quest and no header is listed twice")
 	end
-	expect(rowsByQid[2995] ~= nil and rowsByQid[3123] ~= nil and rowsByQid[580] ~= nil,
-		"The Hinterlands Active tab shows native (2995) AND cross-zone active quests Testing the Vessel (3123) and Whiskey Slim's Lost Grog (580)")
-	expect((rowsByQid[3123]._item.sub or ""):find("Feralas", 1, true) ~= nil
-		and (rowsByQid[580]._item.sub or ""):find("Stranglethorn Vale", 1, true) ~= nil,
-		"Cross-zone active quest rows show their Quest Log origin zone (Feralas / Stranglethorn Vale) in subtitle")
-	expect(not hasDetachedFocusCard,
-		"Focused cross-zone quest (Whiskey Slim's Lost Grog) highlights in-place on The Hinterlands instead of duplicating as a detached focus card")
-	expect(mageRegularCount == 0,
-		"Special category quest (Mage 1951) from GetQuestsOnMap is not duplicated outside its collapsible Mage category")
 
 	-- Maps of neighbouring zones overlap (the Noxious Lair of Tanaris falls in the corner of Un'Goro Crater's map), so the
 	-- game also counts a quest on the map next door. Here Feralas's map overlaps the right end of The Hinterlands' map:
@@ -4463,6 +4632,7 @@ end)();
 	-- On Eastern Kingdoms continent map (1415), The Hinterlands (1425) includes cross-zone Testing the Vessel (3123)!
 	WorldMapFrame:SetMapID(1415)
 	runTimers(10)
+	QL.unfold("Eastern Kingdoms Bölgeleri")
 	local hintRow = nil
 	for _, ch in ipairs(menuX._listHolder._children) do
 		if ch:IsShown() and ch._item and ch._item.kind == "zone" and ch._item.zoneID == 1425 then
@@ -4508,6 +4678,7 @@ end)();
 	for _, qid in ipairs({ 2995, 2996, 3123, 580, 1951 }) do
 		mockQuestieMods.QuestieDB.QuestPointers[qid] = nil
 	end
+	QL.menu = nil
 	nsX.Core.clearQuestCache(true)
 	WorldMapFrame:SetMapID(1429)
 	runTimers()
@@ -5255,8 +5426,7 @@ end)();
 	end
 end)();
 
--- Continent & World Map per-dungeon / per-raid collapsible headers: multi-dungeon separation,
--- continent scoping (Kalimdor vs Eastern Kingdoms vs Azeroth), Forever header fallback, Raid icon & caching
+-- The log's headers on the maps of continents: dungeons, raids and a dungeon of Forever that only the log's header names
 (function()
 	local origMapInfo = C_Map.GetMapInfo
 	local origGetInfo = C_QuestLog.GetInfo
@@ -5269,7 +5439,7 @@ end)();
 
 	local nsDG = newSession({ lang = "tr" })
 	nsDG.UI.openMenu("quests")
-	local menuDG = NavigatorForeverMenuFrame
+	QL.menu = NavigatorForeverMenuFrame
 
 	local mockLog = {
 		{ isHeader = true, title = "Maraudon" },
@@ -5332,56 +5502,32 @@ end)();
 		return origQueryQ(qid, field)
 	end
 
-	local function collectDungeonHeaders()
-		local names, rows = {}, {}
-		for _, ch in ipairs(menuDG._listHolder._children) do
-			if ch:IsShown() and ch._item and ch._item.kind == "categoryHeader" and ch._item.isDungeonCat then
-				names[#names + 1] = ch._item.display
-				rows[ch._item.plainName] = ch
-			end
-		end
-		return names, rows
-	end
-
 	nsDG.Core.clearQuestCache(true)
 	WorldMapFrame:SetMapID(1414) -- Kalimdor
 	WorldMapFrame:Show()
 	nsDG.UI.refreshMenu()
 	runTimers(10)
 
-	local kalNames, kalRows = collectDungeonHeaders()
-	expect(#kalNames == 2 and kalNames[1] == "Maraudon (2)" and kalNames[2] == "Blackmaw Hold (1)",
-		"Kalimdor shows separate headers for Maraudon (2, ready-first) and Forever custom Blackmaw Hold (1), hiding EK dungeons (got=" .. table.concat(kalNames, ", ") .. ")")
-	expect(kalRows["Maraudon"]._icon._atlas == "Dungeon" and kalRows["Blackmaw Hold"]._icon._atlas == "Dungeon",
-		"Both Kalimdor dungeon headers render native Dungeon atlas icon")
+	local all = "[+] Maraudon, [+] Blackmaw Hold, [+] Azshara, [+] Blackrock Depths, [+] Molten Core"
+	expect(QL.list() == all .. ", ---, [+] Kalimdor Bölgeleri", "Kalimdor lists the whole log, in the log's own order (" .. QL.list() .. ")")
+	expect(QL.tip(QL.header("Blackmaw Hold")):find("Giris: Azshara", 1, true) ~= nil
+		and QL.tip(QL.header("Molten Core")):find("Baskin, seviye", 1, true) ~= nil,
+		"Blackmaw Hold's header knows its entrance, Molten Core's that it is a raid (" .. QL.tip(QL.header("Molten Core")) .. ")")
+	QL.click("Molten Core")
+	expect(QL.quest(7487)._right._text == "(Baskin)", "A raid's quest is marked as one")
+	QL.click("Molten Core")
 
 	-- Azshara outdoor zone row only counts Betrayed (1), NOT Blackmaw Hold's quest!
-	local azRow = nil
-	for _, ch in ipairs(menuDG._listHolder._children) do
-		if ch:IsShown() and ch._item and ch._item.kind == "zone" and ch._item.zoneID == 1447 then azRow = ch; break end
-	end
-	expect(azRow ~= nil and azRow._item.activeCount == 1 and (azRow._item.sub or ""):find("Betrayed", 1, true) ~= nil,
-		"Azshara outdoor zone row keeps only its outdoor quest (Betrayed) without duplicating Blackmaw Hold")
+	QL.click("Kalimdor Bölgeleri")
+	local azRow = QL.zone(1447)
+	expect(azRow ~= nil and azRow._item.activeCount == 1, "Azshara's row counts only its outdoor quest (Betrayed), not Blackmaw Hold's")
 
-	-- Cache reuse & QUEST_LOG_UPDATE invalidation check (zero-lag guarantee)
-	local cached1 = nsDG.Core.getActiveDungeonGroups(1414)
-	local cached2 = nsDG.Core.getActiveDungeonGroups(1414)
-	expect(cached1 == cached2, "Core.getActiveDungeonGroups(1414) reuses cached table reference across repeated reads")
-
-	-- Eastern Kingdoms (1415): shows Blackrock Depths (Dungeon icon) and Molten Core (Raid icon), hides Kalimdor dungeons
 	WorldMapFrame:SetMapID(1415)
 	runTimers(10)
-	local ekNames, ekRows = collectDungeonHeaders()
-	expect(#ekNames == 2 and ekRows["Blackrock Depths"] ~= nil and ekRows["Molten Core"] ~= nil
-		and ekRows["Blackrock Depths"]._icon._atlas == "Dungeon" and ekRows["Molten Core"]._icon._atlas == "Raid",
-		"Eastern Kingdoms shows separate headers for Blackrock Depths (Dungeon) and Molten Core (Raid), hiding Kalimdor dungeons (got=" .. table.concat(ekNames, ", ") .. ")")
-
-	-- Azeroth World Map (947): surfaces ALL 4 active dungeon/raid headers across both continents!
+	expect(QL.list():find(all .. ", ---, [-] Eastern Kingdoms Bölgeleri, z", 1, true) == 1, "Eastern Kingdoms lists the same log (" .. QL.list() .. ")")
 	WorldMapFrame:SetMapID(947)
 	runTimers(10)
-	local azAllNames = collectDungeonHeaders()
-	expect(#azAllNames == 4,
-		"Azeroth world map (947) displays all 4 active dungeon/raid headers from both continents (got=" .. table.concat(azAllNames, ", ") .. ")")
+	expect(QL.list() == all, "So does the world's map, which has no zones to list (" .. QL.list() .. ")")
 
 	-- Restore mocks cleanly
 	C_Map.GetMapInfo = origMapInfo
@@ -5394,6 +5540,7 @@ end)();
 	mockQuestieMods.ZoneDB.GetAreaIdByUiMapId = origAreaByUi
 	mockQuestieDungeons[2100] = nil
 	mockQuestieDungeons[1584] = nil
+	QL.menu = nil
 	nsDG.Core.clearQuestCache(true)
 	WorldMapFrame:SetMapID(1429)
 	runTimers()
@@ -5404,22 +5551,32 @@ end)();
 (function()
 	for _, toc in ipairs({ 16001, 11509 }) do
 		local name = toc == 11509 and "Classic Era" or "WoW Forever"
-		local old = { build = GetBuildInfo, combat = InCombatLockdown, set = WorldMapFrame.SetMapID, toggle = ToggleWorldMap }
+		local old = { build = GetBuildInfo, combat = InCombatLockdown, set = WorldMapFrame.SetMapID, toggle = ToggleWorldMap,
+			open = C_Map.OpenWorldMap }
 		GetBuildInfo = function() return toc == 11509 and "1.15.9" or "1.60.1", "1", "", toc end
 		WorldMapFrame:Hide()
 		local s = newSession({ lang = "tr" })
 		s.Core.resolveActiveQuestNavTarget = function() return { mapID = 1437, nx = 0.5, ny = 0.5, label = "Hedef" } end
 		WorldMapFrame:SetMapID(1429)
-		s.UI.openMenu("explore")
+		s.UI.openMenu("quests")
 		local menu = NavigatorForeverMenuFrame -- before the sessions above open theirs with the map
 		runTimers(10)
 		expect(WorldMapFrame:IsShown() and menu:IsShown(), name .. ": outside combat a click opens the map with the panel")
+		QL.menu = menu
+		local headerRow, questRow = QL.rows()[1], QL.quest(1003)
+		QL.menu = nil
+		menu._tabs.explore._OnClick(menu._tabs.explore)
+		runTimers(10)
 		local row
-		for _, ch in ipairs(menu._listHolder._children) do if ch._OnClick then row = ch break end end
+		for _, ch in ipairs(menu._listHolder._children) do if ch._sub and ch._OnClick then row = ch break end end
 
 		local switches, toggles = 0, 0
 		WorldMapFrame.SetMapID = function(self, id) switches = switches + 1; return old.set(self, id) end
 		ToggleWorldMap = function() toggles = toggles + 1; return old.toggle() end
+		C_Map.OpenWorldMap = function(id)
+			if not WorldMapFrame:IsShown() then toggles = toggles + 1 end
+			return old.open(id)
+		end
 		local function told()
 			local n = 0
 			for _, m in ipairs(chatLog) do if m:find("harita açilamaz", 1, true) then n = n + 1 end end
@@ -5428,17 +5585,21 @@ end)();
 		local quest = { id = 1003, name = "Gold Dust Exchange", status = "active", targetMapID = 1437 }
 		local ways = {
 			{ "a zone row", function() row._item = { kind = "zone", zoneID = 1437 }; row._OnClick(row, "LeftButton") end },
-			{ "a dungeon group", function()
-				row._item = { kind = "categoryHeader", isDungeonCat = true, entranceMapID = 1437, catKey = "x" }
-				row._OnClick(row, "RightButton")
+			{ "a header of the log", function()
+				headerRow._item = { kind = "header", key = "log:Westfall", title = s.Core.getMapName(1437), quests = { { id = 1003 } } }
+				headerRow._OnClick(headerRow, "RightButton")
 			end },
 			{ "a profession trainer", function()
 				row._item = { kind = "profession", mapID = 1437, prof = { 0.5, 0.5, "Usta" } }
 				row._OnClick(row, "LeftButton")
 			end },
-			{ "the focused quest", function() row._item = { kind = "focusedQuest", quest = quest }; row._OnClick(row, "LeftButton") end },
-			{ "the focused quest's target", function() row._item = { kind = "focusedQuest", quest = quest }; row._OnClick(row, "RightButton") end },
-			{ "a quest's target", function() row._item = { kind = "quest", quest = quest, mapID = 1429 }; row._OnClick(row, "RightButton") end },
+			{ "a quest's target", function()
+				questRow._item = { kind = "quest", quest = quest, mapID = 1429 }
+				questRow._OnClick(questRow, "RightButton")
+				for _, b in ipairs((_G.NavigatorForeverQuestMenu and _G.NavigatorForeverQuestMenu._rows) or {}) do
+					if b:IsShown() and b._entryKey == "nav" then b._OnClick(b, "LeftButton"); break end
+				end
+			end },
 			{ "a quest's arrow", function() s.Core.navigateToQuest(1003, nil, true) end },
 			{ "a tracked quest", function()
 				local meta = s.Core.getQuestFocusMeta
@@ -5480,7 +5641,7 @@ end)();
 		expect(toggles == 1 and WorldMapFrame:IsShown() and menu:IsShown(), name .. ": after combat the first click opens map and panel")
 
 		s.Core.clearWaypoint(true)
-		WorldMapFrame.SetMapID, ToggleWorldMap, GetBuildInfo = old.set, old.toggle, old.build
+		WorldMapFrame.SetMapID, ToggleWorldMap, GetBuildInfo, C_Map.OpenWorldMap = old.set, old.toggle, old.build, old.open
 		WorldMapFrame:SetMapID(1429)
 		runTimers()
 	end
@@ -5951,13 +6112,14 @@ end)();
 			name .. ": and so is that of Blackrock Depths")
 
 		-- Classic Era has no Blackmaw Hold: both are the zone's there
-		local counts, summary, groups = s.Core.getZoneQuestCounts(1447), s.Core.getZoneQuestSummary(1447), s.Core.getActiveDungeonGroups(1414)
+		local counts, summary = s.Core.getZoneQuestCounts(1447), s.Core.getZoneQuestSummary(1447)
+		local place = s.Core.getLogHeaderPlace("Blackmaw Hold", { { id = 89001 } })
 		local zones = era and 2 or 1
 		expect(counts and counts.logActive == 2 and counts.zoneLogActive == zones,
 			name .. ": a quest under a dungeon's header is not counted for the zone again")
 		expect(summary and summary.logActive == 2 and summary.zoneLogActive == zones, name .. ": nor in the zone's full list")
-		expect(#groups == 2 - zones and (era or groups[1].name == "Blackmaw Hold" and #groups[1].quests == 1 and groups[1].entranceMapID == 1447),
-			name .. ": it stands under the dungeon's header")
+		expect(era and place == nil or not era and place.dungeon == true and place.mapID == 1447,
+			name .. (era and ": the header is no place there" or ": the header leads to the dungeon's entrance"))
 	end
 	GetBuildInfo, IsQuestComplete, C_Map.GetMapInfo = old.build, old.done, old.map
 	Q.GetInfo, Q.GetNumQuestLogEntries, Q.IsOnQuest, Q.IsComplete = old.info, old.num, old.on, old.complete
@@ -7219,6 +7381,1200 @@ end)();
 		WorldMapFrame:Hide()
 	end
 	GetBuildInfo = old.build
+end)();
+
+-- The game's quest tracker reads what the map and the game's Quest Log keep. Whatever an addon's own call writes there is
+-- marked as the addon's, the tracker with it, and in combat the game stops the tracker ("Auras cannot be accessed when
+-- secret while tainted by 'NavigatorForever'", seen on reaching level 14). So on WoW Forever nothing here may call these
+-- functions itself: the game's code does it, through C_Map.OpenWorldMap.
+(function()
+	local direct = {}
+	local owners = {
+		{ _G, "ToggleWorldMap" }, { _G, "QuestMapFrame_OpenToQuestDetails" }, { _G, "QuestMapFrame_ShowQuestDetails" },
+		{ WorldMapFrame, "SetMapID" }, { WorldMapFrame, "HandleUserActionOpenQuestLog" },
+	}
+	local old = { build = GetBuildInfo, log = C_QuestLog.GetLogIndexForQuestID, text = GetQuestLogQuestText, open = C_Map.OpenWorldMap }
+	for _, o in ipairs(owners) do
+		local owner, name = o[1], o[2]
+		local fn = owner[name]
+		o.fn = fn
+		owner[name] = function(...)
+			if (gameRuns or 0) == 0 then direct[#direct + 1] = name end
+			if fn then return fn(...) end
+		end
+	end
+	local function clean(what)
+		runTimers()
+		expect(#direct == 0, what .. " (" .. table.concat(direct, ", ") .. ")")
+		direct = {}
+	end
+	local function game(fn) gameRuns = (gameRuns or 0) + 1; fn(); gameRuns = gameRuns - 1 end
+
+	GetBuildInfo = function() return "1.60.1", "1", "", 16001 end
+	C_QuestLog.GetLogIndexForQuestID = function(id) return (id == 1003 or id == 1008) and 5 or nil end
+	GetQuestLogQuestText = function(idx) if idx == 5 then return "The kobolds took it all.", "Bring the dust to Remy." end end
+	game(function() WorldMapFrame:Hide(); WorldMapFrame:SetMapID(1429) end)
+	local s = newSession({ lang = "tr" })
+	s.Core.resolveActiveQuestNavTarget = function() return { mapID = 1437, nx = 0.4, ny = 0.6, label = "Hedef" } end
+	direct = {}
+
+	s.UI.openMenu("quests")
+	local menu = NavigatorForeverMenuFrame
+	expect(WorldMapFrame:IsShown() and menu:IsShown(), "The panel's button opens the closed map with the panel")
+	clean("... and the game opens the map, not the addon")
+
+	local dh = menu._detailHolder
+	local row = QL.quest(1003)
+	row._OnClick(row, "LeftButton")
+	expect(menu:IsShown() and dh:IsShown() and dh._title:GetText() == "Gold Dust Exchange", "A click on a quest the player has opens it on our own page")
+	clean("... without the game's quest page")
+	expect(dh._descText:GetText():find("Bring the dust to Remy.", 1, true) and dh._storyText:IsShown()
+		and dh._storyText:GetText():find("The kobolds took it all.", 1, true), "The page shows the quest's text from the game's Quest Log")
+	do -- a client that does not heed the number gives the words of the quest selected in its log
+		local heeds, selected = GetQuestLogQuestText, C_QuestLog.GetSelectedQuest
+		local picked = 1008
+		C_QuestLog.GetSelectedQuest = function() return picked end
+		local goal, story = s.Core.getQuestLogText(1003)
+		expect(goal == "Bring the dust to Remy." and story == "The kobolds took it all.", "With another quest selected in the log, the words are still this quest's")
+		GetQuestLogQuestText = function() return "Another tale.", "Do something else." end
+		goal, story = s.Core.getQuestLogText(1003)
+		expect(goal == nil and story == nil, "... and none at all when the game gives those of the selected quest instead")
+		picked = 1003
+		goal = s.Core.getQuestLogText(1003)
+		expect(goal == "Do something else.", "The selected quest's own words are taken as they come")
+		GetQuestLogQuestText, C_QuestLog.GetSelectedQuest = heeds, selected
+	end
+	menu._subBars.detail._navBtn._OnClick(menu._subBars.detail._navBtn)
+	expect(s.activeTarget and s.activeTarget.mapID == 1437 and s.activeTarget.label == "Hedef" and activeMapID == 1437,
+		"Its button sets the arrow to what the quest asks for, not to who gave it, and shows that map")
+	clean("... and the game switches the map, not the addon")
+
+	s.Core.showMap(1429)
+	expect(activeMapID == 1429, "A switch to another map reaches the map")
+	s.UI.openQuestDetailsExternal(1003, 1429, "active")
+	expect(dh:IsShown(), "Another addon's request for a quest the player has opens our page")
+	NavigatorForeverAPI.showMap(1437)
+	clean("Switching the map and opening quests from outside the panel stay with the game too")
+
+	game(function() WorldMapFrame:Hide() end)
+	runTimers()
+	s.Core.openQuestInPanel(1003, 1429)
+	expect(WorldMapFrame:IsShown() and menu:IsShown(), "A quest clicked in the tracker opens the closed map")
+	clean("... through the game")
+	game(function() WorldMapFrame:Hide() end)
+	runTimers()
+	local hud = NavigatorForeverTrackerHUD
+	hud._OnClick(hud, "LeftButton")
+	expect(WorldMapFrame:IsShown() and activeMapID == 1437, "A click on the arrow opens the map at its target")
+	clean("... through the game")
+
+	-- Where the call does nothing, the map still opens, the old way
+	C_Map.OpenWorldMap = function() end
+	game(function() WorldMapFrame:Hide() end)
+	expect(s.Core.openMap(1429) == true and WorldMapFrame:IsShown() and activeMapID == 1429, "Should the game's call do nothing, the map opens the old way")
+
+	s.Core.clearWaypoint(true)
+	for _, o in ipairs(owners) do o[1][o[2]] = o.fn end
+	GetBuildInfo, C_QuestLog.GetLogIndexForQuestID, GetQuestLogQuestText, C_Map.OpenWorldMap = old.build, old.log, old.text, old.open
+	WorldMapFrame:Hide()
+end)();
+
+-- TranslateForever's translations on our quest details page (its table TranslateForeverAPI), with a stand-in that keeps
+-- what it was asked. The table comes after our files are loaded, as it does when that addon loads later.
+(function()
+	local old = { build = GetBuildInfo, log = C_QuestLog.GetLogIndexForQuestID, text = GetQuestLogQuestText, objectives = mockQuestObjectives[1003] }
+	GetBuildInfo = function() return "1.60.1", "1", "", 16001 end
+	C_QuestLog.GetLogIndexForQuestID = function(id) return id == 1003 and 5 or nil end
+	GetQuestLogQuestText = function(idx) if idx == 5 then return "The kobolds took it all.", "Bring the dust to Remy." end end
+	mockQuestObjectives[1003] = { { text = "Gold Dust: 3/10", finished = false, numFulfilled = 3, numRequired = 10 } }
+	local s = newSession({ lang = "en" })
+	WorldMapFrame:SetMapID(1429)
+	s.UI.openMenu("quests")
+	s.UI.openQuestDetailsExternal(1003, 1429, "active")
+	runTimers()
+	local dh = NavigatorForeverMenuFrame._detailHolder
+	local function words(title, goal, story, what)
+		expect(dh._title:GetText() == title and dh._descText:GetText():sub(1, #goal) == goal
+			and dh._descText:GetText():find("- Gold Dust: 3/10", 1, true) and dh._storyText:GetText() == story, what)
+	end
+	local EN = { "Gold Dust Exchange", "Bring the dust to Remy.", "The kobolds took it all." }
+	local TR = { "Altin Tozu", "Tozu Remy'ye getir.", "Kobold'lar hepsini aldi." }
+	expect(dh:IsShown(), "The page of a quest the player has is open")
+	words(EN[1], EN[2], EN[3], "Without TranslateForever the page is in the original")
+	expect(not (dh._langBtn and dh._langBtn:IsShown()), "... and has no language button")
+
+	local state, tr, font, asked, clicks, watchers = "translated", nil, nil, {}, {}, {}
+	local all = { title = TR[1], objective = TR[2], description = TR[3] }
+	tr = all
+	local function changed() for _, fn in ipairs(watchers) do fn() end end
+	TranslateForeverAPI = {
+		version = 1,
+		Quest = function(id, texts) asked[#asked + 1] = { id = id, texts = texts } return tr, state end,
+		ClickQuest = function(id, texts, frame)
+			clicks[#clicks + 1] = { id = id, texts = texts, frame = frame }
+			if state == "off" then tr, state = all, "translated" else tr, state = nil, "off" end
+			changed()
+			changed()
+		end,
+		QuestTag = function() return "TR" end,
+		QuestTip = function(_, texts) return { state == "off" and "Translate" or "Original text", "About " .. tostring(texts.title) } end,
+		QuestFont = function() if font then return font, 2 end end,
+		OnQuestChange = function(fn) watchers[#watchers + 1] = fn end,
+	}
+	local function button(text, r, what)
+		local b = dh._langBtn
+		expect(b and b:IsShown() and b._label:GetText() == text and b._label._textColor[1] == r, what)
+	end
+	local function original(texts)
+		local n = 0
+		for _ in pairs(texts) do n = n + 1 end
+		return n == 3 and texts.title == EN[1] and texts.objective == EN[2] and texts.description == EN[3]
+	end
+	local GOLD, BLUE = 1, 0.37
+
+	-- Its height follows the text: a longer story makes a longer page
+	dh._storyText.GetStringHeight = function(self) return #(self._text or "") * 2 end
+	s.UI.refreshAll()
+	words(TR[1], TR[2], TR[3], "With TranslateForever the title, what the quest asks and its story are translated, the progress stays the game's")
+	button("[TR]", GOLD, "... with its button in gold")
+	expect(#watchers == 1 and asked[#asked].id == 1003 and original(asked[#asked].texts), "It is asked with the original texts, without the progress lines")
+	local short = dh._h
+	all.description = TR[3]:rep(5)
+	changed()
+	runTimers()
+	expect(dh._storyText:GetText() == all.description and dh._h == short + #TR[3] * 4 * 2, "The page grows with a longer translation")
+	all.description = TR[3]
+	s.UI.refreshAll()
+	expect(original(asked[#asked].texts) and #watchers == 1, "Drawn again, it still asks with the original texts, and is told of changes once")
+
+	-- A click goes back to the original, another one translates again; however many calls come, the page is drawn once
+	local b, n = dh._langBtn, #asked
+	b._OnClick(b)
+	expect(#clicks == 1 and clicks[1].id == 1003 and clicks[1].frame == dh and original(clicks[1].texts), "A click on the button is handed to TranslateForever")
+	expect(#asked == n, "... and nothing is drawn within its call")
+	runTimers()
+	expect(#asked == n + 1, "... but once, after it")
+	words(EN[1], EN[2], EN[3], "The original is back")
+	button("[TR]", BLUE, "... with the button in blue")
+	b._OnClick(b)
+	runTimers()
+	words(TR[1], TR[2], TR[3], "Another click translates again")
+
+	-- The button's hover
+	local lines = {}
+	local oldAdd, oldOwned = rawget(GameTooltip, "AddLine"), rawget(GameTooltip, "IsOwned")
+	GameTooltip.AddLine = function(_, text) lines[#lines + 1] = text end
+	b._OnEnter(b)
+	expect(b._label._textColor[1] == 1 and b._label._textColor[2] == 1 and b._label._textColor[3] == 1
+		and lines[1] == "Original text" and lines[2] == "About " .. EN[1], "Pointed at, the button is white and says what a click does")
+	GameTooltip.IsOwned = function(_, owner) return owner == b end
+	lines = {}
+	b._OnClick(b)
+	runTimers()
+	expect(lines[1] == "Translate", "After a click its tooltip says the new thing")
+	b._OnLeave(b)
+	button("[TR]", BLUE, "Left again, it has its colour back")
+	GameTooltip.AddLine, GameTooltip.IsOwned = oldAdd, oldOwned
+
+	-- Some of it only, waiting for the rest, nothing at all
+	tr, state = { title = TR[1], description = "" }, "partial"
+	changed()
+	runTimers()
+	words(TR[1], EN[2], EN[3], "What has no translation stays in the original")
+	button("[TR]", GOLD, "... with the button in gold")
+	tr, state = { title = TR[1] }, "waiting"
+	changed()
+	runTimers()
+	words(TR[1], EN[2], EN[3], "While the rest is on its way, what there is stays")
+	button("[...]", GOLD, "... and the button shows the wait")
+	tr, state = all, "translated"
+	changed()
+	runTimers()
+	words(TR[1], TR[2], TR[3], "The translation that came is on the page")
+	tr, state = nil, "none"
+	changed()
+	runTimers()
+	words(EN[1], EN[2], EN[3], "A quest without a translation stays in the original")
+	button("[TR]", BLUE, "... and keeps the button, to ask for one")
+
+	-- A language whose letters the game's font does not have
+	local own = { dh._title:GetFont() }
+	tr, state, font = { title = TR[1], description = TR[3] }, "partial", "Fonts\\Open.ttf"
+	changed()
+	runTimers()
+	local tf, ts = dh._title:GetFont()
+	local sf, ss = dh._storyText:GetFont()
+	expect(tf == font and ts == 15 and sf == font and ss == 13 and dh._descText:GetFont() == own[1],
+		"A translation is written in the font TranslateForever names, the original in the page's own")
+	tr, state = nil, "off"
+	changed()
+	runTimers()
+	tf, ts = dh._title:GetFont()
+	sf, ss = dh._storyText:GetFont()
+	expect(tf == own[1] and ts == 13 and sf == own[1] and ss == 11, "Back in the original, the page's own font is back")
+	font = nil
+
+	-- A title of two lines does not lie on the line under it, nor on the button
+	local metaY, lineY, btnY = dh._meta._at[3], dh._topLine._at[5], b._at[5]
+	dh._title.GetStringHeight = function() return 27 end
+	s.UI.refreshAll()
+	expect(dh._meta._at[3] == metaY - 14 and dh._topLine._at[5] == lineY - 14 and b._at[5] == btnY - 14, "A title of two lines moves what is under it down")
+	dh._title.GetStringHeight = nil
+
+	-- Errors on the other side
+	tr, state = all, "translated"
+	local api = TranslateForeverAPI
+	TranslateForeverAPI = { version = 1, Quest = function() error("broken") end, OnQuestChange = function() error("broken") end }
+	s.UI.refreshAll()
+	words(EN[1], EN[2], EN[3], "An error over there leaves the page in the original")
+	expect(not b:IsShown(), "... without the button")
+	TranslateForeverAPI = { version = 1, Quest = api.Quest }
+	s.UI.refreshAll()
+	b._OnEnter(b)
+	b._OnClick(b)
+	runTimers()
+	words(TR[1], TR[2], TR[3], "Functions that are missing over there do no harm")
+	TranslateForeverAPI = api
+
+	-- A closed page is not drawn
+	NavigatorForeverMenuFrame._subBars.detail._backBtn._OnClick(NavigatorForeverMenuFrame._subBars.detail._backBtn)
+	runTimers()
+	n = #asked
+	changed()
+	runTimers()
+	expect(not dh:IsShown() and #asked == n, "News for a page that is closed draws nothing")
+
+	-- A quest nobody has a word about: nothing to translate, no button
+	s.UI.openQuestDetailsExternal(987654, 1429, "available")
+	runTimers()
+	expect(dh:IsShown() and dh._title:GetText() == "Quest #987654" and #asked == n and not b:IsShown(), "A page without a text has no button")
+
+	TranslateForeverAPI = nil
+	mockQuestObjectives[1003] = old.objectives
+	GetBuildInfo, C_QuestLog.GetLogIndexForQuestID, GetQuestLogQuestText = old.build, old.log, old.text
+	WorldMapFrame:Hide()
+end)();
+
+-- The Quests tab next to the game's own Quest Log: its art, its order, what stands under a quest, and what a client without
+-- that art or with a folded log gets
+;(function()
+	local Q, DB = C_QuestLog, mockQuestieMods.QuestieDB
+	local old = {
+		atlas = C_Texture.GetAtlasInfo, info = Q.GetInfo, num = Q.GetNumQuestLogEntries, on = Q.IsOnQuest, complete = Q.IsComplete,
+		tag = Q.GetQuestTagInfo, objectives = Q.GetQuestObjectives, doable = DB.IsDoableVerbose, build = GetBuildInfo, title = GetQuestLogTitle,
+		loader = QuestieLoader, inInstance = IsInInstance,
+	}
+	local entries = {
+		{ isHeader = true, title = "Westfall" },
+		{ questID = 9201, title = "Red Leather Bandanas", level = 15 },
+		{ isHeader = true, title = "Elwynn Forest" },
+		{ questID = 1003, title = "Gold Dust Exchange", level = 7 },
+		{ questID = 9202, title = "Hogger", level = 11 },
+		{ questID = 9203, title = "A hidden one", level = 11, isHidden = true },
+		{ isHeader = true, title = "Empty Header" },
+		{ isHeader = true, title = "Warsong Gulch" },
+		{ questID = 9204, title = "Fight for Warsong Gulch", level = 10 },
+	}
+	local inLog = { [9201] = true, [1003] = true, [9202] = true, [9203] = true, [9204] = true }
+	Q.GetNumQuestLogEntries = function() return #entries, 4 end
+	Q.GetInfo = function(i) return entries[i] end
+	Q.IsOnQuest = function(id) return inLog[id] == true end
+	Q.IsComplete = function() return false end
+	Q.GetQuestTagInfo = function(id) return id == 9202 and { tagID = 1 } or id == 9204 and { tagID = 41 } or nil end
+	Q.GetQuestObjectives = function(id)
+		if id == 1003 then
+			return { { text = "0/10 Gold Dust", type = "item", finished = false, numFulfilled = 0, numRequired = 10 },
+				{ text = "3/3 Candle", type = "item", finished = true, numFulfilled = 3, numRequired = 3 },
+				{ text = "Speak with Remy", type = "event", finished = false, numFulfilled = 0, numRequired = 1 } }
+		end
+	end
+	local states = {}
+	DB.IsDoableVerbose = function(id, ...)
+		if states[id] then return false, nil, states[id] end
+		if inLog[id] then return false, nil, 2 end
+		return old.doable(id, ...)
+	end
+	local art = false
+	C_Texture.GetAtlasInfo = function(name)
+		if art == "forever" and (name:find("^common%-button%-list%-") or name:find("^UI%-QuestPoi%-") or name:find("^UI%-QuestIcon%-")
+			or name:find("^Quest%-In%-Progress%-Icon%-")) then return { width = 32, height = 32 } end
+		if art == "era" and name:find("Options_ListExpand_", 1, true) then return { width = 32, height = 32 } end
+		return old.atlas(name)
+	end
+	local function open(db)
+		WorldMapFrame:Hide()
+		WorldMapFrame:SetMapID(1429)
+		local s = newSession(db)
+		s.Core.clearQuestFocus()
+		s.UI.openMenu("quests")
+		QL.menu = NavigatorForeverMenuFrame
+		runTimers(10)
+		return s, QL.menu
+	end
+
+	art = "forever"
+	local s, m = open({ lang = "en" })
+	expect(QL.list() == "[-] Elwynn Forest, 1003, 9202, [+] Available Quests (1), [+] Not Yet Available (1), ---, [+] Westfall, [+] Warsong Gulch",
+		"The header of the zone on the map is open on top, the rest of the log stands folded below a line; a hidden quest and an empty "
+		.. "header are left out (" .. QL.list() .. ")")
+	local elwynn, westfall, dust, hogger = QL.header("Elwynn"), QL.header("Westfall"), QL.quest(1003), QL.quest(9202)
+	expect(elwynn._sign._atlas == "common-button-list-minus" and westfall._sign._atlas == "common-button-list-plus"
+		and elwynn._textures[1]._atlas == "common-button-list-collapseExpand", "The bars have the game's own art, its minus and its plus")
+	expect(elwynn._name._textColor[1] > 0.9 and westfall._name._textColor[1] == 0.5, "The header with work on the map is bright, the others grey")
+	expect(QL.lines(dust) == "0/10 Gold Dust | Speak with Remy" and dust._lines[1].dash:IsShown() and dust._lines[1].dash._text == "- ",
+		"Under a quest stands what is left to do, a line each; what is done is not there (" .. QL.lines(dust) .. ")")
+	expect(dust._name._text == "[7] Gold Dust Exchange" and not dust._right:IsShown() and QL.lines(hogger) == "", "A plain quest has its level and name, no more")
+	expect(hogger._name._text == "[11+] Hogger" and hogger._right._text == "(Elite)" and hogger._right:IsShown(), "An elite one has the game's tag")
+	expect(dust._mark._round and dust._mark._base._atlas == "UI-QuestPoi-QuestNumber" and dust._mark._sign._atlas == "Quest-In-Progress-Icon-yellow"
+		and not dust._mark._glow:IsShown(), "A quest of the log has the game's round mark")
+
+	-- The mark sets the focus, in the game's own colours
+	dust._mark._OnClick(dust._mark, "LeftButton")
+	runTimers()
+	dust = QL.quest(1003)
+	expect(s.Core.getFocusedQuestID() == 1003 and dust._mark._glow:IsShown() and dust._mark._base._atlas == "UI-QuestPoi-QuestNumber-SuperTracked"
+		and dust._hl:IsShown() and not QL.quest(9202)._hl:IsShown(), "A click on the mark focuses the quest: it glows, and its row is lit")
+	QL.click("Elwynn")
+	expect(QL.quest(1003) == nil, "The focused quest's header folds when the player folds it")
+	QL.click("Elwynn")
+	s.Core.clearQuestFocus()
+	runTimers()
+
+	-- What folds and unfolds, and what is remembered
+	QL.header("Available")._over = true
+	QL.click("Available Quests")
+	expect(QL.header("Available")._name._textColor[3] == 1, "The bar under the mouse stays lit when a click folds or unfolds it")
+	QL.header("Available")._over = false
+	QL.click("Warsong")
+	expect(QL.quest(9204)._right._text == "(PvP)" and QL.quest(9204)._mark._alpha == 1 and s.db.questFolds.available == true
+		and s.db.questFolds["log:Warsong Gulch"] == nil, "A battleground's quest is marked PvP; only our own bars are saved")
+	expect(QL.tip(QL.header("Available")):find("Elwynn Forest: 1/", 1, true) ~= nil, "The pick-ups' bar says how much of the zone is done (" .. QL.tip(QL.header("Available")) .. ")")
+	local saved = s.db
+	entries[#entries + 1] = { questID = 9205, title = "Another one", level = 10 }
+	inLog[9205] = true
+	s.Core.clearQuestCache(true)
+	s.UI.refreshMenu()
+	expect(QL.list():find("Warsong Gulch, 9204, 9205", 1, true) ~= nil, "A new quest of the log is listed at once")
+	entries[#entries], inLog[9205] = nil, nil
+
+	-- A quest whose parent quest is under way can be picked up; it is not in the log (Questie: PARENT_ACTIVE)
+	states[1002] = DB.DoableStates.PARENT_ACTIVE
+	s.Core.clearQuestCache(true)
+	s.UI.refreshMenu()
+	expect(QL.quest(1002) ~= nil and QL.quest(1002)._icon:IsShown() and not QL.quest(1002)._mark:IsShown()
+		and QL.list():find("Available Quests (1), 1002", 1, true) ~= nil, "A quest that comes with another one under way is among those to pick up")
+	states[1002] = nil
+
+	-- Long names wrap and the row grows with them
+	do
+		local row = QL.quest(1003)
+		local before = row._h
+		row._name.GetStringHeight = function() return 26 end
+		row._lines[1].text.GetStringHeight = function() return 24 end
+		s.UI.refreshMenu()
+		expect(row._item.quest.id == 1003 and row._h == before + 12 + 10 and row._lines[1].text._at[5] == -37,
+			"A name or an objective on two lines makes its row as much higher (" .. tostring(row._h) .. " after " .. tostring(before) .. ")")
+		row._name.GetStringHeight, row._lines[1].text.GetStringHeight = nil, nil
+	end
+	m:Hide()
+
+	-- The next login: our own bars as they were left, the log's headers as at first
+	s, m = open(saved)
+	expect(QL.list() == "[-] Elwynn Forest, 1003, 9202, [-] Available Quests (1), 1002, [+] Not Yet Available (1), ---, [+] Westfall, [+] Warsong Gulch",
+		"After a new login the bar of the pick-ups is still open and the log's headers follow the map (" .. QL.list() .. ")")
+	m:Hide()
+
+	-- Without Questie the list is the game's log
+	QuestieLoader = nil
+	s, m = open({ lang = "en" })
+	expect(QL.list():find("Elwynn Forest", 1, true) and QL.list():find("Westfall", 1, true) and QL.list():find("Warsong Gulch", 1, true)
+		and not QL.list():find("Available", 1, true), "Without Questie the tab lists the log's headers (" .. QL.list() .. ")")
+	m._tabs.quests._OnClick(m._tabs.quests)
+	for _, title in ipairs({ "Elwynn", "Westfall" }) do QL.unfold(title) end
+	expect(QL.quest(1003) ~= nil and QL.quest(9201) ~= nil and QL.lines(QL.quest(1003)) == "0/10 Gold Dust | Speak with Remy",
+		"... with their quests and what is left to do")
+	local kept = entries
+	entries = {}
+	s.Core.clearQuestCache(true)
+	inLog = {}
+	s.UI.refreshMenu()
+	expect(QL.list() == "" and m._emptyText:IsShown() and m._emptyText._text:find("install Questie", 1, true) ~= nil,
+		"With an empty log it says what Questie would add (" .. tostring(m._emptyText._text) .. ")")
+	m:Hide()
+	QuestieLoader, entries = old.loader, kept
+	inLog = { [9201] = true, [1003] = true, [9202] = true, [9204] = true }
+
+	-- Classic Era: other art for the bars, no round marks, and a header folded in the game's own log keeps its quests back
+	art = "era"
+	GetBuildInfo = function() return "1.15.9", "1", "", 11509 end
+	Q.GetInfo, Q.GetNumQuestLogEntries, Q.GetQuestTagInfo = nil, nil, nil
+	local eraLog = {
+		{ "Elwynn Forest", 0, nil, true, false }, { "Gold Dust Exchange", 7, nil, false, false, nil, nil, 1003 },
+		{ "Westfall", 0, nil, true, true },
+		{ "Duskwood", 0, nil, true, false },
+	}
+	GetNumQuestLogEntries = function() return #eraLog, 2 end
+	GetQuestLogTitle = function(i) return unpack(eraLog[i], 1, 8) end
+	s, m = open({ lang = "en" })
+	expect(QL.list():find("[-] Elwynn Forest, 1003, ", 1, true) == 1 and QL.list():find(", ---, [+] Westfall", 1, true) ~= nil and not QL.list():find("Duskwood", 1, true),
+		"Classic Era: the log's headers, the folded one too (" .. QL.list() .. ")")
+	elwynn, westfall, dust = QL.header("Elwynn"), QL.header("Westfall"), QL.quest(1003)
+	expect(elwynn._sign == nil and elwynn._endPiece._atlas == "Options_ListExpand_Right_Expanded" and westfall._endPiece._atlas == "Options_ListExpand_Right",
+		"Classic Era: the bars are those of the game's Settings window")
+	expect(not dust._mark._round and dust._mark._sign._tex == "Interface\\GossipFrame\\ActiveQuestIcon" and dust._mark:IsShown(),
+		"Classic Era: a quest of the log has the question mark")
+	QL.click("Westfall")
+	local told = false
+	for _, f in ipairs(frames) do
+		if f._shown and f._text and tostring(f._text):find("folded in the game's own log", 1, true) then told = true end
+	end
+	expect(QL.header("Westfall")._item.expanded and told, "Classic Era: under a header folded in the game's log the list says where its quests are")
+	QL.click("Westfall")
+	told = false
+	for _, f in ipairs(frames) do
+		if f._shown and f._text and tostring(f._text):find("folded in the game's own log", 1, true) then told = true end
+	end
+	expect(not told, "... and folding it takes the note away")
+	m:Hide()
+
+	-- With none of that art the plain plus and minus stand in
+	art = false
+	s, m = open({ lang = "en" })
+	expect(QL.header("Elwynn")._sign._tex == "Interface\\Buttons\\UI-MinusButton-Up" and QL.header("Westfall")._sign._tex == "Interface\\Buttons\\UI-PlusButton-Up",
+		"A client without either art has the game's old plus and minus")
+	m:Hide()
+
+	QL.menu = nil
+	C_Texture.GetAtlasInfo, GetBuildInfo = old.atlas, old.build
+	Q.GetInfo, Q.GetNumQuestLogEntries, Q.IsOnQuest, Q.IsComplete = old.info, old.num, old.on, old.complete
+	Q.GetQuestTagInfo, Q.GetQuestObjectives, DB.IsDoableVerbose = old.tag, old.objectives, old.doable
+	GetNumQuestLogEntries, GetQuestLogTitle = nil, old.title
+	WorldMapFrame:Hide()
+end)();
+
+-- The World Map's window: the player drags it by its title bar, and it is see-through while the player moves
+(function()
+	local old = { build = GetBuildInfo, map = WorldMapFrame, moving = IsPlayerMoving, cvarBool = GetCVarBool, cvar = C_CVar, combat = InCombatLockdown,
+		w = UIParent._w, h = UIParent._h, button = WorldMapTitleButton, reset = WorldMapTitleDropdown_Reset }
+	UIParent:SetSize(1920, 1080)
+	local moving, fighting, cvar, large = false, false, { mapFade = true }, false
+	IsPlayerMoving = function() return moving end
+	InCombatLockdown = function() return fighting end
+	GetCVarBool = function(name) return cvar[name] or false end
+	C_CVar = { SetCVar = function(name, v) cvar[name] = v == "1" end }
+
+	-- A map that no session before has touched; its corner is where its last SetPoint put it
+	local map, watch
+	local function start(era, db, before)
+		GetBuildInfo = function() return era and "1.15.9" or "1.60.1", "1", "", era and 11509 or 16001 end
+		map = frameStub("WorldMapFrame")
+		for _, k in ipairs({ "ScrollContainer", "QuestLog", "GetCanvas", "GetCanvasContainer", "GetCanvasScale", "GetMapID", "AddMaskableTexture",
+			"GetPinFrameLevelsManager", "AddCanvasClickHandler", "ProcessCanvasClickHandlers" }) do map[k] = old.map[k] end
+		map._canvasClickHandlers = {}
+		map.BorderFrame = not era and frameStub("WorldMapBorderFrame") or nil
+		map.OnMapChanged, map.OnCanvasScaleChanged = function() end, function() end
+		map.SetMapID = function(self, id) activeMapID = id; self:OnMapChanged() end
+		map.IsMaximized = function() return large end
+		map.game = function() map:ClearAllPoints(); map:SetPoint("TOPLEFT", "UIParent", "TOPLEFT", 16 / map:GetScale(), -104 / map:GetScale()) end
+		map.Maximize = function() large = true; map:SetSize(1500, 1000); map:SetPoint("TOP", "UIParent", "TOP", 0, 0) end
+		map.Minimize = function() large = false; map:SetSize(1160, 610); map.game() end
+		map.GetLeft = function(self) return self._at[4] end
+		map.GetTop = function(self) return 1080 / self:GetScale() + self._at[5] end
+		map.StartMoving = function(self) assert(self._movable, "Frame is not movable"); self._drags = true end
+		map.StopMovingOrSizing = function(self) self._drags = false end
+		map.SetClampedToScreen = function(self, v) self._clamped = v end
+		map.SetUserPlaced = function(self, v) self._userPlaced = v end
+		map._OnShow = function(self) self.game() end
+		large = false
+		map:SetSize(1160, 610)
+		WorldMapFrame = map
+		if before then before(map) end
+		local s = newSession(db)
+		watch = nil
+		for _, fr in ipairs(map._children) do watch = watch or (fr._OnUpdate and fr) end
+		map:Show()
+		runTimers()
+		return s, s.db
+	end
+	local function at(x, y) return map._at[1] == "TOPLEFT" and math.abs(map._at[4] - x) < 0.01 and math.abs(map._at[5] - y) < 0.01 end
+	local function bar()
+		if WorldMapTitleButton then return WorldMapTitleButton end
+		for _, fr in ipairs(map.BorderFrame._children) do if fr._OnDragStart then return fr end end
+	end
+	-- The game moves the frame itself while the mouse holds it: no SetPoint is called
+	local function drag(x, y)
+		local b = bar()
+		b._OnDragStart(b, "LeftButton")
+		if map._drags then map._at = { "TOPLEFT", UIParent, "TOPLEFT", x, y } end
+		local held = map._drags
+		b._OnDragStop(b)
+		return held
+	end
+	local function check(name)
+		for _, cb in ipairs(NavigatorForeverMenuFrame._settingsHolder._checks) do if cb._key == name then return cb end end
+	end
+	local function set(cb, on) cb:SetChecked(on); cb._OnClick(cb) end
+
+	for _, era in ipairs({ false, true }) do
+		local client = era and "Classic Era" or "WoW Forever"
+		WorldMapTitleButton = era and frameStub("WorldMapTitleButton") or nil
+		WorldMapTitleDropdown_Reset = era and function() map:ClearAllPoints(); map:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -104); map:SetUserPlaced(false) end or nil
+		local s, db = start(era, { lang = "en" })
+		expect(at(16, -104) and db.mapPoint == nil, client .. ": the map opens where the game puts it")
+		if not era then
+			local b = bar()
+			expect(b:IsShown() and #b._textures == 0 and b._level == map.BorderFrame:GetFrameLevel(), "The title bar has a part to drag, without a picture and below the bar's own buttons")
+		end
+		expect(drag(700, -300) and at(700, -300) and db.mapPoint[1] == 700 and db.mapPoint[2] == -300, client .. ": dragged by its title bar, the map stays where it was let go")
+		expect(map._drags == false and map._clamped == false and map._userPlaced == false, "... and the game keeps no place of its own for it")
+		map:Hide()
+		map:Show()
+		expect(at(700, -300), "... also when it is opened again")
+		map:game()
+		expect(at(700, -300), "... and when the game places its windows anew")
+
+		drag(5000, -5000)
+		expect(at(1920 - 1160, 610 - 1080), "A place past the edge of the screen is brought back into it")
+		drag(-300, 90)
+		expect(at(0, 0), "... on every side")
+
+		-- Scale: the corner stays, in the units of the screen
+		drag(400, -200)
+		db.mapScale = 0.8
+		s.UI.applyMapScale()
+		expect(at(500, -250), "Another scale leaves the map's corner where it is")
+		db.mapScale = 1
+		s.UI.applyMapScale()
+		-- Wider with the Quest Log open, and back
+		drag(1000, -200)
+		expect(db.mapPoint[1] == 1000 and at(760, -200), "The place let go of is kept, the map in sight")
+		map:SetSize(700, 610)
+		map._OnSizeChanged(map, 700, 610)
+		expect(at(1000, -200), "With the Quest Log folded it is there")
+		map:SetSize(1160, 610)
+		map._OnSizeChanged(map, 1160, 610)
+		expect(at(760, -200), "... and with it open again the map moves only as far as it must")
+
+		-- The large map
+		map:Maximize()
+		expect(map._at[1] == "TOP" and not drag(10, -10) and map._at[1] == "TOP", "The large map stays where the game has it")
+		if not era then expect(not bar():IsShown(), "... without a part to drag") end
+		map:Minimize()
+		expect(at(760, -200) and drag(300, -100), "Small again, it is back in the player's place, and can be dragged")
+
+		-- The setting and the reset
+		s.UI.openMenu("settings")
+		local holder = NavigatorForeverMenuFrame._settingsHolder
+		expect(check("moveMap"):GetChecked() == true, "The settings have a line for it, turned on")
+		set(check("moveMap"), false)
+		expect(at(16, -104) and not drag(50, -50) and at(16, -104) and db.mapPoint[1] == 300, "Turned off, the map goes back to the game's place and cannot be dragged")
+		set(check("moveMap"), true)
+		expect(at(300, -100), "Turned on, it is where the player had it")
+		SlashCmdList.NAVIGATORFOREVER("reset")
+		expect(at(16, -104) and db.mapPoint == nil, "The reset gives it back to the game")
+		if era then
+			drag(300, -100)
+			WorldMapTitleDropdown_Reset()
+			expect(at(16, -104) and db.mapPoint == nil, "The reset in the game's own menu of the title bar does too")
+		end
+
+		-- Combat: a frame the game protects waits, any other moves
+		drag(300, -100)
+		map.IsProtected = function() return true end
+		fighting = true
+		map:game()
+		expect(at(16, -104) and not drag(9, -9), "In a fight a protected map stays where the game puts it")
+		fighting = false
+		fire("PLAYER_REGEN_ENABLED")
+		expect(at(300, -100), "... and goes to its place when the fight is over")
+		map.IsProtected = nil
+		fighting = true
+		map:game()
+		expect(at(300, -100), "A map the game does not protect is in its place in a fight too")
+		local realSecret, hidden = issecretvalue, {}
+		issecretvalue = function(v) return v == hidden or (realSecret and realSecret(v)) or false end
+		map.GetWidth, map.GetHeight, map.IsMouseOver = function() return hidden end, function() return hidden end, function() return hidden end
+		map:game()
+		watch._OnUpdate(watch, 0.02)
+		expect(at(300, -100), "... also while the game keeps the window's size secret")
+		issecretvalue, map.GetWidth, map.GetHeight, map.IsMouseOver = realSecret, nil, nil, nil
+		fighting = false
+
+		-- Closed while the mouse holds it
+		local b = bar()
+		b._OnDragStart(b, "LeftButton")
+		map:Hide()
+		expect(map._drags == false, "Closing the map ends the drag")
+		map:Show()
+
+		-- See-through while moving. The game's own fade on WoW Forever writes the opacity on every frame.
+		local base = 1
+		if era then
+			base = 0.8
+			map:SetAlpha(base) -- the opacity Classic Era's own menu gives the map
+		end
+		local function frame(n)
+			for _ = 1, n or 40 do
+				if not era then map:SetAlpha(map:GetAlpha() + ((moving and cvar.mapFade and not map._over) and 0.5 or 1) * 0.1 - map:GetAlpha() * 0.1) end
+				watch._OnUpdate(watch, 0.02)
+			end
+		end
+		local function alpha(v) return math.abs(map:GetAlpha() - v) < 0.021 end
+		frame()
+		expect(alpha(base), client .. ": the map is opaque while the player stands")
+		moving = true
+		frame(1)
+		expect(map:GetAlpha() < base and map:GetAlpha() > 0.55, "When the player starts to move it fades, and does not jump")
+		frame()
+		expect(alpha(era and 0.45 or 0.5), "... to the opacity of the setting")
+		map._over = true
+		frame()
+		expect(alpha(base), "With the mouse on it the map is opaque")
+		map._over = false
+		frame()
+		local minus, plus, fade = holder._fadeMinus, holder._fadePlus, holder._fadeCheck
+		s.UI.openMenu("settings")
+		expect(fade:GetChecked() == true and holder._fadeText:GetText() == (era and "45%" or "50%"), "The settings show the fade and its opacity")
+		for _ = 1, 4 do minus._OnClick(minus) end
+		frame()
+		expect(holder._fadeText:GetText() == (era and "25%" or "30%") and alpha(era and 0.25 or 0.30), "A lower opacity is there at once")
+		moving = false
+		frame()
+		expect(alpha(era and 0.25 or 0.30), "... and the map shows it for a moment to a player who stands")
+		clock = clock + 2
+		frame()
+		expect(alpha(base), "... then it is as it was")
+		for _ = 1, 30 do plus._OnClick(plus) end
+		expect(holder._fadeText:GetText() == "95%", "The highest opacity is 95%")
+		for _ = 1, 30 do minus._OnClick(minus) end
+		expect(holder._fadeText:GetText() == "10%", "... the lowest 10%")
+		clock = clock + 2
+		frame()
+		moving = true
+		set(fade, false)
+		if not era then expect(cvar.mapFade == false, "On WoW Forever the box is the game's own setting") end
+		frame()
+		expect(alpha(base), "Turned off, the map stays opaque")
+		set(fade, true)
+		frame()
+		expect(alpha(0.10), "... and on again it fades")
+		map:Hide()
+		expect(alpha(base), "Closed, the map gets its opacity back")
+		moving, cvar.mapFade = false, true
+		NavigatorForeverMenuFrame:Hide()
+	end
+
+	-- Another addon that moves the map goes first
+	WorldMapTitleButton = nil
+	local _, db = start(false, { lang = "en", mapPoint = { 300, -100 } }, function(m) m:SetMovable(true) end)
+	expect(at(16, -104) and bar() == nil and db.mapPoint[1] == 300, "Where another addon moves the map we leave its place alone")
+	map:Hide()
+
+	WorldMapFrame, GetBuildInfo, IsPlayerMoving, GetCVarBool, C_CVar, InCombatLockdown = old.map, old.build, old.moving, old.cvarBool, old.cvar, old.combat
+	WorldMapTitleButton, WorldMapTitleDropdown_Reset, UIParent._w, UIParent._h = old.button, old.reset, old.w, old.h
+end)();
+
+-- The theme of PWui Forever: with it (on, changed, off) our frames, borders and plaques follow; without it nothing changes
+(function()
+	local ROCK, RING = "Interface\\FrameGeneral\\UI-Background-Rock", "Interface\\Minimap\\MiniMap-TrackingBorder"
+	local function fakePWui()
+		local P = { on = true, rgb = { 0.2, 0.2, 0.2 }, area = {}, calls = {}, fns = {} }
+		P.Dark = function(tex, area) P.area[tex] = area; P.calls[tex] = (P.calls[tex] or 0) + 1 end
+		P.Tint = function()
+			if not P.on then return false, false, 1, 1, 1 end
+			return true, true, P.rgb[1], P.rgb[2], P.rgb[3]
+		end
+		P.Color = function(_, r, g, b)
+			if not P.on then return r, g, b end
+			return P.rgb[1], P.rgb[2], P.rgb[3]
+		end
+		P.OnChange = function(fn) P.fns[#P.fns + 1] = fn; fn() end
+		P.change = function(on, r, g, b)
+			P.on, P.rgb = on, { r, g, b }
+			for _, fn in ipairs(P.fns) do fn() end
+		end
+		return P
+	end
+	local function is(t, r, g, b)
+		return t ~= nil and math.abs(t[1] - r) < 0.001 and math.abs(t[2] - g) < 0.001 and math.abs(t[3] - b) < 0.001
+	end
+	local function find(frame, field, value)
+		for _, t in ipairs(frame._textures) do if t[field] == value then return t end end
+	end
+	local function open()
+		mockQuestTimers = { { questID = 1102, questTimer = 600 } }
+		DungeonBookForeverAPI = nil
+		WorldMapFrame:Hide()
+		WorldMapFrame:SetMapID(1429)
+		local s = newSession({ lang = "en" })
+		WorldMapFrame:Show()
+		runTimers()
+		-- the map opens the panel by itself; openMenu on an open panel would close it
+		if not (NavigatorForeverMenuFrame and NavigatorForeverMenuFrame:IsShown()) then s.UI.openMenu("quests") end
+		s.UI.refreshAll()
+		runTimers()
+		local m = NavigatorForeverMenuFrame
+		m._tabs.dungeons._OnClick(m._tabs.dungeons, "LeftButton")
+		runTimers()
+		return m, NavigatorForeverQuestTimers, NavigatorForeverZoneInfoBar, m._dungeonCompanionCard
+	end
+
+	local P = fakePWui()
+	PWui = P
+	local m, timers, bar, card = open()
+	local border = m._borderFrame._textures
+	expect(#border == 3 and P.area[border[1]] == "windows" and P.area[border[2]] == "windows" and P.area[border[3]] == "windows",
+		"PWui: the panel's frame and its two corners follow the theme of the windows")
+	local well = m._wellBorder._textures
+	expect(P.area[well[1]] == "windows" and P.area[well[2]] == "windows" and P.area[well[3]] == nil,
+		"PWui: the list's frame and its filigree follow, the scroll shade is left alone")
+	local rock = find(m, "_tex", ROCK)
+	expect(is(rock._rgb, 0.2, 0.2, 0.2) and rock._desat == true and is(m._maskBg._rgb, 0.2, 0.2, 0.2),
+		"PWui: the panel's stone takes the theme's colour")
+	expect(card ~= nil and is(card._edge, 0.2, 0.2, 0.2) and card._edge[4] == 0.95,
+		"PWui: a bronze backdrop border takes the theme's colour and keeps its alpha")
+	local row = timers._rows[1]
+	expect(timers:IsShown() and P.area[timers._borderFrame._textures[1]] == "bars" and row ~= nil
+		and P.area[row._textures[1]] == "bars" and P.area[row._textures[2]] == "bars" and P.area[row._sb._textures[1]] == "bars",
+		"PWui: the quest timer window and its bars follow the theme of the bars")
+	expect(P.area[find(NavigatorForeverMinimapButton, "_tex", RING)] == "hud"
+		and P.area[find(NavigatorForeverMapButton, "_tex", RING)] == nil,
+		"PWui: the minimap button's ring follows, the button on the map is left alone")
+	local twice = false
+	for _, n in pairs(P.calls) do twice = twice or n > 1 end
+	expect(not twice, "PWui: each texture is handed over once")
+	expect(is(bar._slices[1]._rgb, 0.2, 0.2, 0.2) and bar._slices[1]._desat == true, "PWui: the plaque under the map takes the theme")
+	bar._OnEnter(bar)
+	expect(is(bar._slices[3]._rgb, 0.2 * 1.16, 0.2 * 1.10, 0.2 * 0.98), "PWui: the plaque still lights up under the mouse")
+	bar._OnLeave(bar)
+	expect(is(bar._slices[1]._rgb, 0.2, 0.2, 0.2) and is(bar._slices[3]._rgb, 0.2, 0.2, 0.2) and bar._slices[3]._desat == true,
+		"PWui: and is back in the theme when the mouse has left")
+
+	P.change(true, 0.4, 0.1, 0.1)
+	expect(is(rock._rgb, 0.4, 0.1, 0.1) and is(card._edge, 0.4, 0.1, 0.1) and is(bar._slices[2]._rgb, 0.4, 0.1, 0.1),
+		"PWui: a new theme repaints what we colour ourselves")
+	P.change(false, 1, 1, 1)
+	expect(is(rock._rgb, 0.55, 0.50, 0.45) and rock._desat == false and is(card._edge, 0.62, 0.48, 0.26)
+		and is(bar._slices[2]._rgb, 1, 1, 1) and bar._slices[2]._desat == false,
+		"PWui: with the theme off our own colours are back")
+
+	PWui = nil
+	m, timers, bar, card = open()
+	rock = find(m, "_tex", ROCK)
+	expect(is(rock._rgb, 0.55, 0.50, 0.45) and rock._desat == nil and is(card._edge, 0.62, 0.48, 0.26)
+		and is(bar._slices[1]._rgb, 1, 1, 1) and bar._slices[1]._desat == nil and timers:IsShown(),
+		"Without PWui nothing is themed and our colours are as before")
+
+	mockQuestTimers = {}
+	m:Hide()
+	WorldMapFrame:Hide()
+end)();
+
+-- The game's Edit Mode: the arrow and the quest timers are moved and sized there, each on its own, for each layout
+(function()
+	freshEditMode()
+	editLayouts = { active = 1, layouts = {} }
+	mockQuestTimers = {}
+	WorldMapFrame:Hide()
+	local s = newSession({ lang = "en", hudPoint = { "TOP", "TOP", 100, -200 }, questTimerPoint = { "TOPRIGHT", "TOPRIGHT", -300, -400 } })
+	s.Core.clearWaypoint()
+	runTimers()
+	local lem, hud, timers = s.LibEditMode, NavigatorForeverTrackerHUD, NavigatorForeverQuestTimers
+	local function at(f, point, x, y)
+		return f._at and f._at[1] == point and math.abs(f._at[4] - x) < 0.001 and math.abs(f._at[5] - y) < 0.001
+	end
+	local function is(t, point, x, y)
+		return t ~= nil and t[1] == point and math.abs(t[3] - x) < 0.001 and math.abs(t[4] - y) < 0.001
+	end
+	local function open(on)
+		if on then EditModeManagerFrame:Show() else EditModeManagerFrame:Hide() end
+		runTimers()
+	end
+	local function use(active, names)
+		editLayouts = { active = active, layouts = names }
+		EventRegistry:TriggerEvent("EDIT_MODE_LAYOUTS_UPDATED", C_EditMode.GetLayouts())
+		runTimers()
+	end
+
+	local boxH, boxT = lem.frameSelections[hud], lem.frameSelections[timers]
+	expect(boxH ~= nil and boxT ~= nil and boxH.system.GetSystemName() == "Navigator Forever: Arrow"
+		and boxT.system.GetSystemName() == "Navigator Forever: Quest Timers",
+		"Edit Mode: the arrow and the quest timers each have a box of their own, with a name")
+	expect(ForeverSnapFrames[hud] and ForeverSnapFrames[timers], "Edit Mode: both take part in the magnets")
+	expect(at(hud, "TOP", 100, -200) and at(timers, "TOPRIGHT", -300, -400) and hud:GetScale() == 1 and timers:GetScale() == 1,
+		"Edit Mode: with the update both stay where they were, in the size they had")
+
+	local arrowSettings, timerSettings = lem.frameSettings[hud], lem.frameSettings[timers]
+	arrowSettings[2].set(nil, 120)
+	runTimers()
+	expect(hud:GetScale() == 1.2 and timers:GetScale() == 1 and at(hud, "TOP", 100 / 1.2, -200 / 1.2),
+		"Edit Mode: the arrow grows on its own and keeps its place; the timers do not change")
+	timerSettings[3].set(nil, 80)
+	runTimers()
+	expect(timers:GetScale() == 0.8 and hud:GetScale() == 1.2 and at(timers, "TOPRIGHT", -375, -500),
+		"Edit Mode: and the timers have a size of their own")
+	timerSettings[3].set(nil, 100)
+
+	expect(not hud:IsShown() and not timers:IsShown(), "Edit Mode: with nowhere to go and no timed quest both are hidden")
+	open(true)
+	hud._OnUpdate(hud, 0.05)
+	expect(hud:IsShown() and hud._title._text == "Sample destination", "Edit Mode: the arrow stands in its box with an example")
+	expect(timers:IsShown() and timers._rows[1]:IsShown() and timers._rows[1]._name._text == "Sample quest"
+		and s.db.questTimerTotals[0] == nil,
+		"Edit Mode: the timers too, with an example that is not saved")
+	open(false)
+	expect(not hud:IsShown() and not timers:IsShown(), "Edit Mode: the examples go when it closes")
+
+	-- A real target takes the example's place
+	s.Core.setWaypoint(1429, 0.30, 0.70, "Real target", nil, true)
+	hud._OnUpdate(hud, 0.05)
+	expect(hud:IsShown() and hud._title._text == "Real target", "Edit Mode: a real target is shown instead of the example")
+	open(true)
+	local arrived = s.Core.checkWaypointArrival
+	s.Core.checkWaypointArrival = function() s.Core.clearWaypoint(); return true end
+	hud._OnUpdate(hud, 0.05)
+	s.Core.checkWaypointArrival = arrived
+	hud._OnUpdate(hud, 0.05)
+	expect(hud:IsShown() and hud._title._text == "Sample destination",
+		"Edit Mode: arriving while it is open leaves the box, with the example again")
+	open(false)
+	s.Core.clearWaypoint()
+
+	-- Dragged by the box: the library reads the place, it is kept for this layout
+	open(true)
+	for _, f in ipairs({ hud, timers }) do
+		f.GetRight = function() return 700 end
+		f.GetBottom = function() return 300 end
+		f.GetTop = function() return 500 end
+		f.GetLeft = function() return 500 end
+	end
+	boxH._OnDragStart(boxH)
+	boxH._OnDragStop(boxH)
+	local own = s.db.editPlaces and s.db.editPlaces.Modern
+	expect(own ~= nil and own.hudPoint ~= nil and own.questTimerPoint == nil and s.db.hudPoint[3] == 100,
+		"Edit Mode: a drag of the arrow's box keeps its place for this layout only, and moves nothing else")
+	boxT._OnDragStart(boxT)
+	boxT._OnDragStop(boxT)
+	expect(is(own.questTimerPoint, "TOPRIGHT", 700, 500), "Edit Mode: the timers are kept hung by their top right corner")
+	lem.frameCallbacks[hud](hud, "Modern", "BOTTOMLEFT", 50, 60)
+	expect(is(own.hudPoint, "BOTTOMLEFT", 60, 72), "Edit Mode: places are kept in the screen's units, whatever the size")
+
+	-- Alignment: the edge that stays
+	timerSettings[2].set(nil, "LEFT")
+	expect(is(own.questTimerPoint, "TOPLEFT", 500, 500), "Edit Mode: aligned left, the window hangs by its left side")
+	timerSettings[2].set(nil, "CENTER")
+	expect(own.questTimerPoint[1] == "TOP", "Edit Mode: aligned in the middle, by its top's middle")
+	timerSettings[2].set(nil, "RIGHT")
+	open(false)
+
+	-- Another layout has places of its own
+	use(2, { "Raid" })
+	expect(at(hud, "TOP", 100 / 1.2, -200 / 1.2) and at(timers, "TOPRIGHT", -300, -400),
+		"Edit Mode: a layout without places of its own has the plain ones")
+	lem.frameCallbacks[hud](hud, "Raid", "TOPLEFT", 10, -20)
+	use(1, { "Raid" })
+	expect(at(hud, "BOTTOMLEFT", 50, 60), "Edit Mode: back in the first layout the arrow is where it was left there")
+	use(2, { "Raid" })
+	expect(at(hud, "TOPLEFT", 10, -20) and s.db.editPlaces.Raid.questTimerPoint == nil,
+		"Edit Mode: and in the second where it was left there")
+
+	-- When to show
+	expect(arrowSettings[1].get() == "peace", "Edit Mode: the arrow's When to show is the combat setting")
+	arrowSettings[1].set(nil, "always")
+	expect(s.db.hideHudInCombat == false and arrowSettings[1].get() == "always", "Edit Mode: and writes it")
+	mockQuestTimers = { { questID = 1102, questTimer = 600 } }
+	s.UI.refreshAll()
+	expect(timers:IsShown(), "Edit Mode: a running timer shows")
+	timerSettings[1].set(nil, "peace")
+	fire("PLAYER_REGEN_DISABLED")
+	runTimers()
+	expect(not timers:IsShown(), "Edit Mode: 'Out of a fight' hides the timers in a fight")
+	fire("PLAYER_REGEN_ENABLED")
+	runTimers()
+	expect(timers:IsShown(), "Edit Mode: and brings them back after it")
+	IsInInstance = function() return true, "party" end
+	timerSettings[1].set(nil, "outside")
+	expect(not timers:IsShown(), "Edit Mode: 'Outside dungeons and raids' hides them in a dungeon")
+	IsInInstance = nil
+	s.UI.refreshAll()
+	expect(timers:IsShown(), "Edit Mode: and shows them outside")
+	timerSettings[1].set(nil, "always")
+
+	-- The arrow's own drag (Alt) goes on as before, and is kept for the layout
+	local alt = IsAltKeyDown
+	hud.GetPoint = function() return "CENTER", UIParent, "CENTER", 10, 20 end
+	hud:SetMovable(false) -- so the library leaves the frame that was picked when Edit Mode closes
+	hud._OnDragStart(hud)
+	expect(pcall(hud._OnDragStop, hud), "Edit Mode: a drag without Alt after it is no Lua error")
+	expect(is(s.db.editPlaces.Raid.hudPoint, "TOPLEFT", 12, -24), "Edit Mode: a drag without Alt moves and saves nothing")
+	IsAltKeyDown = function() return true end
+	hud._OnDragStart(hud)
+	hud._OnDragStop(hud)
+	expect(is(s.db.editPlaces.Raid.hudPoint, "CENTER", 12, 24), "Edit Mode: Alt + drag keeps the arrow's place in this layout")
+	IsAltKeyDown, hud.GetPoint = alt, nil
+
+	-- The reset, and the box's button to the settings
+	SlashCmdList.NAVIGATORFOREVER("reset")
+	expect(s.db.editPlaces == nil and s.db.hudScale == 1 and at(hud, "TOP", 0, -90) and at(timers, "TOP", 0, -232)
+		and hud:GetScale() == 1, "Edit Mode: /nf reset gives first places and sizes, in every layout")
+	-- (WoW Forever's Edit Mode lets no other window open beside it, so not the map with our panel either)
+	local menu = NavigatorForeverMenuFrame
+	if menu then menu:Hide() end
+	WorldMapFrame:Hide()
+	local function closed() return not WorldMapFrame:IsShown() and not (NavigatorForeverMenuFrame and NavigatorForeverMenuFrame:IsShown()) end
+	local function said(text) return (chatLog[#chatLog] or ""):find(text, 1, true) ~= nil end
+	open(true)
+	SlashCmdList.NAVIGATORFOREVER("")
+	expect(closed() and said("while Edit Mode is open"), "Edit Mode: /nf says that the map cannot open beside it")
+	lem.frameButtons[hud][1].click()
+	runTimers()
+	expect(closed() and said("once you close Edit Mode"), "Edit Mode: the box's button says when the settings open")
+	open(false)
+	expect(NavigatorForeverMenuFrame:IsShown() and NavigatorForeverMenuFrame._settingsHolder:IsShown(),
+		"Edit Mode: and they do, once it is closed")
+	NavigatorForeverMenuFrame:Hide()
+	WorldMapFrame:Hide()
+	open(true)
+	open(false)
+	expect(closed(), "Edit Mode: only that once")
+	s.isForever, s.isClassicEra = false, true
+	open(true)
+	expect(not s.Core.editModeOpen(), "Edit Mode: Classic Era's keeps no window closed")
+	open(false)
+	s.isForever, s.isClassicEra = true, false
+	lem.frameButtons[hud][1].click()
+	runTimers()
+	expect(NavigatorForeverMenuFrame:IsShown() and NavigatorForeverMenuFrame._settingsHolder:IsShown(),
+		"Edit Mode: with it closed the button opens them at once")
+
+	mockQuestTimers = {}
+	NavigatorForeverMenuFrame:Hide()
+	WorldMapFrame:Hide()
+end)();
+
+-- The map key in a fight, on a zone with many quests. The game stops an addon that works too long in one go ("script ran
+-- too long"). The clock here moves with the addon's work: a look into Questie's data and a new frame take their time, and
+-- after 200 ms in one go the next new frame or quest row fails like in the game
+(function()
+	local ZONES = { [1429] = { area = 12, first = 5000, count = 80 }, [1436] = { area = 9040, first = 6000, count = 50 } }
+	local quests, taken = {}, {} -- [quest] = true
+	local now, from, longest, looks, limit = 0, 0, 0, 0, 200
+	local function spend(ms)
+		now = now + ms
+		longest = math.max(longest, now - from)
+	end
+	local function check() if now - from > limit then error("script ran too long", 0) end end
+
+	local mods, old = mockQuestieMods, { log = C_QuestLog, map = WorldMapFrame, qmf = QuestMapFrame, combat = InCombatLockdown, create = CreateFrame,
+		menu = QL.menu, zone12 = mockQuestieMods.QuestieJourney.zoneMap[12], area = mockQuestieMods.ZoneDB.GetAreaIdByUiMapId,
+		clock = debugprofilestop }
+	local QDB = mods.QuestieDB
+	old.query, old.doable, old.pointers = QDB.QueryQuestSingle, QDB.IsDoableVerbose, QDB.QuestPointers
+	QDB.QuestPointers = setmetatable({}, { __index = function(_, id) return quests[id] and 1 or old.pointers[id] end })
+	mods.QuestieJourney.zoneMap[9040] = {}
+	mods.QuestieJourney.zoneMap[12] = {}
+	for _, z in pairs(ZONES) do
+		for id = z.first + 1, z.first + z.count do
+			quests[id] = true
+			mods.QuestieJourney.zoneMap[z.area][id] = true
+		end
+	end
+	mods.ZoneDB.GetAreaIdByUiMapId = function(_, mid) return ZONES[mid] and ZONES[mid].area end
+	QDB.QueryQuestSingle = function(id, field)
+		looks = looks + 1
+		spend(0.5)
+		if field == "name" then return "Task " .. id end
+		if field == "questLevel" then return 10 end
+	end
+	QDB.IsDoableVerbose = function(id) spend(0.2); return not taken[id], nil, taken[id] and 2 or 0 end
+	C_QuestLog = {
+		IsQuestFlaggedCompleted = function() return false end,
+		IsOnQuest = function(id) return taken[id] == true end,
+		IsComplete = function() return false end,
+		GetTitleForQuestID = function(id) return "Task " .. id end,
+		GetMaxNumQuestsCanAccept = function() return 40 end,
+		GetNumQuestLogEntries = function() return (next(taken) and 1 or 0) end,
+		GetInfo = function() local id = next(taken); return id and { questID = id, title = "Task " .. id, level = 10 } end,
+	}
+	InCombatLockdown = function() return true end
+	CreateFrame = function(...) spend(0.1); check(); return old.create(...) end
+	debugprofilestop = function() now = now + 0.01; return now end
+
+	-- A map and a Quest Log of its own, which no session before has hooked
+	QuestMapFrame = frameStub("QuestMapFrame")
+	QuestMapFrame:SetSize(333, 506)
+	QuestMapFrame.QuestsFrame, QuestMapFrame.DetailsFrame = frameStub("QuestMapQuestsFrame"), frameStub("QuestMapDetailsFrame")
+	local map = frameStub("WorldMapFrame")
+	for _, k in ipairs({ "BorderFrame", "ScrollContainer", "GetCanvas", "GetCanvasContainer", "GetCanvasScale", "GetMapID", "AddMaskableTexture",
+		"GetPinFrameLevelsManager", "AddCanvasClickHandler", "ProcessCanvasClickHandlers", "IsMaximized" }) do map[k] = old.map[k] end
+	map._canvasClickHandlers = {}
+	map.QuestLog = QuestMapFrame
+	map.OnMapChanged, map.OnCanvasScaleChanged, map.Maximize, map.Minimize = function() end, function() end, function() end, function() end
+	map.SetMapID = function(self, id) activeMapID = id; self:OnMapChanged() end
+	WorldMapFrame = map
+	activeMapID = 1429
+	local s = newSession({ lang = "en", questFolds = { available = true } })
+	QL.menu = nil
+
+	local function go(fn) from = now; fn() end
+	-- One frame of the game: every timer is a go of its own. Returns whether there was one
+	local function frame()
+		local list = timers
+		timers = {}
+		for _, fn in ipairs(list) do go(fn) end
+		return #list > 0
+	end
+	local function settle(each)
+		local n = 0
+		while n < 400 and frame() do
+			n = n + 1
+			if each then each(n) end
+		end
+		return n
+	end
+	local function openMap() go(function() map:Show(); QuestMapFrame:Show() end) end
+	local function closeMap() go(function() QuestMapFrame:Hide(); map:Hide() end); settle() end
+	-- The numbers of the first and the last quest in the list and how many there are, in order and none twice
+	local function shown()
+		local ids, seen = {}, {}
+		for _, row in ipairs(NavigatorForeverMenuFrame and QL.rows() or {}) do
+			local q = row._item and row._item.quest
+			if q then
+				if seen[q.id] then return "twice " .. q.id end
+				seen[q.id], ids[#ids + 1] = true, q.id
+			end
+		end
+		return #ids .. (#ids > 0 and (" from " .. ids[1] .. " to " .. ids[#ids]) or "")
+	end
+	local function errors()
+		for _, line in ipairs(chatLog) do if line:find("ran too long", 1, true) or line:find("Error (UI)", 1, true) then return line end end
+	end
+	local FULL, OTHER = "80 from 5001 to 5080", "50 from 6001 to 6050"
+
+	-- The first time in the session
+	longest, looks = 0, 0
+	openMap()
+	expect(looks == 0 and longest < 5, "Map in a fight: opening it looks up no quest and builds no window in the key press")
+	local waited = false
+	local frames = settle(function()
+		local m = NavigatorForeverMenuFrame
+		if m and m._emptyText:IsShown() and m._emptyText._text == "Loading..." then waited = shown() == "0" end
+	end)
+	expect(shown() == FULL, "Map in a fight: the zone's list fills by itself to the end (" .. shown() .. ")")
+	expect(frames > 5 and longest < 40, "Map in a fight: spread over frames, no go comes near the game's limit ("
+		.. frames .. " frames, longest " .. string.format("%.0f", longest) .. " ms)")
+	expect(waited and not NavigatorForeverMenuFrame._emptyText:IsShown(), "Map in a fight: a longer wait says so, until the list comes")
+	expect(QL.header("Available Quests (80)") ~= nil, "Map in a fight: its bar counts them all")
+
+	-- Again: everything is still known, one drawing is enough
+	closeMap()
+	looks, longest = 0, 0
+	openMap()
+	local first, drawn = QL.rows()[2]._name, 0
+	first.SetText = function(self, text) drawn = drawn + 1; self._text = text end
+	settle()
+	expect(looks == 0 and drawn == 1 and shown() == FULL, "Map opened again: nothing is looked up twice and the list is drawn once ("
+		.. looks .. " looks, " .. drawn .. " drawings)")
+	first.SetText = nil
+
+	-- Another map in the middle of the filling, with the panel open
+	s.Core.clearQuestCache()
+	go(function() map:SetMapID(1436) end)
+	for _ = 1, 3 do frame() end
+	go(function() map:SetMapID(1429) end)
+	for _ = 1, 3 do frame() end
+	longest = 0
+	go(function() map:SetMapID(1436) end)
+	settle()
+	expect(shown() == OTHER and QL.header("Available Quests (50)") ~= nil and longest < 40,
+		"Changing the map while the list fills: the last map's list, whole and alone (" .. shown() .. ")")
+
+	-- Another tab in the middle of it, and back
+	s.Core.clearQuestCache()
+	go(function() map:SetMapID(1429) end)
+	for _ = 1, 3 do frame() end
+	local tabs = NavigatorForeverMenuFrame._tabs
+	go(function() tabs.explore._OnClick(tabs.explore, "LeftButton") end)
+	settle()
+	local points = 0
+	for _, row in ipairs(NavigatorForeverMenuFrame._listHolder._children) do
+		if row:IsShown() then points = points + (row._item.kind == "point" and 1 or 1000) end
+	end
+	expect(points > 0 and points < 1000, "Changing the tab while the list fills: Explore shows its places and no quest")
+	go(function() tabs.quests._OnClick(tabs.quests, "LeftButton") end)
+	settle()
+	expect(shown() == FULL, "Back on Quests the list is whole (" .. shown() .. ")")
+
+	-- A continent: its zones are counted one after another, also with the map changed to it in the middle of a list
+	s.Core.clearQuestCache()
+	s.db.questFolds.zones = true
+	go(s.UI.refreshAll)
+	frame()
+	longest = 0
+	go(function() map:SetMapID(1415) end)
+	settle()
+	local open = 0
+	for _, row in ipairs(QL.rows()) do if row._right and row._right._text == "..." then open = open + 1 end end
+	expect(open == 0 and QL.zone(1429)._right._text == "0/80" and QL.zone(1436)._right._text == "0/50" and longest < 40,
+		"A continent's zones are all counted in the end, in small steps (longest go " .. string.format("%.0f", longest) .. " ms)")
+	go(function() map:SetMapID(1429) end)
+	settle()
+
+	-- The fight goes on: a refresh in every frame, then quests that change again before the list can be whole
+	s.Core.clearQuestCache()
+	go(s.UI.refreshAll)
+	local n = settle(function(i) if i < 60 then s.UI.scheduleRefresh() end end)
+	expect(shown() == FULL and n < 100, "A refresh in every frame does not keep the list from its end")
+	s.Core.clearQuestCache()
+	local full
+	go(function() map:SetMapID(1436) end)
+	longest = 0
+	settle(function(i)
+		if i < 100 and i % 5 == 0 then s.Core.clearQuestCache(); s.UI.scheduleRefresh() end
+		if not full and shown() == OTHER then full = i end
+	end)
+	expect(full and full < 100 and shown() == OTHER and longest < 100, "Nor do quests that change all the time (whole in frame "
+		.. tostring(full) .. ", longest go " .. string.format("%.0f", longest) .. " ms)")
+
+	-- A quest accepted while the list fills: worked out anew, nothing of before is kept
+	go(function() map:SetMapID(1429) end)
+	for _ = 1, 6 do frame() end
+	taken[5040] = true
+	go(function() fire("QUEST_ACCEPTED", 5040) end)
+	settle()
+	closeMap()
+	openMap()
+	settle()
+	expect(QL.header("Available Quests (79)") ~= nil and QL.quest(5040)._item.inLog == true, "A quest accepted while the list fills is in the log's part afterwards")
+	taken[5040] = nil
+	s.Core.clearQuestCache()
+
+	-- Something else used up the time before our work came: the list comes in the next frame. An error of our own is told
+	local headers = s.Core.getQuestLogHeaders
+	s.Core.getQuestLogHeaders = function() s.Core.getQuestLogHeaders = headers; error("script ran too long", 0) end
+	go(s.UI.refreshAll)
+	settle()
+	expect(shown() == FULL and not errors(), "Stopped by the game in the middle, the list completes itself (" .. shown() .. ")")
+	s.Core.getQuestLogHeaders = function() error("broken", 0) end
+	s.UI.scheduleRefresh()
+	settle()
+	expect((errors() or ""):find("broken", 1, true) ~= nil, "A real error is still told in chat")
+	s.Core.getQuestLogHeaders = headers
+	chatLog[#chatLog] = "" -- the one asked for
+
+	-- Closing the map ends the work
+	s.Core.clearQuestCache()
+	go(s.UI.refreshAll)
+	frame()
+	closeMap()
+	looks = 0
+	for _ = 1, 5 do frame() end
+	expect(looks == 0, "With the map closed nothing goes on working")
+
+	C_QuestLog, WorldMapFrame, QuestMapFrame, InCombatLockdown, CreateFrame, debugprofilestop = old.log, old.map, old.qmf, old.combat, old.create, old.clock
+	QDB.QueryQuestSingle, QDB.IsDoableVerbose, QDB.QuestPointers = old.query, old.doable, old.pointers
+	mods.QuestieJourney.zoneMap[12], mods.QuestieJourney.zoneMap[9040], mods.ZoneDB.GetAreaIdByUiMapId = old.zone12, nil, old.area
+	QL.menu = old.menu
 end)();
 
 print("SIM DONE")

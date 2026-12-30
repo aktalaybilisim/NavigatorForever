@@ -22,16 +22,18 @@ local PerfCache = {
 	questCounts = {},
 	activeByZone = nil,
 	activeDungeons = nil,
-	activeDungeonGroups = {},
 	activeDungeonIds = nil,
 	focusMeta = {},
 	otherFaction = {},
 	entranceDungeons = {},
-	questStatus = {},  -- [quest id] = how the player stands with it, for the Dungeons tab
-	dungeonList = nil,
+	questStatus = {},  -- [quest id] = how the player stands with it, for quest chains and details
+	logHeaders = nil,  -- the Quest Log under the game's own headers (Core.getQuestLogHeaders)
+	logRecords = {},   -- [quest id] = the record of a quest in the log
+	zoneByName = nil,  -- [lower-case name] = uiMapID of the continents' zones and cities
 	logSig = nil,
 	logIdsSig = nil,
 	logUpdateQueued = false,
+	version = 0,       -- grows with every clearing: what was worked out before it is out of date
 }
 local savedDeathLoc = nil
 local savedPreDeathTarget = nil
@@ -50,11 +52,61 @@ local function copyDefaults(dst, src)
 	end
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- Long work in slices. The game stops an addon's code that runs too long in one go ("script ran too long"; in a fight
+-- after about 0.2 s, and the game's own work on the same key press seems to count too). So what the panel shows is worked
+-- out in a coroutine: its loops call Core.breathe(), which ends the slice when the time is used up, and the rest follows
+-- in the next frame. Called from anywhere else Core.breathe() does nothing.
+-- Lua cannot stop inside a pcall or a table.sort: never call it, or anything that calls it, from within one.
+
+local Slice = { co = nil, from = 0, stopAt = 0 }
+
+-- True inside a slice whose time is used up, or has less than room milliseconds left. The clock is shared by all addons
+-- and jumps back to 0 when one of them starts it anew
+function Core.isSliceOver(room)
+	if not Slice.co or coroutine.running() ~= Slice.co then return false end
+	local now = debugprofilestop()
+	return now + (room or 0) >= Slice.stopAt or now < Slice.from
+end
+
+function Core.breathe(room)
+	if Core.isSliceOver(room) then coroutine.yield() end
+end
+
+-- Lets a coroutine work for about ms milliseconds: true when it is done, false and the error when it failed, nil when
+-- there is more to do. Without the game's clock or timers it works to its end.
+function Core.runSlice(co, ms)
+	local co0, from0, stop0 = Slice.co, Slice.from, Slice.stopAt
+	if type(debugprofilestop) == "function" and C_Timer and C_Timer.After then
+		Slice.co, Slice.from = co, debugprofilestop()
+		Slice.stopAt = Slice.from + ms
+	else
+		Slice.co = nil
+	end
+	local ok, err = coroutine.resume(co)
+	Slice.co, Slice.from, Slice.stopAt = co0, from0, stop0
+	if not ok then return false, err end
+	if coroutine.status(co) == "dead" then return true end
+	return nil
+end
+
+-- Grows whenever quest or discovery data is thrown away
+function Core.getDataVersion()
+	return PerfCache.version
+end
+
 function Core.print(msg)
 	local text = "|cff4fc3f7Navigator Forever:|r " .. T(tostring(msg))
 	if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
 		DEFAULT_CHAT_FRAME:AddMessage(text)
 	end
+end
+
+-- Optional companion bridge to the standalone Dungeon Book Forever addon (nil when not installed)
+function Core.getDungeonBookAPI()
+	local api = _G and _G.DungeonBookForeverAPI
+	if type(api) == "table" then return api end
+	return nil
 end
 
 function Core.getPlayerFactionBit()
@@ -407,6 +459,7 @@ function Core.getExploredTextures(mapID)
 end
 
 function Core.clearExploreCache(mapID)
+	PerfCache.version = PerfCache.version + 1
 	PerfCache.worldSummary = nil
 	PerfCache.worldSummaryForever = nil
 	if mapID then
@@ -450,6 +503,7 @@ function Core.getWorldSummary()
 	if not z2a then return nil end
 	local totalAreas, exploredAreas, totalZones, doneZones = 0, 0, 0, 0
 	for zid, artID in pairs(z2a) do
+		Core.breathe()
 		-- Skip Alterac Valley battleground (1459) from world explorer totals
 		if zid ~= 1459 then
 			local a = Core.getZoneAnalysis(zid, artID)
@@ -581,6 +635,7 @@ local function queryQuestRewardsCompact(m, qid)
 end
 
 function Core.clearQuestCache(resetSpecialIndex, keepCounts)
+	PerfCache.version = PerfCache.version + 1
 	for k in pairs(questCache) do
 		questCache[k] = nil
 	end
@@ -596,8 +651,9 @@ function Core.clearQuestCache(resetSpecialIndex, keepCounts)
 	PerfCache.activeByZone = nil
 	PerfCache.activeDungeons = nil
 	PerfCache.activeDungeonIds = nil
-	for k in pairs(PerfCache.activeDungeonGroups) do
-		PerfCache.activeDungeonGroups[k] = nil
+	PerfCache.logHeaders = nil
+	for k in pairs(PerfCache.logRecords) do
+		PerfCache.logRecords[k] = nil
 	end
 	if not keepCounts then
 		for k in pairs(PerfCache.questCounts) do
@@ -605,9 +661,9 @@ function Core.clearQuestCache(resetSpecialIndex, keepCounts)
 		end
 	end
 	if resetSpecialIndex then
+		if not QuestieLoader then qMods = nil end
 		Special.starterIndex = nil
 		Special.starterZoneMapRef = nil
-		PerfCache.dungeonList = nil
 		for k in pairs(PerfCache.otherFaction) do PerfCache.otherFaction[k] = nil end
 		for k in pairs(PerfCache.entranceDungeons) do PerfCache.entranceDungeons[k] = nil end
 	end
@@ -811,6 +867,7 @@ function Core.getZoneQuestCounts(mapID)
 	for gi = 1, #groups do
 		local isOutdoorGroup = hasZoneGroup and gi == 1
 		for qid in pairs(groups[gi]) do
+			Core.breathe()
 			local qidNum = tonumber(qid)
 			if qidNum and not seen[qidNum] and (not pointers or pointers[qidNum]) then
 				seen[qidNum] = true
@@ -979,6 +1036,7 @@ local function collectGroupsQuestSummary(m, groups, forceRaid)
 
 	for _, group in ipairs(groups) do
 	for qid in pairs(group.quests) do
+		Core.breathe()
 		local qidNum = tonumber(qid)
 		if qidNum and not seen[qidNum] and (not pointers or pointers[qidNum]) then
 			seen[qidNum] = true
@@ -1017,10 +1075,10 @@ local function collectGroupsQuestSummary(m, groups, forceRaid)
 							or state == DS.NO_PREQUESTGROUP
 							or state == DS.PARENT_INACTIVE then
 							local status, prio
-							if state == DS.QUEST_LOG or state == DS.EXCLUSIVE_IN_QUEST_LOG or state == DS.PARENT_ACTIVE then
+							if state == DS.QUEST_LOG or state == DS.EXCLUSIVE_IN_QUEST_LOG then
 								active = active + 1
 								status, prio = "active", 2
-							elseif state == DS.AVAILABLE then
+							elseif state == DS.AVAILABLE or state == DS.PARENT_ACTIVE then
 								available = available + 1
 								status, prio = "available", 1
 							else
@@ -1080,6 +1138,7 @@ function Core.getZoneQuestSummary(mapID)
 	local az = activeByZone and activeByZone[mapID] or nil
 	if az and az.quests then
 		for i = 1, #az.quests do
+			Core.breathe()
 			local aq = az.quests[i]
 			if aq and aq.id and not added[aq.id] then
 				added[aq.id] = true
@@ -1129,6 +1188,7 @@ function Core.getZoneQuestSummary(mapID)
 				return logMeta[qid]
 			end
 			for i = 1, #qlist do
+				Core.breathe()
 				local entry = qlist[i]
 				local qid = type(entry) == "table" and tonumber(entry.questID) or nil
 				if qid and qid > 0 and not added[qid] and isQuestOnLogAPI(qid)
@@ -1313,6 +1373,7 @@ function Special.ensureStarterIndex(m)
 		local bucket = zm[sortId]
 		if type(bucket) == "table" then
 			for qid in pairs(bucket) do
+				Core.breathe()
 				local qidNum = tonumber(qid)
 				if qidNum then
 					local okS, startedBy = pcall(QDB.QueryQuestSingle, qidNum, "startedBy")
@@ -1804,22 +1865,9 @@ function Special.resolveStaticObjectiveLocation(m, questId, preferredMapID)
 	return fallback
 end
 
-function Special.formatZoneNames(mapList, excludeMapID)
-	if type(mapList) ~= "table" or #mapList == 0 then return nil end
-	local names, seen = {}, {}
-	for i = 1, #mapList do
-		local mid = mapList[i]
-		if mid ~= excludeMapID then
-			local nm = Core.getMapName(mid)
-			if type(nm) == "string" and nm ~= "" and not seen[nm] then
-				seen[nm] = true
-				names[#names + 1] = nm
-			end
-		end
-	end
-	if #names == 0 then return nil end
-	if #names <= 2 then return table.concat(names, ", ") end
-	return names[1] .. ", " .. names[2] .. " +" .. tostring(#names - 2)
+-- The game's log also holds entries it never shows (tasks of an area, bounties, hidden ones)
+function Special.isListedInLog(info)
+	return not (info.isHidden or info.isTask or info.isBounty)
 end
 
 -- Scan Blizzard's live Quest Log for active quests under Crafting/Profession/Class headers
@@ -1857,7 +1905,7 @@ function Special.scanQuestLogActive(m, seenIds, outList)
 				if okI and type(info) == "table" then
 					if info.isHeader then
 						curHeader = (type(info.title) == "string" and not ns.isSecret(info.title)) and info.title or nil
-					elseif info.questID then
+					elseif info.questID and Special.isListedInLog(info) then
 						consider(info.questID, info.title, info.level)
 					end
 				end
@@ -1929,10 +1977,6 @@ function Special.buildQuestRecord(m, qidNum, status, prio, cat, mapID, onMap, wo
 		isRaid = okR and r == true
 	end
 	local targetMapID = onMap and mapID or (workMaps and workMaps.primaryMapID) or nil
-	local targetZonesText = nil
-	if not onMap and workMaps then
-		targetZonesText = Special.formatZoneNames(workMaps.mapList, mapID)
-	end
 	return {
 		id = qidNum,
 		name = qName,
@@ -1955,7 +1999,6 @@ function Special.buildQuestRecord(m, qidNum, status, prio, cat, mapID, onMap, wo
 		specialCatEn = cat.en,
 		onMap = onMap and true or false,
 		targetMapID = targetMapID,
-		targetZonesText = targetZonesText,
 	}
 end
 
@@ -2054,6 +2097,7 @@ function Core.getSpecialQuestGroups(mapID)
 	end
 
 	for i = 1, #activeCandidates do
+		Core.breathe()
 		local c = activeCandidates[i]
 		local isDone = Core.isQuestComplete(c.qid)
 		local work = Special.collectActiveWorkMaps(m, c.qid, isDone, blizzMapQuestSet, mapID)
@@ -2084,6 +2128,7 @@ function Core.getSpecialQuestGroups(mapID)
 		local areaStarters = starterIdx[areaId]
 		if type(areaStarters) == "table" then
 			for i = 1, #areaStarters do
+				Core.breathe()
 				local entry = areaStarters[i]
 				local qidNum = entry.qid
 				if qidNum and not seen[qidNum] and (not pointers or pointers[qidNum]) then
@@ -2110,9 +2155,9 @@ function Core.getSpecialQuestGroups(mapID)
 								or state == DS.NO_PREQUESTGROUP
 								or state == DS.PARENT_INACTIVE) then
 								local status, prio
-								if state == DS.QUEST_LOG or state == DS.EXCLUSIVE_IN_QUEST_LOG or state == DS.PARENT_ACTIVE or isQuestOnLogAPI(qidNum) then
+								if state == DS.QUEST_LOG or state == DS.EXCLUSIVE_IN_QUEST_LOG or isQuestOnLogAPI(qidNum) then
 									status, prio = "active", 2
-								elseif state == DS.AVAILABLE then
+								elseif state == DS.AVAILABLE or state == DS.PARENT_ACTIVE then
 									status, prio = "available", 1
 								else
 									status, prio = "locked", 3
@@ -2549,6 +2594,8 @@ function Core.getActiveQuestsByZone()
 		end
 	end
 
+	-- The log is read in one go, for its lines may move while the work on them pauses
+	local entries = {}
 	local scanned = false
 	if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
 		local okN, numEntries = pcall(C_QuestLog.GetNumQuestLogEntries)
@@ -2560,8 +2607,8 @@ function Core.getActiveQuestsByZone()
 				if okI and type(info) == "table" then
 					if info.isHeader then
 						curHeader = (type(info.title) == "string" and not ns.isSecret(info.title)) and info.title or nil
-					elseif info.questID then
-						addQuest(info.questID, info.title, info.level, nil, curHeader)
+					elseif info.questID and Special.isListedInLog(info) then
+						entries[#entries + 1] = { id = info.questID, title = info.title, level = info.level, header = curHeader }
 					end
 				end
 			end
@@ -2577,11 +2624,16 @@ function Core.getActiveQuestsByZone()
 					if isHeader then
 						curHeader = (type(title) == "string" and not ns.isSecret(title)) and title or nil
 					elseif qid then
-						addQuest(qid, title, level, isComplete == 1, curHeader)
+						entries[#entries + 1] = { id = qid, title = title, level = level, done = isComplete == 1, header = curHeader }
 					end
 				end
 			end
 		end
+	end
+	for i = 1, #entries do
+		Core.breathe()
+		local e = entries[i]
+		addQuest(e.id, e.title, e.level, e.done, e.header)
 	end
 
 	local function sortActiveList(a, b)
@@ -2603,85 +2655,155 @@ function Core.getActiveQuestsByZone()
 	return byZone
 end
 
--- Returns per-dungeon collapsible active quest groups for continent / world maps (Kalimdor, Eastern Kingdoms, Azeroth).
--- Built from the cached single-pass Quest Log scan (zero heavy zone-summary scans).
-function Core.getActiveDungeonGroups(mapID)
-	if not mapID or not (ns.CONTINENT_MAPS and ns.CONTINENT_MAPS[mapID]) then return {} end
-	local cacheKey = (ns.lang or "en") .. ":" .. tostring(mapID)
-	local cached = PerfCache.activeDungeonGroups[cacheKey]
-	if cached ~= nil then return cached end
+-- ---------------------------------------------------------------------------------------------
+-- The player's Quest Log as the game lists it
 
-	Core.getActiveQuestsByZone()
-	local rawList = PerfCache.activeDungeons or {}
-	local m = getQuestieModules()
-	local groups = {}
+-- The log's headers in the game's order, each with its quests: { title, quests = { { id, name, level } }, folded }.
+-- Quests that stand under no header come under one without a title. A header the player folded in the game's own log whose
+-- quests the game then keeps back (Classic Era does) is marked "folded".
+function Core.getQuestLogHeaders()
+	if PerfCache.logHeaders then return PerfCache.logHeaders end
+	local headers, cur = {}, nil
+	local function words(v)
+		return type(v) == "string" and not ns.isSecret(v) and v ~= "" and v or nil
+	end
+	local function addHeader(title, folded)
+		cur = { title = words(title), folded = (not ns.isSecret(folded)) and folded and true or false, quests = {} }
+		headers[#headers + 1] = cur
+	end
+	local function addQuest(qid, title, level, hidden)
+		if not cur then addHeader(nil, false) end
+		cur.folded = false
+		if hidden or type(qid) ~= "number" or ns.isSecret(qid) or qid <= 0 then return end
+		if type(level) ~= "number" or ns.isSecret(level) then level = 0 end
+		cur.quests[#cur.quests + 1] = {
+			id = qid,
+			name = words(title) or Core.getQuestTitle(qid) or ("Quest #" .. tostring(qid)),
+			level = level,
+		}
+	end
 
-	for i = 1, #rawList do
-		local dg = rawList[i]
-		local entCont = dg.entranceMapID and resolveContinentForMap(dg.entranceMapID) or nil
-		local include = (mapID == 947) or (entCont == mapID)
-		if not include and not entCont then
-			-- Unknown entrance continent: show if any quest has live work on this continent, or if no continent resolved at all
-			local hasOtherCont = false
-			for qi = 1, #dg.quests do
-				local wm = dg.quests[qi].workMaps
-				if wm then
-					for wi = 1, #wm do
-						local wc = resolveContinentForMap(wm[wi])
-						if wc == mapID then include = true; break
-						elseif wc then hasOtherCont = true end
+	local scanned = false
+	if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
+		local okN, n = pcall(C_QuestLog.GetNumQuestLogEntries)
+		if okN and type(n) == "number" and not ns.isSecret(n) and n > 0 then
+			scanned = true
+			for i = 1, n do
+				local okI, info = pcall(C_QuestLog.GetInfo, i)
+				if okI and type(info) == "table" then
+					if info.isHeader then
+						addHeader(info.title, info.isCollapsed)
+					else
+						addQuest(info.questID, info.title, info.level, not Special.isListedInLog(info))
 					end
 				end
-				if include then break end
 			end
-			if not include and not hasOtherCont then include = true end
 		end
-		if include and #dg.quests > 0 then
-			local entName = dg.entranceMapID and Core.getMapName(dg.entranceMapID) or nil
-			local recs, compCount = {}, 0
-			for qi = 1, #dg.quests do
-				local aq = dg.quests[qi]
-				if aq.complete then compCount = compCount + 1 end
-				local rec = buildMissingQuestRecord(m, aq.id, "active", 2, dg.name, aq.name, aq.level, dg.isRaid or aq.isRaid)
-				rec.contDungeon = true
-				rec.entranceMapID = dg.entranceMapID
-				rec.entranceNx = dg.entranceNx
-				rec.entranceNy = dg.entranceNy
-				local wm = aq.workMaps
-				if aq.complete and wm and #wm > 0 then
-					rec.targetMapID = wm[1]
-					rec.targetZonesText = Special.formatZoneNames(wm, nil)
-				else
-					rec.targetMapID = dg.entranceMapID or (wm and wm[1]) or nil
-					rec.targetZonesText = entName or (wm and Special.formatZoneNames(wm, nil)) or nil
+	end
+	if not scanned and GetNumQuestLogEntries and GetQuestLogTitle then
+		local okN, n = pcall(GetNumQuestLogEntries)
+		if okN and type(n) == "number" and not ns.isSecret(n) then
+			for i = 1, n do
+				local okT, title, level, _, isHeader, isCollapsed, _, _, qid = pcall(GetQuestLogTitle, i)
+				if okT then
+					if isHeader then
+						addHeader(title, isCollapsed)
+					else
+						addQuest(qid, title, level)
+					end
 				end
-				recs[#recs + 1] = rec
 			end
-			groups[#groups + 1] = {
-				catKey = dg.catKey,
-				name = dg.name,
-				isRaid = dg.isRaid == true,
-				entranceMapID = dg.entranceMapID,
-				entranceZoneName = entName,
-				entranceNx = dg.entranceNx,
-				entranceNy = dg.entranceNy,
-				minLvl = dg.minLvl,
-				maxLvl = dg.maxLvl,
-				completeCount = compCount,
-				quests = recs,
-			}
 		end
 	end
 
-	table.sort(groups, function(a, b)
-		local aComp = (a.completeCount or 0) > 0
-		local bComp = (b.completeCount or 0) > 0
-		if aComp ~= bComp then return aComp end
-		return (a.name or "") < (b.name or "")
-	end)
+	local out = {}
+	for i = 1, #headers do
+		local h = headers[i]
+		if #h.quests > 0 or h.folded then out[#out + 1] = h end
+	end
+	PerfCache.logHeaders = out
+	return out
+end
 
-	PerfCache.activeDungeonGroups[cacheKey] = groups
-	return groups
+-- The record (see buildMissingQuestRecord) of a quest in the log, wherever its work is
+function Core.getLogQuestRecord(qid, name, level)
+	local rec = PerfCache.logRecords[qid]
+	if rec then return rec end
+	Core.getActiveQuestsByZone()
+	local dungeon, isRaid = nil, false
+	for _, dg in ipairs(PerfCache.activeDungeons or {}) do
+		if dg.seenIds[qid] then
+			dungeon, isRaid = dg.name, dg.isRaid == true
+			break
+		end
+	end
+	rec = buildMissingQuestRecord(getQuestieModules(), qid, "active", 2, dungeon, name, level, isRaid)
+	PerfCache.logRecords[qid] = rec
+	return rec
+end
+
+-- The place a Quest Log header is about: { mapID, zoneName }, for a dungeon the zone of its entrance, with dungeon, isRaid
+-- and its levels. nil for a header that is no place ("Hunter", "Fishing").
+function Core.getLogHeaderPlace(title, quests)
+	if type(title) ~= "string" or title == "" then return nil end
+	Core.getActiveQuestsByZone()
+	local dungeons = PerfCache.activeDungeons or {}
+	local function dungeonPlace(dg)
+		return {
+			mapID = dg.entranceMapID,
+			zoneName = dg.entranceMapID and Core.getMapName(dg.entranceMapID) or nil,
+			dungeon = true,
+			isRaid = dg.isRaid == true,
+			minLvl = dg.minLvl,
+			maxLvl = dg.maxLvl,
+		}
+	end
+	local key = normDungeonName(title)
+	for _, dg in ipairs(dungeons) do
+		if key ~= "" and normDungeonName(dg.name) == key then return dungeonPlace(dg) end
+	end
+	if not PerfCache.zoneByName then
+		local byName = {}
+		for mid in pairs(CAPITAL_CONTINENT) do byName[Core.getMapName(mid):lower()] = mid end
+		for _, cid in ipairs({ 1414, 1415 }) do
+			for _, z in ipairs(Explore.getContinentZones(cid, ns.isForever) or {}) do
+				byName[Core.getMapName(z[1]):lower()] = z[1]
+			end
+		end
+		PerfCache.zoneByName = byName
+	end
+	local mid = PerfCache.zoneByName[title:lower()]
+	if mid then return { mapID = mid, zoneName = Core.getMapName(mid) } end
+	-- A dungeon the game's log calls by another name than Questie: found by its quests
+	local first = quests and quests[1]
+	for _, dg in ipairs(dungeons) do
+		if first and dg.seenIds[first.id] then return dungeonPlace(dg) end
+	end
+	return nil
+end
+
+-- What the game calls a quest in the log: "elite", "dungeon", "raid", "pvp", or nil for a plain one
+Special.QUEST_KINDS = { [1] = "elite", [41] = "pvp", [62] = "raid", [81] = "dungeon" }
+function Core.getQuestKind(qid)
+	local tagID = nil
+	if C_QuestLog and C_QuestLog.GetQuestTagInfo then
+		local ok, info = pcall(C_QuestLog.GetQuestTagInfo, qid)
+		if ok and type(info) == "table" then tagID = info.tagID end
+	elseif type(_G.GetQuestTagInfo) == "function" then
+		local ok, id = pcall(_G.GetQuestTagInfo, qid)
+		if ok then tagID = id end
+	end
+	if type(tagID) ~= "number" or ns.isSecret(tagID) then return nil end
+	return Special.QUEST_KINDS[tagID]
+end
+
+-- What the game's log says under a finished quest: where to bring it ("Return to ...")
+function Core.getQuestCompletionText(qid)
+	local fn = _G.GetQuestLogCompletionText
+	local idx = type(fn) == "function" and Core.getQuestLogIndex(qid)
+	if not idx then return nil end
+	local ok, text = pcall(fn, idx)
+	return ok and type(text) == "string" and not ns.isSecret(text) and text ~= "" and text or nil
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -3034,7 +3156,7 @@ local function scanActiveInstanceQuests(m, inst, addedIds)
 				if okI and type(info) == "table" then
 					if info.isHeader then
 						curHeader = (type(info.title) == "string" and not ns.isSecret(info.title)) and info.title or nil
-					elseif info.questID then
+					elseif info.questID and Special.isListedInLog(info) then
 						consider(info.questID, info.title, info.level)
 					end
 				end
@@ -3089,6 +3211,7 @@ function Core.getInstanceQuestSummary(inst)
 
 	local extraActive = scanActiveInstanceQuests(m, inst, added)
 	for i = 1, #extraActive do
+		Core.breathe()
 		local e = extraActive[i]
 		active = active + 1
 		missing[#missing + 1] = buildMissingQuestRecord(m, e.qid, "active", 2, inst.name, e.logTitle, e.logLevel, inst.isRaid)
@@ -3129,124 +3252,7 @@ function Core.getInstanceQuestSummary(inst)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- The Dungeons tab: every dungeon and raid with the player's quests for it and the quests to be done before them
-
--- Questie keeps these among its dungeons, but nobody goes there for a dungeon's quests: the battlegrounds, the tram,
--- the two halls of honour and the Darkmoon Faire
-Special.NOT_DUNGEONS = { [2597] = true, [3277] = true, [3358] = true, [2257] = true, [2917] = true, [2918] = true, [5861] = true }
-
--- Our own entrance and levels for a dungeon's English name: { mapID, nx, ny, minLvl, maxLvl, isRaid }, or nil
-function Special.dungeonMeta(name)
-	local index = Special.dungeonMetaIndex
-	if not index then
-		index = {}
-		local function add(alias, meta, over)
-			local k = normDungeonName(alias)
-			if k ~= "" and (over or not index[k]) then index[k] = meta end
-		end
-		for mid, list in pairs(ns.DUNGEONS or {}) do
-			for _, e in ipairs(list) do
-				if not e[7] or ns.isForever then
-					local meta = { mapID = mid, nx = e[1], ny = e[2], minLvl = e[4], maxLvl = e[5], isRaid = e[6] == true }
-					add(e[3], meta)
-					add((e[3]:gsub("%s*%b()", "")), meta)
-				end
-			end
-		end
-		for _, e in ipairs(Special.EXTRA_DUNGEONS) do
-			add(e[1], { mapID = e[2], nx = e[3], ny = e[4], minLvl = e[5], maxLvl = e[6], isRaid = e[7] == true }, true)
-		end
-		Special.dungeonMetaIndex = index
-	end
-	return index[normDungeonName(name)]
-end
-
--- The dungeons and raids Questie has quests for, for this character's race and class. Wings with a place of their own
--- in Questie (Dire Maul) are one dungeon here. maps = the zones one of its entrances is in.
-function Core.getDungeonList()
-	local m = getQuestieModules()
-	local ZDB = m and m.ZoneDB
-	if not ZDB or type(ZDB.GetDungeons) ~= "function" then return {} end
-	if PerfCache.dungeonList then return PerfCache.dungeonList end
-	local okD, dungeons = pcall(ZDB.GetDungeons, ZDB)
-	if not okD or type(dungeons) ~= "table" then return {} end
-
-	local ids = {}
-	for id, entry in pairs(dungeons) do
-		if type(id) == "number" and not Special.NOT_DUNGEONS[id] and type(entry) == "table" and type(entry[1]) == "string" then
-			ids[#ids + 1] = id
-		end
-	end
-	table.sort(ids)
-
-	local list, byKey = {}, {}
-	for _, id in ipairs(ids) do
-		local entry = dungeons[id]
-		local key = normDungeonName(entry[1])
-		local areas = { id }
-		if type(entry[2]) == "table" then
-			for _, alt in ipairs(entry[2]) do areas[#areas + 1] = alt end
-		end
-		local quests = nil
-		for _, aid in ipairs(areas) do
-			for qid in pairs(type(m.Journey.zoneMap[aid]) == "table" and m.Journey.zoneMap[aid] or {}) do
-				local n = tonumber(qid)
-				if n then
-					quests = quests or {}
-					quests[n] = true
-				end
-			end
-		end
-		local d = byKey[key]
-		if quests and not d then
-			local meta = Special.dungeonMeta(entry[1]) or {}
-			local name = entry[1]
-			if type(ZDB.GetLocalizedDungeonName) == "function" then
-				local okN, n = pcall(ZDB.GetLocalizedDungeonName, ZDB, id)
-				if okN and type(n) == "string" and n ~= "" and not ns.isSecret(n) then name = n end
-			end
-			d = {
-				key = key, id = id, name = name, questIds = {}, areaIds = {}, maps = {},
-				mapID = meta.mapID, nx = meta.nx, ny = meta.ny,
-				minLvl = meta.minLvl, maxLvl = meta.maxLvl, isRaid = meta.isRaid == true,
-			}
-			if meta.mapID then d.maps[meta.mapID] = true end
-			byKey[key] = d
-			list[#list + 1] = d
-		end
-		if d then
-			for _, aid in ipairs(areas) do d.areaIds[aid] = true end
-			for qid in pairs(quests or {}) do d.questIds[qid] = true end
-			for _, loc in ipairs(type(entry[4]) == "table" and entry[4] or {}) do
-				local okM, mid = pcall(ZDB.GetUiMapIdByAreaId, ZDB, loc[1])
-				if okM and type(mid) == "number" then
-					d.maps[mid] = true
-					if not d.mapID then d.mapID, d.nx, d.ny = mid, (loc[2] or 0) / 100, (loc[3] or 0) / 100 end
-				end
-			end
-		end
-	end
-	-- A dungeon we have no levels for takes them from its quests
-	for _, d in ipairs(list) do
-		if not d.minLvl then
-			for qid in pairs(d.questIds) do
-				local _, lvl = queryQuestNameAndLevel(m.DB, qid)
-				if lvl > 0 then
-					d.minLvl = math.min(d.minLvl or lvl, lvl)
-					d.maxLvl = math.max(d.maxLvl or lvl, lvl)
-				end
-			end
-		end
-	end
-	table.sort(list, function(a, b)
-		if a.isRaid ~= b.isRaid then return b.isRaid end
-		if (a.minLvl or 0) ~= (b.minLvl or 0) then return (a.minLvl or 0) < (b.minLvl or 0) end
-		if (a.maxLvl or 0) ~= (b.maxLvl or 0) then return (a.maxLvl or 0) < (b.maxLvl or 0) end
-		return a.name < b.name
-	end)
-	if #list > 0 then PerfCache.dungeonList = list end
-	return list
-end
+-- Quest chain analysis & giver/finisher resolution (used by Quest Details & right-click menu)
 
 -- How the player stands with a quest: "done", "active" (in the log), "available", "locked" (another quest comes first),
 -- "level" or "reputation" (too low for it), or nil when it is none of theirs: the other faction's, another class's,
@@ -3291,173 +3297,334 @@ function Special.questStatus(m, qid)
 	return status
 end
 
--- The quests still to be done before this one, in the order they are to be done: { { id, status }, ... }
-function Special.questsBefore(m, questId)
-	local out, seen = {}, { [questId] = true }
-	local function visit(qid, depth)
-		local pres, mode = getQuestPreIDs(m.DB, qid)
-		if not pres then
-			-- Not a quest that must be finished, but one that must be in the log (or done) for this one to show up
-			for _, field in ipairs({ "parentQuest", "availableStartingWith" }) do
-				local okP, p = pcall(m.DB.QueryQuestSingle, qid, field)
-				if okP and type(p) == "number" and p > 0 then pres, mode = { p }, "one" break end
-			end
-		end
-		if not pres then return end
-		local todo = {}
-		for _, p in ipairs(pres) do
-			p = type(p) == "number" and math.abs(p) or 0 -- Questie marks some with a minus
-			local st = p > 0 and Special.questStatus(m, p) or nil
-			if mode == "one" and st == "done" then return end
-			if st and st ~= "done" then todo[#todo + 1] = { id = p, status = st } end
-		end
-		if mode == "one" and #todo > 1 then
-			-- Any one of them will do: the one in the log, else one that can be taken now, else the first
-			local rank = { active = 1, available = 2 }
-			local best = todo[1]
-			for i = 2, #todo do
-				if (rank[todo[i].status] or 3) < (rank[best.status] or 3) then best = todo[i] end
-			end
-			todo = { best }
-		end
-		for _, t in ipairs(todo) do
-			if not seen[t.id] then
-				seen[t.id] = true
-				if t.status ~= "active" and t.status ~= "available" and depth < 40 then visit(t.id, depth + 1) end
-				out[#out + 1] = t
+-- Returns ALL prerequisite groups for a quest (supports quests having BOTH preQuestSingle AND preQuestGroup,
+-- plus parentQuest / availableStartingWith fallback).
+function Special.getPreGroups(QDB, qid)
+	local groups = {}
+	local okS, preS = pcall(QDB.QueryQuestSingle, qid, "preQuestSingle")
+	if okS and type(preS) == "table" and #preS > 0 then
+		groups[#groups + 1] = { ids = preS, mode = "one" }
+	end
+	local okG, preG = pcall(QDB.QueryQuestSingle, qid, "preQuestGroup")
+	if okG and type(preG) == "table" and #preG > 0 then
+		groups[#groups + 1] = { ids = preG, mode = "all" }
+	end
+	if #groups == 0 then
+		for _, field in ipairs({ "parentQuest", "availableStartingWith" }) do
+			local okP, p = pcall(QDB.QueryQuestSingle, qid, field)
+			if okP and type(p) == "number" and p > 0 then
+				groups[#groups + 1] = { ids = { p }, mode = "one" }
+				break
 			end
 		end
 	end
-	visit(questId, 1)
-	return out
+	return groups
 end
 
--- What is already known of a dungeon's quests without working anything out: summary (or nil), known
-function Core.peekDungeonQuests(dungeon)
-	local cached = questCache["dungeon:" .. dungeon.key]
-	return cached or nil, cached ~= nil
-end
-
--- The player's quests for a dungeon that are not done: first the ones in the log, then the ones to be taken now, then
--- the ones that need something first. `steps` has the quests to be done before it, in their order (none for most). A
--- quest that several others need is one and the same record in all of them, also when it is one of the dungeon's own.
-function Core.getDungeonQuests(dungeon)
-	local cacheKey = "dungeon:" .. dungeon.key
-	local cached = questCache[cacheKey]
-	if cached ~= nil then return cached or nil end
-	local m = getQuestieModules()
-	if not m then return nil end
-
-	local sum = { quests = {}, completed = 0, available = 0, active = 0, locked = 0 }
-	local own = {}
-	local pLvl = Core.getPlayerLevel()
-	local function record(qid, status, title, level)
-		local shown = (status == "level" or status == "reputation") and "locked" or status
-		local prio = status == "active" and 1 or (status == "available" and 2 or 3)
-		local rec = buildMissingQuestRecord(m, qid, shown, prio, dungeon.name, title, level, dungeon.isRaid)
-		if shown ~= "active" then
-			local okR, need = pcall(m.DB.QueryQuestSingle, qid, "requiredLevel")
-			if okR and type(need) == "number" and type(pLvl) == "number" and need > pLvl then rec.needLevel = need end
-			rec.needReputation = status == "reputation"
-		end
-		return rec
-	end
-	local function addOwn(qid, status, title, level)
-		local rec = record(qid, status, title, level)
-		own[qid] = rec
-		sum[rec.status] = sum[rec.status] + 1
-		sum.quests[#sum.quests + 1] = rec
-	end
-
-	for qid in pairs(dungeon.questIds) do
-		local status = Special.questStatus(m, qid)
-		if status == "done" then
-			sum.completed = sum.completed + 1
-		elseif status then
-			addOwn(qid, status)
-		end
-	end
-	-- Quests in the log that the game files under this dungeon, but Questie does not (or does not know)
-	Core.getActiveQuestsByZone()
-	for _, dg in ipairs(PerfCache.activeDungeons or {}) do
-		local k = normDungeonName(dg.name)
-		if k == dungeon.key or k == normDungeonName(dungeon.name) then
-			for _, aq in ipairs(dg.quests) do
-				if not own[aq.id] then addOwn(aq.id, "active", aq.name, aq.level) end
+-- Shallow chain depth estimator so OR-branches ("one") pick the shortest actionable path instead of an arbitrary long one.
+function Special.estimateChainDepth(m, qid, depth, memo, visiting)
+	if depth > 12 then return 12 end
+	if memo[qid] ~= nil then return memo[qid] end
+	if visiting[qid] then return 12 end
+	local st = Special.questStatus(m, qid)
+	if not st then return 20 end
+	if st == "done" then memo[qid] = 0; return 0 end
+	if st == "active" or st == "available" then memo[qid] = 1; return 1 end
+	visiting[qid] = true
+	local groups = Special.getPreGroups(m.DB, qid)
+	local total = 1
+	for _, g in ipairs(groups) do
+		if g.mode == "one" then
+			local best = nil
+			for _, raw in ipairs(g.ids) do
+				local p = type(raw) == "number" and math.abs(raw) or 0
+				if p > 0 then
+					local pst = Special.questStatus(m, p)
+					if pst == "done" then best = 0; break end
+					if pst then
+						local d = Special.estimateChainDepth(m, p, depth + 1, memo, visiting)
+						if not best or d < best then best = d end
+					end
+				end
 			end
-		end
-	end
-	if #sum.quests == 0 and sum.completed == 0 then
-		questCache[cacheKey] = false
-		return nil
-	end
-
-	for _, rec in ipairs(sum.quests) do
-		rec.complete = rec.status == "active" and Core.isQuestComplete(rec.id) or false
-	end
-	for _, rec in ipairs(sum.quests) do
-		rec.steps = {}
-		for i, t in ipairs(rec.status == "locked" and Special.questsBefore(m, rec.id) or {}) do
-			local step = own[t.id]
-			if not step then
-				step = record(t.id, t.status)
-				step.dungeon, step.steps = nil, {}
-				step.complete = t.status == "active" and Core.isQuestComplete(t.id) or false
-				own[t.id] = step
-			end
-			rec.steps[i] = step
-		end
-	end
-	table.sort(sum.quests, function(a, b)
-		if a.complete ~= b.complete then return a.complete end
-		if a.prio ~= b.prio then return a.prio < b.prio end
-		if #a.steps ~= #b.steps then return #a.steps < #b.steps end
-		if a.level ~= b.level then return a.level < b.level end
-		if a.name ~= b.name then return a.name < b.name end
-		return a.id < b.id
-	end)
-	questCache[cacheKey] = sum
-	return sum
-end
-
--- Who gives a quest and where: as resolveQuestStartLocation, and for someone who stands inside a dungeon the dungeon's
--- entrance (inside = true). A quest that starts from an item has no place: nil and the item's name.
-function Core.getQuestGiver(questId, preferredMapID)
-	local loc = Core.resolveQuestStartLocation(questId, preferredMapID)
-	if loc then return loc end
-	local m = getQuestieModules()
-	if not m or not questId then return nil end
-	local QDB, ZDB = m.DB, m.ZoneDB
-	local okS, by = pcall(QDB.QueryQuestSingle, questId, "startedBy")
-	if not okS or type(by) ~= "table" then return nil end
-	if type(ZDB.GetDungeonLocation) == "function" then
-		for group, query in ipairs({ QDB.QueryNPCSingle or false, QDB.QueryObjectSingle or false }) do
-			for _, eid in ipairs(query and type(by[group]) == "table" and by[group] or {}) do
-				local okSp, spawns = pcall(query, eid, "spawns")
-				for aid in pairs(okSp and type(spawns) == "table" and spawns or {}) do
-					local okL, locs = pcall(ZDB.GetDungeonLocation, ZDB, aid)
-					local at = okL and type(locs) == "table" and locs[1]
-					local okM, mid = pcall(ZDB.GetUiMapIdByAreaId, ZDB, at and at[1])
-					if at and okM and type(mid) == "number" and type(at[2]) == "number" and type(at[3]) == "number" then
-						local okN, name = pcall(query, eid, "name")
-						return {
-							mapID = mid, nx = at[2] / 100, ny = at[3] / 100, inside = true,
-							giverName = okN and type(name) == "string" and name or nil,
-							giverKind = group == 1 and "NPC" or "Object",
-						}
+			total = total + (best or 0)
+		else
+			for _, raw in ipairs(g.ids) do
+				local p = type(raw) == "number" and math.abs(raw) or 0
+				if p > 0 then
+					local pst = Special.questStatus(m, p)
+					if pst and pst ~= "done" then
+						total = total + Special.estimateChainDepth(m, p, depth + 1, memo, visiting)
 					end
 				end
 			end
 		end
 	end
-	if type(by[3]) == "table" and type(by[3][1]) == "number" and QDB.QueryItemSingle then
-		local okN, name = pcall(QDB.QueryItemSingle, by[3][1], "name")
-		if okN and type(name) == "string" and name ~= "" then return nil, name end
+	visiting[qid] = nil
+	memo[qid] = total
+	return total
+end
+
+-- Full chain analysis for a quest:
+--   steps          = remaining prerequisites in execution order: { { id, status }, ... }
+--   completedSteps = already-completed prerequisites in execution order: { { id, name, level }, ... }
+--   completedCount = #completedSteps
+--   totalSteps     = completedCount + #steps + 1 (counting questId itself as the final step)
+function Special.analyzeQuestChain(m, questId)
+	local steps, completedSteps = {}, {}
+	local seenStep, seenDone = { [questId] = true }, { [questId] = true }
+	local depthMemo = {}
+
+	local function walkDone(qid, depth)
+		if depth > 40 then return end
+		local groups = Special.getPreGroups(m.DB, qid)
+		for _, g in ipairs(groups) do
+			for _, raw in ipairs(g.ids) do
+				local p = type(raw) == "number" and math.abs(raw) or 0
+				if p > 0 and not seenDone[p] and Special.questStatus(m, p) == "done" then
+					seenDone[p] = true
+					walkDone(p, depth + 1)
+					local pn, pl = queryQuestNameAndLevel(m.DB, p)
+					completedSteps[#completedSteps + 1] = { id = p, name = pn, level = pl }
+					if g.mode == "one" then break end
+				end
+			end
+		end
+	end
+
+	local function rankCandidate(t)
+		if t.status == "active" then return 0 end
+		if t.status == "available" then
+			local okS, by = pcall(m.DB.QueryQuestSingle, t.id, "startedBy")
+			local itemOnly = okS and type(by) == "table"
+				and (type(by[1]) ~= "table" or #by[1] == 0)
+				and (type(by[2]) ~= "table" or #by[2] == 0)
+				and type(by[3]) == "table" and #by[3] > 0
+			return itemOnly and 120 or 100
+		end
+		if t.status == "locked" then
+			return 200 + Special.estimateChainDepth(m, t.id, 1, depthMemo, {}) * 5
+		end
+		if t.status == "level" then return 400 end
+		return 500
+	end
+
+	local function visit(qid, depth)
+		if depth > 40 then return end
+		local groups = Special.getPreGroups(m.DB, qid)
+		for _, g in ipairs(groups) do
+			local todo, satisfiedBy = {}, nil
+			for _, raw in ipairs(g.ids) do
+				local p = type(raw) == "number" and math.abs(raw) or 0 -- Questie marks some with a minus
+				local st = p > 0 and Special.questStatus(m, p) or nil
+				if g.mode == "one" and st == "done" then
+					satisfiedBy = p
+					break
+				end
+				if st == "done" then
+					if not seenDone[p] then
+						seenDone[p] = true
+						walkDone(p, depth + 1)
+						local pn, pl = queryQuestNameAndLevel(m.DB, p)
+						completedSteps[#completedSteps + 1] = { id = p, name = pn, level = pl }
+					end
+				elseif st then
+					todo[#todo + 1] = { id = p, status = st }
+				end
+			end
+			if satisfiedBy then
+				if not seenDone[satisfiedBy] then
+					seenDone[satisfiedBy] = true
+					walkDone(satisfiedBy, depth + 1)
+					local pn, pl = queryQuestNameAndLevel(m.DB, satisfiedBy)
+					completedSteps[#completedSteps + 1] = { id = satisfiedBy, name = pn, level = pl }
+				end
+			else
+				if g.mode == "one" and #todo > 1 then
+					local best, bestScore = todo[1], rankCandidate(todo[1])
+					for i = 2, #todo do
+						local sc = rankCandidate(todo[i])
+						if sc < bestScore then best, bestScore = todo[i], sc end
+					end
+					todo = { best }
+				end
+				for _, t in ipairs(todo) do
+					if not seenStep[t.id] then
+						seenStep[t.id] = true
+						if t.status == "active" or t.status == "available" then
+							walkDone(t.id, depth + 1)
+						else
+							visit(t.id, depth + 1)
+						end
+						steps[#steps + 1] = t
+					end
+				end
+			end
+		end
+	end
+
+	local selfSt = Special.questStatus(m, questId)
+	if selfSt == "locked" or selfSt == "level" or selfSt == "reputation" then
+		visit(questId, 1)
+	else
+		walkDone(questId, 1)
+	end
+	return {
+		steps = steps,
+		completedSteps = completedSteps,
+		completedCount = #completedSteps,
+		totalSteps = #completedSteps + #steps + 1,
+	}
+end
+
+-- Resolves where a quest-starting item drops (mob, boss, chest/object, or vendor), outdoor OR inside a dungeon.
+function Special.resolveItemSource(m, itemId, preferredMapID)
+	local QDB, ZDB = m and m.DB, m and m.ZoneDB
+	if not QDB or not QDB.QueryItemSingle or type(itemId) ~= "number" or itemId <= 0 then return nil, nil end
+	local okN, itemName = pcall(QDB.QueryItemSingle, itemId, "name")
+	itemName = (okN and type(itemName) == "string" and itemName ~= "") and itemName or nil
+
+	local prefArea = nil
+	if preferredMapID and ZDB and type(ZDB.GetAreaIdByUiMapId) == "function" then
+		local okP, aid = pcall(ZDB.GetAreaIdByUiMapId, ZDB, preferredMapID)
+		if okP then prefArea = aid end
+	end
+
+	local function findSource(idList, queryFn, kind)
+		if type(idList) ~= "table" or #idList == 0 or not queryFn then return nil end
+		local limit = math.min(#idList, 40)
+		local outdoorFallback, insideFallback = nil, nil
+		for i = 1, limit do
+			local eid = idList[i]
+			if type(eid) == "number" then
+				local okSp, spawns = pcall(queryFn, eid, "spawns")
+				local okNm, ename = pcall(queryFn, eid, "name")
+				local srcName = (okNm and type(ename) == "string" and ename ~= "") and ename or nil
+				if okSp and type(spawns) == "table" then
+					if prefArea and type(spawns[prefArea]) == "table" and spawns[prefArea][1] then
+						local c = spawns[prefArea][1]
+						if type(c[1]) == "number" and type(c[2]) == "number" and c[1] > 0 and c[2] > 0 then
+							return {
+								mapID = preferredMapID, nx = c[1] / 100, ny = c[2] / 100,
+								giverName = srcName, giverKind = kind, giverId = eid,
+								starterItem = itemName, starterItemId = itemId,
+							}
+						end
+					end
+					for zId, coords in pairs(spawns) do
+						if not outdoorFallback and type(coords) == "table" and coords[1] then
+							local c = coords[1]
+							if type(c[1]) == "number" and type(c[2]) == "number" and c[1] > 0 and c[2] > 0 then
+								local resolved = Special.resolveParentArea(ZDB, zId)
+								local okM, uMap = false, nil
+								if ZDB and type(ZDB.GetUiMapIdByAreaId) == "function" then
+									okM, uMap = pcall(ZDB.GetUiMapIdByAreaId, ZDB, resolved)
+								end
+								if okM and type(uMap) == "number" then
+									outdoorFallback = {
+										mapID = uMap, nx = c[1] / 100, ny = c[2] / 100,
+										giverName = srcName, giverKind = kind, giverId = eid,
+										starterItem = itemName, starterItemId = itemId,
+									}
+								end
+							end
+						end
+						if not insideFallback and ZDB and type(ZDB.GetDungeonLocation) == "function" then
+							local okL, locs = pcall(ZDB.GetDungeonLocation, ZDB, zId)
+							local at = okL and type(locs) == "table" and locs[1]
+							local okM, mid = false, nil
+							if at and type(ZDB.GetUiMapIdByAreaId) == "function" then
+								okM, mid = pcall(ZDB.GetUiMapIdByAreaId, ZDB, at[1])
+							end
+							if at and okM and type(mid) == "number" and type(at[2]) == "number" and type(at[3]) == "number" then
+								insideFallback = {
+									mapID = mid, nx = at[2] / 100, ny = at[3] / 100, inside = true,
+									giverName = srcName, giverKind = kind, giverId = eid,
+									starterItem = itemName, starterItemId = itemId,
+								}
+							end
+						end
+					end
+				end
+			end
+		end
+		return outdoorFallback or insideFallback
+	end
+
+	local okNd, npcDrops = pcall(QDB.QueryItemSingle, itemId, "npcDrops")
+	if okNd and type(npcDrops) == "table" and #npcDrops > 0 then
+		local loc = findSource(npcDrops, QDB.QueryNPCSingle, "ItemDrop")
+		if loc then return loc, itemName end
+	end
+	local okOd, objDrops = pcall(QDB.QueryItemSingle, itemId, "objectDrops")
+	if okOd and type(objDrops) == "table" and #objDrops > 0 then
+		local loc = findSource(objDrops, QDB.QueryObjectSingle, "ItemObject")
+		if loc then return loc, itemName end
+	end
+	local okV, vendors = pcall(QDB.QueryItemSingle, itemId, "vendors")
+	if okV and type(vendors) == "table" and #vendors > 0 then
+		local loc = findSource(vendors, QDB.QueryNPCSingle, "ItemVendor")
+		if loc then return loc, itemName end
+	end
+	return nil, itemName
+end
+
+-- Resolves an entity location (NPC or Object) inside a dungeon, returning entrance coordinates with inside=true.
+function Special.resolveInsideEntityLocation(m, questId, fieldName)
+	local QDB, ZDB = m.DB, m.ZoneDB
+	if not QDB or not ZDB or type(ZDB.GetDungeonLocation) ~= "function" then return nil end
+	local okS, by = pcall(QDB.QueryQuestSingle, questId, fieldName)
+	if not okS or type(by) ~= "table" then return nil end
+	for group, query in ipairs({ QDB.QueryNPCSingle or false, QDB.QueryObjectSingle or false }) do
+		for _, eid in ipairs(query and type(by[group]) == "table" and by[group] or {}) do
+			local okSp, spawns = pcall(query, eid, "spawns")
+			for aid in pairs(okSp and type(spawns) == "table" and spawns or {}) do
+				local okL, locs = pcall(ZDB.GetDungeonLocation, ZDB, aid)
+				local at = okL and type(locs) == "table" and locs[1]
+				local okM, mid = false, nil
+				if at and type(ZDB.GetUiMapIdByAreaId) == "function" then
+					okM, mid = pcall(ZDB.GetUiMapIdByAreaId, ZDB, at[1])
+				end
+				if at and okM and type(mid) == "number" and type(at[2]) == "number" and type(at[3]) == "number" then
+					local okN, name = pcall(query, eid, "name")
+					return {
+						mapID = mid, nx = at[2] / 100, ny = at[3] / 100, inside = true,
+						giverName = okN and type(name) == "string" and name or nil,
+						giverKind = group == 1 and "NPC" or "Object", giverId = eid,
+					}
+				end
+			end
+		end
 	end
 	return nil
 end
 
--- Detailed chain, reward, and (when includeFull=true) description + starter/finisher info for a quest
+-- Who gives a quest and where: outdoor NPC/Object, inside-dungeon NPC/Object (entrance with inside=true), or
+-- starter-item drop mob/object/vendor (returns loc + itemName, or nil + itemName when no drop spawn exists).
+function Core.getQuestGiver(questId, preferredMapID)
+	local loc = Core.resolveQuestStartLocation(questId, preferredMapID)
+	if loc then return loc end
+	local m = getQuestieModules()
+	if not m or not questId then return nil end
+	local insideLoc = Special.resolveInsideEntityLocation(m, questId, "startedBy")
+	if insideLoc then return insideLoc end
+	local okS, by = pcall(m.DB.QueryQuestSingle, questId, "startedBy")
+	if okS and type(by) == "table" and type(by[3]) == "table" and type(by[3][1]) == "number" then
+		return Special.resolveItemSource(m, by[3][1], preferredMapID)
+	end
+	return nil
+end
+
+-- Where a quest is turned in: outdoor NPC/Object, or inside-dungeon NPC/Object (entrance with inside=true).
+function Core.getQuestFinisher(questId, preferredMapID)
+	local loc = Core.resolveQuestFinishLocation(questId, preferredMapID)
+	if loc then return loc end
+	local m = getQuestieModules()
+	if not m or not questId then return nil end
+	return Special.resolveInsideEntityLocation(m, questId, "finishedBy")
+end
+
+-- Detailed chain, reward, and (when includeFull=true) description + starter/finisher + full roadmap info for a quest
 function Core.getQuestDetails(questId, preferredMapID, includeFull)
 	local m = getQuestieModules()
 	if not m or not questId then return nil end
@@ -3497,36 +3664,48 @@ function Core.getQuestDetails(questId, preferredMapID, includeFull)
 		steps = steps + 1
 	end
 
-	-- Walk backward to locate the first uncompleted starter quest in the chain (for locked quests)
+	-- Full chain analysis & chainRoot starter for locked quests
+	local chainInfo = Special.analyzeQuestChain(m, questId)
 	local chainRoot = nil
-	if #preQuests > 0 then
-		local backVis = { [questId] = true }
-		local first = Special.questsBefore(m, questId)[1]
+	if #preQuests > 0 or #chainInfo.steps > 0 then
+		local first = chainInfo.steps[1]
 		local walkId = first and first.id or questId
-		for _ = 1, first and 0 or 8 do
-			local pIds = getQuestPreIDs(QDB, walkId)
-			local pick = nil
-			if pIds then
-				for i = 1, #pIds do
-					local pid = pIds[i]
-					if type(pid) == "number" and pid > 0 and not backVis[pid] and not isQuestCompletedAPI(pid) then
-						pick = pid
-						break
+		if walkId == questId and #preQuests > 0 then
+			local backVis = { [questId] = true }
+			for _ = 1, 8 do
+				local pIds = getQuestPreIDs(QDB, walkId)
+				local pick = nil
+				if pIds then
+					for i = 1, #pIds do
+						local pid = pIds[i]
+						if type(pid) == "number" and pid > 0 and not backVis[pid] and not isQuestCompletedAPI(pid) then
+							pick = pid
+							break
+						end
 					end
 				end
+				if not pick then break end
+				backVis[pick] = true
+				walkId = pick
 			end
-			if not pick then break end
-			backVis[pick] = true
-			walkId = pick
 		end
 		if walkId ~= questId then
 			local rn, rl = queryQuestNameAndLevel(QDB, walkId)
+			local rLoc, rItem = nil, nil
+			if first and first.status == "active" then
+				rLoc = Core.resolveActiveQuestNavTarget(walkId, preferredMapID)
+			else
+				rLoc, rItem = Core.getQuestGiver(walkId, preferredMapID)
+			end
 			chainRoot = {
 				id = walkId,
 				name = rn,
 				level = rl,
-				loc = first and first.status == "active" and Core.resolveActiveQuestNavTarget(walkId, preferredMapID)
-					or Core.getQuestGiver(walkId, preferredMapID),
+				status = first and first.status or nil,
+				stepNo = chainInfo.completedCount + 1,
+				stepTotal = chainInfo.totalSteps,
+				loc = rLoc,
+				starterItem = rItem,
 			}
 		end
 	end
@@ -3563,7 +3742,7 @@ function Core.getQuestDetails(questId, preferredMapID, includeFull)
 		end
 	end
 
-	local reqLevel, objLines, startLoc, finishLoc = nil, nil, nil, nil
+	local reqLevel, objLines, startLoc, starterItem, finishLoc, fullChain = nil, nil, nil, nil, nil, nil
 	if includeFull then
 		local okR, rl = pcall(QDB.QueryQuestSingle, questId, "requiredLevel")
 		if okR and type(rl) == "number" and rl > 0 then reqLevel = rl end
@@ -3578,8 +3757,41 @@ function Core.getQuestDetails(questId, preferredMapID, includeFull)
 		elseif okO and type(ot) == "string" and ot ~= "" then
 			objLines = { ot }
 		end
-		startLoc = Core.getQuestGiver(questId, preferredMapID)
-		finishLoc = Core.resolveQuestFinishLocation(questId, preferredMapID)
+		startLoc, starterItem = Core.getQuestGiver(questId, preferredMapID)
+		finishLoc = Core.getQuestFinisher(questId, preferredMapID)
+
+		-- Ordered full chain roadmap (completed earlier steps -> remaining pre-quests -> current quest -> follow-ups)
+		if chainInfo.totalSteps > 1 or #nextChain > 0 then
+			fullChain = {}
+			local num = 0
+			for _, cs in ipairs(chainInfo.completedSteps) do
+				num = num + 1
+				fullChain[#fullChain + 1] = { id = cs.id, name = cs.name, level = cs.level, stepNo = num, state = "done" }
+			end
+			for _, st in ipairs(chainInfo.steps) do
+				num = num + 1
+				local sn, sl = queryQuestNameAndLevel(QDB, st.id)
+				local sLoc = Core.getQuestGiver(st.id, preferredMapID)
+				fullChain[#fullChain + 1] = {
+					id = st.id, name = sn, level = sl, stepNo = num,
+					state = st.status, loc = sLoc,
+					isStarter = (st.status == "available" or st.status == "active") and num == chainInfo.completedCount + 1,
+				}
+			end
+			num = num + 1
+			fullChain[#fullChain + 1] = {
+				id = questId, name = qName, level = qLevel, stepNo = num,
+				state = isQuestCompletedAPI(questId) and "done" or (isQuestOnLogAPI(questId) and "active" or "current"),
+				isCurrent = true,
+			}
+			for _, nq in ipairs(nextChain) do
+				num = num + 1
+				fullChain[#fullChain + 1] = {
+					id = nq.id, name = nq.name, level = nq.level, stepNo = num,
+					state = isQuestCompletedAPI(nq.id) and "done" or (isQuestOnLogAPI(nq.id) and "active" or "next"),
+				}
+			end
+		end
 	end
 
 	return {
@@ -3594,11 +3806,15 @@ function Core.getQuestDetails(questId, preferredMapID, includeFull)
 		preQuests = preQuests,
 		nextChain = nextChain,
 		chainRoot = chainRoot,
+		chainDone = chainInfo.completedCount,
+		chainTotal = chainInfo.totalSteps,
+		fullChain = fullChain,
 		xp = xp,
 		money = money,
 		repText = repText,
 		items = items,
 		startLoc = startLoc,
+		starterItem = starterItem,
 		finishLoc = finishLoc,
 	}
 end
@@ -3641,6 +3857,28 @@ function Core.getQuestObjectives(qid)
 		end
 	end
 	return out
+end
+
+-- What the game's Quest Log says about a quest the player has: its short text and its story. Not on Classic Era, whose
+-- function only knows the quest selected there; quests in the log open in the game's own log there.
+function Core.getQuestLogText(questId)
+	if ns.isClassicEra or type(_G.GetQuestLogQuestText) ~= "function" then return nil end
+	local idx = Core.getQuestLogIndex(questId)
+	if not idx then return nil end
+	local function text(v) return type(v) == "string" and not ns.isSecret(v) and v ~= "" and v or nil end
+	local function read(...)
+		local ok, story, goal = pcall(_G.GetQuestLogQuestText, ...)
+		if not ok then return nil end
+		return text(goal), text(story)
+	end
+	local goal, story = read(idx)
+	-- Should the game not heed the number, it gives the words of the quest selected in its log: better none than those
+	local okSel, selected = pcall(C_QuestLog.GetSelectedQuest or function() return questId end)
+	if okSel and not ns.isSecret(selected) and selected ~= questId then
+		local otherGoal, otherStory = read()
+		if (goal or story) and goal == otherGoal and story == otherStory then return nil end
+	end
+	return goal, story
 end
 
 -- The objective summary Questie has for a quest that is not in the log yet ("Bring 10 ... to ..."): a list of lines
@@ -3734,7 +3972,7 @@ function Core.toggleTimerTest()
 		end
 		picks[1].total, picks[2].total = 90, 45 * 60
 		Core.timerTest = { started = GetTime and GetTime() or 0, list = picks }
-		Core.print(string.format(L("Süre testi açık: %s 1:30, %s 45:00. Kapatmak için: /nf sure",
+		Core.print(string.format(L("Süre testi açık: %s 1:30, %s 45:00. Kapatmak için: /nf timer",
 			"Timer test on: %s 1:30, %s 45:00. To stop it: /nf timer"), picks[1].name or "?", picks[2].name or "?"))
 		if ns.db and ns.db.showQuestTimers == false then
 			Core.print(L("Görev Sürelerini Ekranda Göster ayarı kapalı, pencere görünmez.",
@@ -3947,9 +4185,9 @@ function Core.resolveActiveQuestNavTarget(questId, preferredMapID)
 		end
 	end
 
-	-- 2. If complete, route straight to Turn-in NPC via Questie DB
+	-- 2. If complete, route straight to Turn-in NPC via Questie DB (outdoor or inside-dungeon entrance)
 	if isComplete then
-		local fin = Core.resolveQuestFinishLocation(questId, prefMap)
+		local fin = Core.getQuestFinisher(questId, prefMap)
 		if fin then
 			local lbl = L("Teslim: ", "Turn in: ") .. title .. (fin.giverName and (" (" .. fin.giverName .. ")") or "")
 			return { mapID = fin.mapID, nx = fin.nx, ny = fin.ny, label = lbl }
@@ -4001,28 +4239,44 @@ function Core.resolveActiveQuestNavTarget(questId, preferredMapID)
 	return nil
 end
 
--- Open quest in Blizzard's native Quest Log Details (when active in log) or Questie's Quest Details viewer (when not yet accepted)
+-- A quest's place in the Quest Log. Classic Era has only the old global for it.
+function Core.getQuestLogIndex(questId)
+	local getIndex = C_QuestLog and C_QuestLog.GetLogIndexForQuestID or _G.GetQuestLogIndexByID
+	if type(getIndex) ~= "function" then return nil end
+	local ok, idx = pcall(getIndex, questId)
+	return ok and type(idx) == "number" and idx > 0 and idx or nil
+end
+
+-- Classic Era's functions work on the quest selected in the Quest Log: selects this one for fn, then the player's own again.
+-- Returns false when the quest is not found there, else true and what fn returned.
+function Core.withQuestSelected(questId, fn)
+	local idx = Core.getQuestLogIndex(questId)
+	if not idx or type(SelectQuestLogEntry) ~= "function" then return false end
+	local okP, prev
+	if type(_G.GetQuestLogSelection) == "function" then okP, prev = pcall(_G.GetQuestLogSelection) end
+	pcall(SelectQuestLogEntry, idx)
+	local ok, res = pcall(fn)
+	if okP and type(prev) == "number" and prev > 0 then pcall(SelectQuestLogEntry, prev) end
+	return true, ok and res or nil
+end
+
+-- Opens a quest's details. One in the log: on WoW Forever on our own page, on Classic Era in the game's Quest Log. One not
+-- taken yet: in Questie's details window when there is one.
+-- Never through QuestMapFrame_OpenToQuestDetails or QuestMapFrame_ShowQuestDetails: called from an addon, they leave their
+-- quest number marked as the addon's. The game's quest tracker reads that number, stays marked from then on, and in combat
+-- the game stops it: "Auras cannot be accessed when secret while tainted by 'NavigatorForever'".
 function Core.openQuestDetails(questId)
 	if not questId then return false end
 	if isQuestOnLogAPI(questId) then
-		if QuestMapFrame_OpenToQuestDetails then
-			local ok = pcall(QuestMapFrame_OpenToQuestDetails, questId)
-			if ok then return true end
+		if not ns.isClassicEra then
+			return ns.UI and ns.UI.openQuestDetailsExternal and ns.UI.openQuestDetailsExternal(questId, nil, "active") or false
 		end
-		if QuestMapFrame_ShowQuestDetails then
-			local ok = pcall(QuestMapFrame_ShowQuestDetails, questId)
-			if ok then return true end
-		end
-		-- Classic Era has only the old global for a quest's place in the log
-		local getIndex = C_QuestLog and C_QuestLog.GetLogIndexForQuestID or _G.GetQuestLogIndexByID
-		if getIndex and SelectQuestLogEntry then
-			local okIdx, idx = pcall(getIndex, questId)
-			if okIdx and type(idx) == "number" and idx > 0 then
-				if ShowUIPanel and QuestLogFrame then pcall(ShowUIPanel, QuestLogFrame) end
-				pcall(SelectQuestLogEntry, idx)
-				if QuestLog_UpdateQuestDetails then pcall(QuestLog_UpdateQuestDetails) end
-				return true
-			end
+		local idx = Core.getQuestLogIndex(questId)
+		if idx and SelectQuestLogEntry then
+			if ShowUIPanel and QuestLogFrame then pcall(ShowUIPanel, QuestLogFrame) end
+			pcall(SelectQuestLogEntry, idx)
+			if QuestLog_UpdateQuestDetails then pcall(QuestLog_UpdateQuestDetails) end
+			return true
 		end
 	end
 
@@ -4309,14 +4563,36 @@ function Core.resolveObjectiveLocation(spawnList, preferredMapID)
 	return fallback
 end
 
+-- WoW Forever's Edit Mode lets no other window of the game open beside it (neverAllowOtherPanels): not the world map either,
+-- and the panel stands on that
+function Core.editModeOpen()
+	local f = _G.EditModeManagerFrame
+	return not ns.isClassicEra and f ~= nil and f.IsShown ~= nil and f:IsShown() == true
+end
+
 -- In combat an addon cannot open the world map, and on WoW Forever it cannot switch an open one either: the pins of the
 -- new map call a protected function, and the game blames the addon. Tells the player and returns true when the map stays
 -- as it is. opening: the map is closed and has to be opened.
 function Core.mapLocked(opening)
+	if opening and Core.editModeOpen() then
+		Core.print(L("Düzenleme Modu açıkken harita açılamaz.", "The World Map can't open while Edit Mode is open."))
+		return true
+	end
 	if not (InCombatLockdown and InCombatLockdown()) then return false end
 	if ns.isClassicEra and not opening then return false end
 	Core.print(L("Savaş sırasında harita açılamaz.", "Can't open World Map while in combat."))
 	return true
+end
+
+-- WoW Forever's own call to open the world map or switch it. The game's code does the work then, not the addon's: with
+-- SetMapID or ToggleWorldMap called from here, what the map and the Quest Log keep is marked as the addon's, and the game's
+-- quest tracker, which reads some of it, fails in combat (see Core.openQuestDetails). True when the map shows what was
+-- asked for; when the game did not do it, the callers do it the old way.
+local function openMapByGame(mapID)
+	local wm = WorldMapFrame
+	if ns.isClassicEra or not (C_Map and C_Map.OpenWorldMap) then return false end
+	pcall(C_Map.OpenWorldMap, mapID)
+	return wm:IsShown() and (not mapID or wm:GetMapID() == mapID) and true or false
 end
 
 -- Switches the world map to mapID: every switch goes through here. True when the map shows it afterwards.
@@ -4325,8 +4601,22 @@ function Core.showMap(mapID)
 	if not mapID or not wm or not wm.SetMapID then return false end
 	if wm.GetMapID and wm:GetMapID() == mapID then return true end
 	if Core.mapLocked(false) then return false end
-	wm:SetMapID(mapID)
+	if not openMapByGame(mapID) then wm:SetMapID(mapID) end
 	return true
+end
+
+-- Opens the closed world map, on mapID when given: every opening goes through here. True when the map is open afterwards.
+function Core.openMap(mapID)
+	local wm = WorldMapFrame
+	if not wm or not wm.IsShown then return false end
+	if not wm:IsShown() then
+		if Core.mapLocked(true) then return false end
+		if not openMapByGame(mapID) and _G.ToggleWorldMap then
+			if not wm:IsShown() then pcall(_G.ToggleWorldMap) end
+			Core.showMap(mapID)
+		end
+	end
+	return wm:IsShown() and true or false
 end
 
 function Core.navigateToQuest(questId, preferredMapID, switchMap)
@@ -4456,16 +4746,10 @@ function Core.openQuestInPanel(questId, preferredMapID)
 	end
 
 	local mapShown = WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()
-	if not mapShown then
-		if Core.mapLocked(true) then return false end
-		if targetMapID and C_Map and C_Map.OpenWorldMap then
-			pcall(C_Map.OpenWorldMap, targetMapID)
-		elseif _G.ToggleWorldMap then
-			pcall(_G.ToggleWorldMap)
-			pcall(Core.showMap, targetMapID)
-		end
-	else
-		pcall(Core.showMap, targetMapID)
+	if mapShown then
+		Core.showMap(targetMapID)
+	elseif not Core.openMap(targetMapID) then
+		return false
 	end
 
 	if ns.UI and ns.UI.openMenu then
@@ -4535,17 +4819,10 @@ function Core.canShareQuest(questId)
 		local okP, push = pcall(C_QuestLog.IsPushableQuest, qid)
 		return okP and push == true
 	end
-	if C_QuestLog and C_QuestLog.GetLogIndexForQuestID and SelectQuestLogEntry and type(_G.GetQuestLogPushable) == "function" then
-		local okI, idx = pcall(C_QuestLog.GetLogIndexForQuestID, qid)
-		if okI and type(idx) == "number" and idx > 0 then
-			local prev = type(_G.GetQuestLogSelection) == "function" and select(2, pcall(_G.GetQuestLogSelection)) or nil
-			pcall(SelectQuestLogEntry, idx)
-			local okP, push = pcall(_G.GetQuestLogPushable)
-			if prev and prev > 0 then pcall(SelectQuestLogEntry, prev) end
-			return okP and push == true
-		end
-	end
-	return false
+	if type(_G.GetQuestLogPushable) ~= "function" then return false end
+	-- The old function answers 1 or nil as well as true or false
+	local found, push = Core.withQuestSelected(qid, _G.GetQuestLogPushable)
+	return found and (push == true or push == 1)
 end
 
 function Core.shareQuest(questId)
@@ -4563,17 +4840,8 @@ function Core.shareQuest(questId)
 		pcall(pushFn)
 		if prev and prev > 0 then pcall(C_QuestLog.SetSelectedQuest, prev) end
 		return true
-	elseif C_QuestLog and C_QuestLog.GetLogIndexForQuestID and SelectQuestLogEntry then
-		local okI, idx = pcall(C_QuestLog.GetLogIndexForQuestID, qid)
-		if okI and type(idx) == "number" and idx > 0 then
-			local prev = type(_G.GetQuestLogSelection) == "function" and select(2, pcall(_G.GetQuestLogSelection)) or nil
-			pcall(SelectQuestLogEntry, idx)
-			pcall(pushFn)
-			if prev and prev > 0 then pcall(SelectQuestLogEntry, prev) end
-			return true
-		end
 	end
-	return false
+	return (Core.withQuestSelected(qid, pushFn))
 end
 
 function Core.abandonQuest(questId)
@@ -4604,21 +4872,21 @@ function Core.abandonQuest(questId)
 			end
 		end
 		if prev and prev > 0 then pcall(C_QuestLog.SetSelectedQuest, prev) end
-	elseif C_QuestLog and C_QuestLog.GetLogIndexForQuestID and SelectQuestLogEntry and type(_G.SetAbandonQuest) == "function" then
-		local okI, idx = pcall(C_QuestLog.GetLogIndexForQuestID, qid)
-		if not (okI and type(idx) == "number" and idx > 0) then return false end
-		local prev = type(_G.GetQuestLogSelection) == "function" and select(2, pcall(_G.GetQuestLogSelection)) or nil
-		pcall(SelectQuestLogEntry, idx)
-		pcall(_G.SetAbandonQuest)
-		if type(_G.GetAbandonQuestName) == "function" then
-			local okN, nm = pcall(_G.GetAbandonQuestName)
-			if okN and type(nm) == "string" and nm ~= "" then questName = nm end
-		end
-		if type(_G.GetAbandonQuestItems) == "function" then
-			local okIt, itStr = pcall(_G.GetAbandonQuestItems)
-			if okIt and type(itStr) == "string" and itStr ~= "" then items = itStr end
-		end
-		if prev and prev > 0 then pcall(SelectQuestLogEntry, prev) end
+	elseif type(_G.SetAbandonQuest) == "function" then
+		local _, marked = Core.withQuestSelected(qid, function()
+			_G.SetAbandonQuest()
+			if type(_G.GetAbandonQuestName) == "function" then
+				local okN, nm = pcall(_G.GetAbandonQuestName)
+				if okN and type(nm) == "string" and nm ~= "" then questName = nm end
+			end
+			if type(_G.GetAbandonQuestItems) == "function" then
+				local okIt, itStr = pcall(_G.GetAbandonQuestItems)
+				if okIt and type(itStr) == "string" and itStr ~= "" then items = itStr end
+			end
+			return true
+		end)
+		-- Not marked: the popup's Yes would give up another quest
+		if not marked then return false end
 	else
 		return false
 	end
@@ -4830,7 +5098,7 @@ local function resolveQuestEntityLocation(questId, fieldName, preferredMapID)
 							nx = c[1] / 100,
 							ny = c[2] / 100,
 							giverName = (okNm and type(ename) == "string") and ename or nil,
-							giverKind = kind,
+							giverKind = kind, giverId = eid,
 						}
 					end
 				end
@@ -4846,7 +5114,7 @@ local function resolveQuestEntityLocation(questId, fieldName, preferredMapID)
 										nx = c[1] / 100,
 										ny = c[2] / 100,
 										giverName = (okNm and type(ename) == "string") and ename or nil,
-										giverKind = kind,
+										giverKind = kind, giverId = eid,
 									}
 									break
 								end
@@ -5107,7 +5375,7 @@ function Core.maybeAskNavArrow()
 	navArrowAsked = true
 	local dlg = StaticPopupDialogs["NAVIGATORFOREVER_NAVARROW"]
 	dlg.text = T(L(
-		"TomTom yüklü. Navigator Forever hangi oku kullansın: kendi 3D pusulası mı, TomTom'un oku mu?\n\nSonra Ayarlar'dan ya da /nf ok ile değiştirebilirsin.",
+		"TomTom yüklü. Navigator Forever hangi oku kullansın: kendi 3D pusulası mı, TomTom'un oku mu?\n\nSonra Ayarlar'dan ya da /nf arrow ile değiştirebilirsin.",
 		"TomTom is loaded. Which arrow should Navigator Forever use: its own 3D compass or TomTom's arrow?\n\nYou can change it later in Settings or with /nf arrow."
 	))
 	dlg.button1 = T(L("Navigator Pusulası", "Navigator Compass"))
@@ -5504,6 +5772,8 @@ function Core.setLanguage(code)
 	if code ~= "tr" and code ~= "en" then return end
 	ns.db.lang = code
 	ns.lang = code
+	local dbf = Core.getDungeonBookAPI()
+	if dbf and type(dbf.setLanguage) == "function" then pcall(dbf.setLanguage, code) end
 	StaticPopupDialogs["NAVIGATORFOREVER_RELOAD"].text = T(L(
 		"Dil Türkçe olarak değiştirildi. Değişikliğin arayüze yansıması için şimdi /reload yapılsın mı?",
 		"Language changed to English. Reload the UI now to apply it?"
@@ -5604,7 +5874,7 @@ local function handleSlash(msg)
 		if picked then
 			Core.setNavArrow(picked)
 		else
-			Core.print(L("Kullanım: /nf ok pusula||tomtom", "Usage: /nf arrow compass||tomtom"))
+			Core.print(L("Kullanım: /nf arrow compass||tomtom", "Usage: /nf arrow compass||tomtom"))
 		end
 	elseif cmd == "style" or cmd == "stil" then
 		local arg = rest and rest:lower():match("^%s*(.-)%s*$") or ""
@@ -5655,29 +5925,42 @@ local function handleSlash(msg)
 	elseif cmd == "harf" or cmd == "letters" then
 		ns.db.realLetters = not ns.db.realLetters
 		ns.realLetters = ns.db.realLetters
+		local dbf = Core.getDungeonBookAPI()
+		if dbf and type(dbf.setRealLetters) == "function" then pcall(dbf.setRealLetters, ns.realLetters) end
 		Core.print(ns.realLetters
 			and L("Gerçek Türkçe harfler (ş ğ ı): AÇIK", "Real Turkish letters: ON")
 			or L("Uyumlu Türkçe harfler (s g i): AÇIK", "Compatible Turkish letters (s g i): ON"))
 		if ns.UI and ns.UI.refreshAll then ns.UI.refreshAll() end
+	elseif cmd == "dungeon" or cmd == "dungeons" or cmd == "zindan" or cmd == "zindanlar" or cmd == "rehber" then
+		local arg = rest and rest:match("^%s*(.-)%s*$") or ""
+		local dbf = Core.getDungeonBookAPI()
+		if dbf and type(dbf.open) == "function" then
+			pcall(dbf.open, arg ~= "" and arg or nil)
+		else
+			Core.print(L(
+				"Zindan Kitabı artık bağımsız 'Dungeon Book Forever' eklentisi olarak sunuluyor. Kurduktan sonra Zindan sekmesi ve /dbf doğrudan açılır.",
+				"The Dungeon Book is now the standalone 'Dungeon Book Forever' addon. Install it to open it directly from the Dungeons tab or with /dbf."
+			))
+			if ns.UI and ns.UI.openDungeonCompanion then ns.UI.openDungeonCompanion() end
+		end
 	elseif cmd == "sure" or cmd == "süre" or cmd == "timer" then
 		Core.toggleTimerTest()
 	elseif cmd == "reset" or cmd == "sifirla" then
 		ns.db.mapScale = 1.0
 		ns.db.infoBarScale = 1.0
 		ns.db.infoBarOffset = nil
-		ns.db.hudPoint = nil
-		ns.db.questTimerPoint = nil
-		ns.db.dungeonTrackerPoint = nil
+		if ns.UI and ns.UI.forgetPlaces then ns.UI.forgetPlaces() end
+		ns.db.mapPoint = nil
 		if ns.UI and ns.UI.applyMapScale then ns.UI.applyMapScale() end
+		if ns.UI and ns.UI.applyMapPlace then ns.UI.applyMapPlace() end
 		if ns.UI and ns.UI.resetHudPosition then ns.UI.resetHudPosition() end
 		if ns.UI and ns.UI.resetQuestTimerPosition then ns.UI.resetQuestTimerPosition() end
-		if ns.UI and ns.UI.resetDungeonTrackerPosition then ns.UI.resetDungeonTrackerPosition() end
 		if ns.UI and ns.UI.resetInfoBarPosition then ns.UI.resetInfoBarPosition() end
 		Core.print(L("Harita ölçeği ve konumlar sıfırlandı.", "Map scale and positions reset."))
 	else
 		Core.print(L(
-			"Komutlar: /nf (panel) | /nf gorev | /nf meslek | /nf ayar | /nf siradaki | /nf tur | /nf durum | /nf sis | /nf nokta | /nf minimap | /nf ikon | /nf stil | /nf way X Y | /nf temizle | /nf ok pusula||tomtom | /nf dil tr|en | /nf harf | /nf sure (süre testi) | /nf sifirla",
-			"Commands: /nf (panel) | /nf quests | /nf prof | /nf settings | /nf next | /nf tour | /nf status | /nf fog | /nf pins | /nf minimap | /nf icon | /nf style | /nf way X Y | /nf clear | /nf arrow compass||tomtom | /nf lang tr|en | /nf letters | /nf timer (timer test) | /nf reset"
+			"Komutlar: /nf (panel) | /nf quests | /nf dungeon | /nf prof | /nf settings | /nf next | /nf tour | /nf status | /nf fog | /nf pins | /nf minimap | /nf icon | /nf style | /nf way X Y | /nf clear | /nf arrow compass||tomtom | /nf lang tr|en | /nf letters | /nf timer | /nf reset",
+			"Commands: /nf (panel) | /nf quests | /nf dungeon | /nf prof | /nf settings | /nf next | /nf tour | /nf status | /nf fog | /nf pins | /nf minimap | /nf icon | /nf style | /nf way X Y | /nf clear | /nf arrow compass||tomtom | /nf lang tr|en | /nf letters | /nf timer (timer test) | /nf reset"
 		))
 	end
 end
@@ -5704,6 +5987,57 @@ function NavigatorForever_OnAddonCompartmentClick(_, buttonName)
 		ns.UI.openMenu()
 	end
 end
+
+-- Public companion API for partner addons (such as Dungeon Book Forever)
+NavigatorForeverAPI = {
+	version = ns.VERSION,
+	getLang = function() return ns.lang end,
+	isRealLetters = function() return ns.realLetters == true end,
+	setWaypoint = function(mapID, nx, ny, label)
+		return Core.setWaypoint(mapID, nx, ny, label)
+	end,
+	clearWaypoint = function(silent)
+		return Core.clearWaypoint(silent)
+	end,
+	getActiveTarget = function()
+		return ns.activeTarget
+	end,
+	getArrivedAt = function()
+		return ns.arrivedAt
+	end,
+	showMap = function(mapID)
+		return Core.showMap(mapID)
+	end,
+	showMapAtQuest = function(mapID, questId)
+		if ns.UI and ns.UI.showMapAtQuestExternal then
+			return ns.UI.showMapAtQuestExternal(mapID, questId)
+		end
+		return Core.showMap(mapID)
+	end,
+	openQuestDetails = function(questId, mapID, status, jumpToGiver)
+		if ns.UI and ns.UI.openQuestDetailsExternal then
+			return ns.UI.openQuestDetailsExternal(questId, mapID, status, jumpToGiver)
+		end
+		return false
+	end,
+	getFocusedQuestID = function()
+		return Core.getFocusedQuestID and Core.getFocusedQuestID() or nil
+	end,
+	toggleQuestFocus = function(questId)
+		return Core.toggleQuestFocus and Core.toggleQuestFocus(questId) or false
+	end,
+	getNavigableQuestObjectives = function(questId, preferredMapID)
+		return Core.getNavigableQuestObjectives and Core.getNavigableQuestObjectives(questId, preferredMapID) or {}
+	end,
+	navigateToQuestObjective = function(questId, objective, preferredMapID, switchMap)
+		return Core.navigateToQuestObjective and Core.navigateToQuestObjective(questId, objective, preferredMapID, switchMap) or false
+	end,
+	onDungeonBookToggle = function(isShown)
+		if ns.UI and ns.UI.onDungeonBookToggle then
+			ns.UI.onDungeonBookToggle(isShown == true)
+		end
+	end,
+}
 
 -- ---------------------------------------------------------------------------------------------
 -- Event frame (single frame, pcall-wrapped handlers so errors appear cleanly in chat)
@@ -5759,7 +6093,7 @@ on("PLAYER_LOGIN", function()
 	end
 	-- First run on a non-Turkish client: say once how to open the panel and how to switch to Turkish
 	if freshInstall and ns.lang ~= "tr" then
-		Core.print("Type /nf to open the panel. Türkçe arayüz için: /nf dil tr")
+		Core.print("Type /nf to open the panel. Türkçe arayüz için: /nf lang tr")
 	end
 	-- Release the unused client's static overlay table after login to keep live Lua memory lean
 	if ns.isForever then
@@ -5827,6 +6161,7 @@ on("MAP_EXPLORATION_UPDATED", function() updateExploration(true) end)
 -- A look at the map after a change of subzone, a moment later and once for a quick row of them
 local zoneChanges = 0
 on("ZONE_CHANGED", function()
+	if ns.UI and ns.UI.noteRoom then ns.UI.noteRoom() end
 	if not (C_Timer and C_Timer.After) then return updateExploration(false) end
 	zoneChanges = zoneChanges + 1
 	local this = zoneChanges
@@ -5835,7 +6170,12 @@ on("ZONE_CHANGED", function()
 	end)
 end)
 
+on("ZONE_CHANGED_INDOORS", function()
+	if ns.UI and ns.UI.noteRoom then ns.UI.noteRoom() end
+end)
+
 on("ZONE_CHANGED_NEW_AREA", function()
+	if ns.UI and ns.UI.noteRoom then ns.UI.noteRoom() end
 	Core.clearExploreCache()
 	snapshotCurrentZone()
 	if ns.UI and ns.UI.scheduleRefresh then
@@ -5904,8 +6244,6 @@ local function onQuestLogUpdate()
 			if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()
 				and ns.UI and ns.UI.scheduleRefresh then
 				ns.UI.scheduleRefresh()
-			elseif ns.UI and ns.UI.updateDungeonTracker then
-				ns.UI.updateDungeonTracker()
 			end
 			return
 		end
