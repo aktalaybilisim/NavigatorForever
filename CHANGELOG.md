@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed:** a new Edit Mode layout starts with the arrow and the quest timers where they stood in the layout it was made from. They went back to an older place when it was a copy of the game's own `Modern` or `Classic` layout in a client that is not English, and when you had a layout for one character only and made one for the whole account.
+
+### Türkçe
+
+- **Düzeltildi:** yeni bir Düzenleme Modu düzeninde ok ve görev süreleri, düzenin kopyalandığı düzendeki yerlerinde başlıyor. İngilizce olmayan bir oyunda oyunun kendi `Modern` ya da `Klasik` düzeni kopyalanınca ve yalnızca bir karaktere ait düzeniniz varken bütün hesap için yeni bir düzen yapınca eski bir yere dönüyorlardı.
+
 ## 0.7.0
 
 - **The Quests tab looks like the game's own Quest Log:** the same bars to fold and unfold, each quest with its level and name, and under it only what is left to do (`- 0/4 Thick Leather`). The headers of your log with something to do on the map you look at stand open on top, the rest of your log is folded below a line. In between are `Available Quests` and `Not Yet Available`; these two stay open or folded as you left them.

@@ -8278,6 +8278,32 @@ end)();
 	expect(at(hud, "TOPLEFT", 10, -20) and s.db.editPlaces.Raid.questTimerPoint == nil,
 		"Edit Mode: and in the second where it was left there")
 
+	-- A new layout starts with the places of the one it is made from. The game: the window for the copy, the list saved
+	-- with the new one in it, the new one in use
+	local function create(source, active, names)
+		EditModeManagerFrame:ShowNewLayoutDialog(source and { layoutName = source })
+		editLayouts = { active = editLayouts.active, layouts = names }
+		EventRegistry:TriggerEvent("EditMode.SavedLayouts")
+		use(active, names)
+	end
+	create(nil, 3, { "Raid", "Solo" })
+	expect(at(hud, "TOPLEFT", 10, -20) and s.db.editPlaces.Solo.hudPoint ~= s.db.editPlaces.Raid.hudPoint,
+		"Edit Mode: a new layout gets a copy of the places of the one in use")
+	-- The library calls the game's own layouts by their English names, the game in the client's language
+	LAYOUT_STYLE_MODERN = "Moderno"
+	create("Moderno", 4, { "Raid", "Solo", "Copia" })
+	expect(at(hud, "BOTTOMLEFT", 50, 60), "Edit Mode: a copy of the game's own layout gets its places in any language")
+	-- An account's layout goes before the characters' own, and the library takes the last of the list for the new one
+	create("Raid", 3, { "Raid", "Arena", "Solo", "Copia" })
+	expect(at(hud, "TOPLEFT", 10, -20), "Edit Mode: a new layout in the middle of the list gets its places too")
+	expect(s.db.editPlaces.Copia and is(s.db.editPlaces.Copia.hudPoint, "BOTTOMLEFT", 60, 72), "Edit Mode: and the last one keeps its own")
+	-- A layout of the player's that has the name of the game's own one
+	create("Raid", 6, { "Raid", "Arena", "Solo", "Copia", "Moderno" })
+	create("Moderno", 7, { "Raid", "Arena", "Solo", "Copia", "Moderno", "Last" })
+	expect(at(hud, "TOPLEFT", 10, -20), "Edit Mode: a copy of the player's own 'Moderno' is not taken for the game's")
+	LAYOUT_STYLE_MODERN = nil
+	use(2, { "Raid" })
+
 	-- When to show
 	expect(arrowSettings[1].get() == "peace", "Edit Mode: the arrow's When to show is the combat setting")
 	arrowSettings[1].set(nil, "always")
