@@ -20,7 +20,7 @@ straight through a mountain.
 - **It is where you already look.** A panel beside the World Map, in the look of the game's own Quest Log, with quests,
   exploration and professions a tab apart.
 - **Nothing is spoiled.** The places you have not been to stay hidden on your map.
-- **The Quests tab needs the Questie addon.** Everything else works without it.
+- **The quests to pick up need the Questie addon.** Everything else works without it.
 - **Free, no ads.** In English and Turkish.
 
 ## It takes the road, not the mountain
@@ -61,31 +61,33 @@ Click one, and the 3D arrow leads you to its mouth. Your minimap marks it too.
 
 ![Nothing left behind](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/02_quests.jpg)
 
-- **All that is left in the zone:** the quests you can pick up, the ones in your Quest Log, and the ones that open later in
-  a chain. Only those your side can do.
-- **What each one is worth:** its level, XP, money and reputation, with its name in the colour the game gives its
-  difficulty. A box hides the ones too low for you.
-- **Dungeon quests too,** under the name of each dungeon in the zone. Inside a dungeon, the panel shows that dungeon's
-  quests.
-- **Class, profession, camping and crafting quests** have their own lists, which open and close, on every zone and
-  continent map.
+- **It looks like the game's own Quest Log:** bars to fold, the quest's name in the colour the game gives its difficulty,
+  and under it only what is left to do.
+- **What you can do here comes first.** The quests of your log with work on the map you look at stand open on top, the rest
+  of your log is folded below.
+- **All that is left in the zone:** the quests you can pick up, and the ones that open later in a chain. Only those your
+  side can do. A setting hides the ones too low for you.
+- **Dungeon quests too,** with the name of the dungeon. Inside a dungeon, the panel shows that dungeon's quests.
+- **What each one is worth:** point at it for its XP, money and reputation.
 
-Click a quest to read about it. Right-click it, and the arrow points there.
+Click a quest to read about it. Right-click it for its menu: point the 3D arrow, focus, open on the map or in the Quest Log, share, or abandon.
 
-## Pick a dungeon, see what to do for it
+## Works with Dungeon Book Forever
 
-![Ready for the dungeon](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/24_dungeons.jpg)
+The full Dungeon Book (37 dungeons and raids with official artwork cards, boss and trash loot tables, full quest chains,
+and a floating tracker window) now lives in our standalone companion addon **Dungeon Book Forever**. When both are
+installed, clicking the **Dungeons** tab (or `/nf dungeon`) opens **Dungeon Book Forever** directly and shares
+Navigator Forever's 3D arrow, road routes, Quest Focus, and Quest Details panel.
 
-The **Dungeons** list has the dungeons and raids of the continent you look at, and all of them on the world map. Open one,
-and you see its quests, the ones you must do first, in their order, and the ones you already have. Each side sees only its
-own.
+Inside 25 old dungeons and raids your map opens on Blizzard's own drawing of the place, on the floor you stand on, with
+every boss in its place. With Dungeon Book Forever they show their own faces, the ones you killed in this run are
+crossed out, and a click on a boss shows what it drops. A golden ring marks the room you are in, wherever the game gives
+it a name.
 
-The map marks who gives them. Click a quest, and the map goes to its giver. Press **Start Navigation**, and the 3D arrow
-and the dots on your map lead you there.
+![Inside, too](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/27_dungeon_map.jpg)
 
-**Keep them beside you while you play.** Click **Track in its own window**, and the dungeon's quests stay on your screen
-with the map closed. Click one, and the arrow stays with it: to its giver, to what it asks for, to where you turn it in,
-then to the next quest you must do first.
+Click any quest in the Quests tab to read its details and see its giver (with a 3D portrait and map pin). Press **Start
+Navigation**, and the 3D arrow and the dots on your map lead you there.
 
 ## Beside your World Map
 
@@ -95,6 +97,8 @@ then to the next quest you must do first.
   areas and turn-ins too.
 - **The bar below the map** shows the zone's level, the fishing skill it needs, and how much of its quests and places you
   have done. You can make it larger or smaller in Settings.
+- **Put the map where you want it.** Drag it by its title bar, and it opens there again. While you walk you see through it;
+  how far is up to you, in Settings.
 - **The Minimap has the same pins,** round or square. Click one to go there.
 
 ![Where does it lead?](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/21_entrances.jpg)
@@ -113,7 +117,7 @@ one it opens. One button sends you to the quest giver, or to the first quest of 
 ## Took it there, do it here
 
 Some quests send you to another zone, and your Quest Log keeps them under the zone you took them in. Open the map you are
-in, and they are listed there, with the zone they came from. So you finish them while you are there.
+in, and they are listed there, under the zone they came from. So you finish them while you are there.
 
 ## An arrow that knows the way
 
@@ -127,7 +131,8 @@ in, and they are listed there, with the zone they came from. So you finish them 
 
 ![Make it yours](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/07_styles.jpg)
 
-**Nine looks:** eight 3D arrows and a bronze compass. Pick one in Settings, and move it with Alt + drag.
+**Nine looks:** eight 3D arrows and a bronze compass. Pick one in Settings. Move it with Alt + drag, or move and size it in
+the game's Edit Mode.
 
 ## Far away? It finds the quickest way
 
@@ -174,7 +179,8 @@ one: its zone opens and the arrow points at it.
 ![Never out of time](https://raw.githubusercontent.com/aktalaybilisim/NavigatorForever/main/media/gallery/10_timers.jpg)
 
 While a quest timer runs, a small window counts it down, with your map closed too. Its bar is blue, turns green once the
-quest is complete, and red in the last minute. Drag the window where you like, or shrink it to one line.
+quest is complete, and red in the last minute. Drag the window where you like, or shrink it to one line. In the game's
+Edit Mode it has a box of its own, like the arrow, with a size and a place for each layout.
 
 ## Make it yours
 
@@ -184,7 +190,7 @@ its bar, the look of the arrow and the pins, and the language are there too.
 ## Getting started
 
 1. Install, start the game and open your map (`M`). On Classic Era, type `/nf`.
-2. Install Questie if you want the Quests tab.
+2. Install Questie if you want to see the quests to pick up.
 3. Click a place or a trainer, or right-click a quest, and follow the arrow.
 4. Open **Settings** and turn off what you do not need.
 
@@ -203,8 +209,8 @@ its bar, the look of the arrow and the pins, and the language are there too.
 ## Questions
 
 **Do I need Questie?**
-For the Quests tab, yes. It reads Questie while you play, and has no copy of its code or data. The map pins, the professions,
-the arrow and the timers work without it.
+For the quests to pick up, yes. It reads Questie while you play, and has no copy of its code or data. Your Quest Log in the
+panel, the map pins, the professions, the arrow and the timers work without it.
 
 **Does it do anything by itself?**
 It shows and it points, nothing more. It never takes or hands in a quest for you. The panel opens with your map on WoW
@@ -228,7 +234,8 @@ Bugs and ideas: write a comment on this page or open an issue on
 [GitHub](https://github.com/aktalaybilisim/NavigatorForever/issues). A screenshot of your map with the panel open helps a
 lot.
 
-Some of the pictures are drawn to show how a feature works; those say so in their corner.
+Some of the pictures are drawn to show how a feature works; those say so in their corner. Edit Mode support uses
+[LibEditMode](https://github.com/p3lim-wow/LibEditMode), under its own license.
 
 Navigator Forever is free to use; all rights reserved. If it helps you, you can support its development on
 [Buy Me a Coffee](https://buymeacoffee.com/plusworks).
@@ -253,7 +260,7 @@ oklar yok.
 - **Zaten baktığınız yerdedir.** Dünya Haritası'nın yanında, oyunun kendi Görev Günlüğü görünümünde bir panel; görevler,
   keşif ve meslekler birer sekme ötede.
 - **Sürprizi bozmaz.** Gitmediğiniz yerler haritanızda kapalı kalır.
-- **Görevler sekmesi için Questie eklentisi gerekir.** Geri kalan her şey onsuz çalışır.
+- **Alınabilecek görevler için Questie eklentisi gerekir.** Geri kalan her şey onsuz çalışır.
 - **Ücretsiz, reklamsız.** Türkçe ve İngilizce.
 
 ### Dağdan değil, yoldan götürür
@@ -278,27 +285,30 @@ Forever'da ve Classic Era'da iki kıta, bir de Zephras Isle.
 
 ### Burada yapmadığınız her görev
 
-- **Bölgede kalanların hepsi:** alabileceğiniz görevler, Görev Günlüğünüzdekiler ve zincirde sonradan açılacaklar. Yalnız
-  sizin tarafınızın yapabildikleri.
-- **Her birinin değeri:** seviyesi, XP'si, parası ve itibarı; adı da oyunun verdiği zorluk renginde. Bir kutu size göre
-  fazla düşük olanları gizler.
-- **Zindan görevleri de burada,** bölgedeki her zindanın adı altında. Zindanın içindeyken panel o zindanın görevlerini
-  gösterir.
-- **Sınıf, meslek, kampçılık ve zanaat görevleri** her bölge ve kıta haritasında, açılıp kapanan kendi listelerindedir.
+- **Oyunun kendi Görev Günlüğü gibi görünür:** açılıp kapanan başlıklar, adı oyunun verdiği zorluk renginde görevler,
+  altlarında da yalnızca kalan işleri.
+- **Burada yapabilecekleriniz önce gelir.** Baktığınız haritada işi olan görevleriniz üstte ve açık durur, günlüğünüzün
+  geri kalanı altta kapalıdır.
+- **Bölgede kalanların hepsi:** alabileceğiniz görevler ve zincirde sonradan açılacaklar. Yalnız sizin tarafınızın
+  yapabildikleri. Size göre fazla düşük olanlar Ayarlar'dan gizlenir.
+- **Zindan görevleri de burada,** zindanın adıyla. Zindanın içindeyken panel o zindanın görevlerini gösterir.
+- **Her birinin değeri:** üstüne gelin, XP'si, parası ve itibarı yazsın.
 
-Okumak için göreve tıklayın. Sağ tıklayın, ok orayı göstersin.
+Okumak için göreve tıklayın. Sağ tıklayın, menüsü açılsın: 3D ok koyun, odaklayın, haritada açın, paylaşın veya bırakın.
 
-### Zindanı seçin, onun için ne yapacağınızı görün
+### Dungeon Book Forever ile birlikte çalışır
 
-**Zindan** listesinde baktığınız kıtanın zindan ve baskınları, dünya haritasında ise hepsi var. Birini açın: görevleri,
-sırasıyla önce yapmanız gerekenler ve zaten aldıklarınız önünüze gelir. Her taraf yalnız kendininkini görür.
+Tam Zindan Kitabı (resmi çizimli 37 zindan ve baskın kartı, boss ve trash ganimetleri, görev zincirleri ve ekrana sabitlenen
+kompakt takipçi) artık bağımsız kardeş eklentimiz **Dungeon Book Forever** olarak sunuluyor. İkisi birlikte yüklüyken
+**Zindan** sekmesi (ve `/nf zindan`) **Dungeon Book Forever**'ı doğrudan açar; Navigator Forever'ın 3D oku, gerçek
+yol rotaları, Görev Odağı ve Görev Detayı paneliyle birlikte çalışır.
 
-Harita, görevleri kimin verdiğini işaretler. Bir göreve tıklayın, harita görevi verene gitsin. **Navigasyon Başlat**'a
-basın, 3D ok ve haritanızdaki noktalar sizi oraya götürsün.
+25 eski zindan ve baskının içinde haritanız, Blizzard'ın o yer için yaptığı çizimle ve bulunduğunuz katta açılır, bosslar
+da yerlerinde durur. Dungeon Book Forever yüklüyse kendi yüzleriyle görünürler, bu turda öldürdüklerinizin üstüne X konur,
+bir bossa tıklayınca da düşürdükleri açılır. Oyunun ad verdiği yerlerde bulunduğunuz odayı altın bir halka gösterir.
 
-**Oynarken de yanınızda dursunlar.** **Ayrı pencerede takip et**'e tıklayın; zindanın görevleri harita kapalıyken de
-ekranınızda kalır. Birine tıklayın, ok onunla kalsın: önce görevi verene, sonra istediği yere, sonra teslime, oradan da
-önce yapmanız gereken sıradaki göreve.
+Görevler sekmesinde herhangi bir göreve tıklayınca ayrıntıları, görevi verenin 3D portresi ve haritadaki yeri görünür.
+**Navigasyon Başlat**'a basın, 3D ok ve haritanızdaki noktalar sizi oraya götürsün.
 
 ### Dünya Haritanızın yanında
 
@@ -308,6 +318,8 @@ ekranınızda kalır. Birine tıklayın, ok onunla kalsın: önce görevi verene
   alanlarında ve teslim yerlerinde de çalışır.
 - **Haritanın altındaki çubuk** bölgenin seviyesini, gereken balıkçılık becerisini, görevlerin ve yerlerin ne kadarını
   bitirdiğinizi gösterir. Boyutunu Ayarlar'dan değiştirebilirsiniz.
+- **Haritayı istediğiniz yere koyun.** Başlığından tutup sürükleyin, bir dahaki sefere de orada açılsın. Yürürken
+  saydamlaşır; ne kadar olacağını Ayarlar'dan seçersiniz.
 - **Yeşil oklar bölgeden çıkış yollarıdır:** yandaki bölgeye giden her yol, kapı, köprü ve asansör; 54 geçiş, Classic
   Era'da 47. Üstüne gelin, nereye gittiği ve oranın seviyeleri yazsın. Tıklayın, ok sizi oraya götürsün. Sağ tık yandaki bölgenin
   haritasını açar.
@@ -329,7 +341,8 @@ bölgenin haritasını açın, geldikleri bölgenin adıyla orada listelenirler.
 - **Yoldan ne kadar uzak olduğunu** ve hızınızla ne kadar süreceğini yazar.
 - **Ayağınıza dolanmaz.** Savaşta gizlenir, vardığınızda kaybolur.
 - **Öldüğünüzde** cesedinizi gösterir. Dirilince gittiğiniz yere geri döner.
-- **Dokuz görünüm:** sekiz 3D ok ve bronz bir pusula. Ayarlar'dan seçin, Alt + sürükle ile taşıyın.
+- **Dokuz görünüm:** sekiz 3D ok ve bronz bir pusula. Ayarlar'dan seçin. Alt + sürükle ile taşıyın ya da oyunun Düzenleme
+  Modu'nda taşıyıp boyutlandırın.
 
 ### Uzakta mı? En çabuk yolu bulur
 
@@ -363,7 +376,8 @@ gelir, becerinizle. Birine tıklayın: bölgesi açılır, ok onu gösterir.
 ### Süreli görevler hep gözünüzün önünde
 
 Bir görevin süresi işlerken küçük bir pencere geri sayar, haritanız kapalıyken de. Çubuğu mavidir, görev tamamlanınca yeşil,
-son dakikada kırmızı olur. Pencereyi istediğiniz yere sürükleyin ya da tek satıra küçültün.
+son dakikada kırmızı olur. Pencereyi istediğiniz yere sürükleyin ya da tek satıra küçültün. Oyunun Düzenleme Modu'nda, ok
+gibi onun da kendi kutusu, boyutu ve her düzen için ayrı yeri var.
 
 ### Kendinize göre ayarlayın
 
@@ -373,7 +387,7 @@ pinlerin görünümü, dil de oradadır.
 ### Başlarken
 
 1. Kurun, oyunu başlatın ve haritanızı açın (`M`). Classic Era'da `/nf` yazın.
-2. Görevler sekmesini istiyorsanız Questie'yi kurun.
+2. Alınabilecek görevleri de görmek istiyorsanız Questie'yi kurun.
 3. Bir yere ya da eğitmene tıklayın, göreve sağ tıklayın ve oku izleyin.
 4. **Ayarlar**'ı açın, işinize yaramayanı kapatın.
 
@@ -383,8 +397,8 @@ gösterir. `/nf dil tr` ve `/nf dil en` dili değiştirir.
 ### Sorular
 
 **Questie şart mı?**
-Görevler sekmesi için evet. Oynarken Questie'yi okur; içinde onun kodu ya da verisi yoktur. Harita pinleri, meslekler, ok ve
-süreler onsuz çalışır.
+Alınabilecek görevler için evet. Oynarken Questie'yi okur; içinde onun kodu ya da verisi yoktur. Paneldeki Görev Günlüğünüz,
+harita pinleri, meslekler, ok ve süreler onsuz çalışır.
 
 **Kendiliğinden bir şey yapar mı?**
 Gösterir ve yol tarif eder, o kadar. Sizin yerinize görev almaz, teslim etmez. WoW Forever'da panel haritanızla açılır, ok da
@@ -406,6 +420,8 @@ Oku kaldırmak için sağ tıklayın. Birini tümden kapatmak için Ayarlar'da i
 
 Hata ve öneriler: bu sayfaya yorum yazın ya da
 [GitHub](https://github.com/aktalaybilisim/NavigatorForever/issues)'da konu açın. Panel açıkken haritanızın ekran görüntüsü çok işe yarar.
+
+Düzenleme Modu desteği, kendi lisansıyla [LibEditMode](https://github.com/p3lim-wow/LibEditMode) kütüphanesini kullanır.
 
 Navigator Forever'ı kullanmak ücretsizdir; tüm hakları saklıdır. İşinize yaradıysa geliştirmesine
 [Buy Me a Coffee](https://buymeacoffee.com/plusworks) üzerinden destek olabilirsiniz.

@@ -34,9 +34,12 @@ scene("120626_120453", (560, 60, 1465, 723), "s_path")
 scene("122326_222812", (60, 60, 700, 529), "s_bones")
 scene("121926_200529", (200, 150, 880, 648), "s_road")
 
-crop("120726_111628", (1142, 168, 1489, 690), "quests")  # the panel, without the window around it
-crop("120826_100513", (450, 240, 1604, 842), "window")  # the map with the panel beside it
-crop("120726_111446", (1142, 168, 1489, 690), "profs")
+crop("122826_010620", (1217, 282, 1561, 814), "quests")  # the panel, without the window around it
+crop("122826_010642", (1217, 282, 1561, 814), "quests_later")  # the same list further down
+crop("122826_010620", (424, 214, 1588, 820), "window")  # the map with the panel beside it
+crop("122826_010714", (1217, 282, 1561, 814), "profs")
+crop("123026_171823", (364, 104, 1102, 626), "dungeon_map")  # Ragefire Chasm, with our own map of it and its four bosses
+crop("123026_171823", (693, 541, 1065, 692), "boss_loot")  # Dungeon Book Forever's window on it, which stands out below the map
 crop("121826_111707", (318, 258, 1100, 780), "route_continent")
 crop("121826_111704", (318, 258, 1100, 780), "route_zeppelin")
 crop("121826_111635", (816, 26, 1098, 153), "steps")  # the arrow with the row of steps
@@ -261,7 +264,7 @@ C = {}
 # ---- cards -------------------------------------------------------------------------------------------------------
 LOGO = '<img src=../../../media/NavigatorForever_logo.png style="display:block;width:300px;height:300px;margin:-34px 0 -14px 14px;mix-blend-mode:screen;mask-image:linear-gradient(90deg,#0000,#000 5%,#000 95%,#0000),linear-gradient(#0000 3%,#000 12%,#000 90%,#0000);mask-composite:intersect">'
 C["01_hero"] = card("See what is left", "And be shown the way.", "Quests, hidden corners and trainers, beside your map.", scene="s_path.jpg",
-    art=fit("window", 440, 36, 622) + hud(751, 366, 24, "Raptor Mastery", far(412), k=1.05), note=NOTE).replace("<h1>", LOGO + '<h1 style="font-size:46px">')
+    art=fit("window", 440, 36, 622) + hud(751, 366, 24, "King of the Foulweald", far(412), k=1.05), note=NOTE).replace("<h1>", LOGO + '<h1 style="font-size:46px">')
 
 C["16_roads"] = card("Roads, not mountains", "The arrow follows the real roads, passes and bridges.", "In all six capitals it knows the streets too.",
     scene="s_forest.jpg", art=fit("road_ridge", 470, 48, 590))
@@ -341,11 +344,16 @@ def passes(t):
 
 C["22_passes"] = Film(passes, 8, 4.4, fps=10, colours=160)
 
-C["02_quests"] = card("Nothing left behind", "Every quest you have not done in this zone.", "With level, XP, money and reputation. Needs the Questie addon.",
-    scene="s_coast.jpg", art=fit("quests", 590, 30, 344))
+C["02_quests"] = card("Nothing left behind", "Your quests for this map on top, the rest below.", "Quests still to pick up, and what they need first: with the Questie addon.",
+    scene="s_coast.jpg", art=fit("quests", 440, 36, 318) + fit("quests_later", 772, 56, 312))
 
 C["24_dungeons"] = card("Ready for the dungeon", "Its quests, and the ones to do first, in order.", "Keep them on your screen: click one, and the arrow stays with it.",
     scene="s_ghost.jpg", art=fit("dungeon_open", 440, 36, 318) + fit("tracker", 772, 56, 312, "border-width:0;"))
+
+DZ = 571 / 738  # the dungeon map's size in the card
+C["27_dungeon_map"] = card("Inside, too", "The dungeon's own map, with its bosses in their places.", "With Dungeon Book Forever: their faces, and what each one drops.",
+    scene="s_ghost.jpg", art=fit("dungeon_map", 468, 36, 603) + '<img class=abs src=boss_loot.png style="left:%.1fpx;top:%.1fpx;width:%.1fpx;box-shadow:0 6px 18px #000c">'
+    % (484 + (693 - 364) * DZ, 52 + (541 - 104) * DZ, 372 * DZ))
 
 C["21_entrances"] = card("Where does it lead?", "Green arrows mark every way out of the zone.", "Click one, and the arrow takes you there. Right-click opens the next map.",
     scene="s_dune.jpg", art=shot("entrances_map", 440, 40, 626, 456, at=(24, 94, .84)) + shot("entrances_gate", 830, 300, 236, 168, at=(0, 0, 1.36)))
