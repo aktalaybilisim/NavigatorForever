@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.1
 
 - **Fixed:** a new Edit Mode layout starts with the arrow and the quest timers where they stood in the layout it was made from. They went back to an older place when it was a copy of the game's own `Modern` or `Classic` layout in a client that is not English, and when you had a layout for one character only and made one for the whole account.
 
